@@ -1,0 +1,541 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Sparkles,
+  X,
+  Send,
+  Mic,
+  MicOff,
+  Volume2,
+  Square,
+  Trash2,
+  ArrowUpRight,
+  GraduationCap,
+  BookOpen,
+  Compass,
+  Calendar,
+  Bot,
+} from 'lucide-react';
+import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
+import { askSarthiChat } from '../lib/ai';
+import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import {
+  loadPreferences,
+  loadSarthiChat,
+  savePreferences,
+  saveSarthiChat,
+} from '../lib/storage';
+import {
+  isSttSupported,
+  isTtsSupported,
+  speakText,
+  startListening,
+  stopSpeaking,
+} from '../lib/voice';
+
+const STARTER_PROMPTS = [
+  "Explain Ohm's Law simply",
+  'If a train travels 180 km in 3 hours, find its speed',
+  'Explain photosynthesis in easy steps',
+  'How to make a Class 8 Maths revision plan?',
+  'What is Python and why learn it first?',
+  'Tips to avoid silly calculation mistakes',
+];
+
+function renderFormattedText(text: string) {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed">
+      {lines.map((line, lineIdx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={lineIdx} className="h-1" />;
+
+        const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, i) => {
+          if (seg.startsWith('**') && seg.endsWith('**')) {
+            return (
+              <strong key={i} className="font-semibold text-[var(--color-ink)]">
+                {seg.slice(2, -2)}
+              </strong>
+            );
+          }
+          if (seg.startsWith('`') && seg.endsWith('`')) {
+            return (
+              <code
+                key={i}
+                className="rounded bg-[var(--color-paper-deep)] px-1.5 py-0.5 font-mono text-xs text-[var(--color-ink)]"
+              >
+                {seg.slice(1, -1)}
+              </code>
+            );
+          }
+          return <span key={i}>{seg}</span>;
+        });
+
+        return (
+          <p key={lineIdx} className="whitespace-pre-wrap">
+            {parts}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function MiniBoardCard({
+  board,
+  onOpenFullTutor,
+}: {
+  board: BlackboardSolution;
+  onOpenFullTutor: () => void;
+}) {
+  return (
+    <div className="sarthi-board mt-2.5 text-xs">
+      <div className="sarthi-board-head">
+        <span>Chalkboard Solution</span>
+        <button
+          type="button"
+          onClick={onOpenFullTutor}
+          className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-[#ffe7a8] hover:bg-white/20 cursor-pointer"
+        >
+          Full Board <ArrowUpRight className="h-3 w-3" />
+        </button>
+      </div>
+      <div className="p-3 space-y-2 font-mono">
+        {board.given.length > 0 && (
+          <div className="sarthi-chalk-given text-xs">
+            Given: {board.given.join(' · ')}
+          </div>
+        )}
+        {board.formula && (
+          <div className="sarthi-chalk-formula text-xs">Formula: {board.formula}</div>
+        )}
+        <ol className="space-y-1 pl-4 list-decimal text-[12px]">
+          {board.steps.map((s, idx) => (
+            <li key={idx} className="text-[#f4f1e8]">
+              {s.board}
+            </li>
+          ))}
+        </ol>
+        <div className="sarthi-chalk-answer text-xs">Answer: {board.answer}</div>
+        {board.tip && <p className="sarthi-chalk-tip text-xs pt-1">{board.tip}</p>}
+      </div>
+    </div>
+  );
+}
+
+export default function AskSarthiFab() {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<SarthiChatMessage[]>(() => loadSarthiChat());
+  const [input, setInput] = useState('');
+  const [language, setLanguage] = useState<LanguageCode>(() => loadPreferences().language);
+  const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
+  const stopListenRef = useRef<(() => void) | null>(null);
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const syncPrefs = () => {
+      setLanguage(loadPreferences().language);
+      setMessages(loadSarthiChat());
+    };
+    window.addEventListener('swayam:storage-updated', syncPrefs);
+    window.addEventListener('swayam:session-reset', syncPrefs);
+    return () => {
+      window.removeEventListener('swayam:storage-updated', syncPrefs);
+      window.removeEventListener('swayam:session-reset', syncPrefs);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, open, loading]);
+
+  useEffect(() => {
+    return () => {
+      stopListenRef.current?.();
+    };
+  }, []);
+
+  const handleLanguageChange = (nextLang: LanguageCode) => {
+    setLanguage(nextLang);
+    savePreferences({ language: nextLang });
+  };
+
+  const sendQuestion = async (rawQuestion: string) => {
+    const trimmed = rawQuestion.trim();
+    if (!trimmed || loading) return;
+
+    setVoiceError(null);
+    const userMsg: SarthiChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: trimmed,
+      timestamp: new Date().toISOString(),
+    };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    saveSarthiChat(nextHistory);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const res = await askSarthiChat({
+        question: trimmed,
+        language,
+        history: nextHistory,
+      });
+      const assistantMsg: SarthiChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: res.text,
+        board: res.board,
+        timestamp: new Date().toISOString(),
+      };
+      const updated = [...nextHistory, assistantMsg];
+      setMessages(updated);
+      saveSarthiChat(updated);
+    } catch {
+      const fallbackMsg: SarthiChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: 'Sorry, something went wrong while preparing your answer. Please try again.',
+        timestamp: new Date().toISOString(),
+      };
+      const updated = [...nextHistory, fallbackMsg];
+      setMessages(updated);
+      saveSarthiChat(updated);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleMic = () => {
+    setVoiceError(null);
+    if (listening) {
+      stopListenRef.current?.();
+      stopListenRef.current = null;
+      setListening(false);
+      return;
+    }
+
+    const stop = startListening(language, {
+      onPartial: (text) => setInput(text),
+      onFinal: (text) => {
+        setInput(text);
+        setListening(false);
+      },
+      onError: (msg) => {
+        setVoiceError(msg);
+        setListening(false);
+      },
+      onEnd: () => {
+        setListening(false);
+      },
+    });
+
+    if (stop) {
+      stopListenRef.current = stop;
+      setListening(true);
+    }
+  };
+
+  const handleSpeakMessage = (msg: SarthiChatMessage) => {
+    if (speakingId === msg.id) {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+    const speechBody = msg.board
+      ? `${msg.text}. Formula: ${msg.board.formula}. ${msg.board.steps
+          .map((s) => s.say || s.board)
+          .join('. ')}. Answer: ${msg.board.answer}`
+      : msg.text;
+    speakText(speechBody, language, {
+      onStart: () => setSpeakingId(msg.id),
+      onEnd: () => setSpeakingId(null),
+    });
+  };
+
+  const handleClearChat = () => {
+    stopSpeaking();
+    setSpeakingId(null);
+    setMessages([]);
+    saveSarthiChat([]);
+  };
+
+  const goToRoute = (path: string) => {
+    setOpen(false);
+    navigate(path);
+  };
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={t('cta.askSarthi', language)}
+          className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2.5 rounded-full bg-[var(--color-saffron-500)] px-4 py-3 text-sm font-semibold text-[var(--color-on-accent)] shadow-[var(--shadow-float)] hover:bg-[var(--color-saffron-600)] hover:-translate-y-0.5 transition-all cursor-pointer"
+        >
+          <Sparkles className="h-4 w-4" />
+          <span>{t('nav.sarthi', language)}</span>
+        </button>
+      )}
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ask Sarthi AI Companion"
+        >
+          <div
+            className="flex h-full w-full max-w-md flex-col bg-[var(--color-paper)] border-l border-[var(--color-ink-line)] shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--color-saffron-500)] text-[var(--color-on-accent)]">
+                  <Bot className="h-4.5 w-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[var(--color-ink)] leading-tight">
+                    Sarthi AI
+                  </h2>
+                  <p className="text-[11px] text-[var(--color-ink-mute)] truncate">
+                    Class 8–12 doubts · Skills · Voice
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Chat language"
+                  value={language}
+                  onChange={(e) => handleLanguageChange(e.target.value as LanguageCode)}
+                  className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] cursor-pointer"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.native}
+                    </option>
+                  ))}
+                </select>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearChat}
+                    title="Clear chat history"
+                    aria-label="Clear chat history"
+                    className="nav-icon h-8 w-8 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close Ask Sarthi"
+                  className="nav-icon h-8 w-8 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick app navigation */}
+            <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[var(--color-ink-line)] bg-[var(--color-paper-dim)]/60 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => goToRoute('/sarthi')}
+                className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
+              >
+                <Sparkles className="h-3 w-3 text-[var(--color-saffron-500)]" />
+                Full Tutor
+              </button>
+              <button
+                type="button"
+                onClick={() => goToRoute('/my-class')}
+                className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
+              >
+                <GraduationCap className="h-3 w-3" />
+                Class 8–12
+              </button>
+              <button
+                type="button"
+                onClick={() => goToRoute('/courses')}
+                className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
+              >
+                <BookOpen className="h-3 w-3" />
+                Courses
+              </button>
+              <button
+                type="button"
+                onClick={() => goToRoute('/coach')}
+                className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
+              >
+                <Compass className="h-3 w-3" />
+                AI Coach
+              </button>
+              <button
+                type="button"
+                onClick={() => goToRoute('/planner')}
+                className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
+              >
+                <Calendar className="h-3 w-3" />
+                Planner
+              </button>
+            </div>
+
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+              {messages.length === 0 ? (
+                <div className="space-y-4">
+                  <div className="panel p-4">
+                    <p className="text-sm font-semibold text-[var(--color-ink)]">
+                      Namaste! Ask me any Class 8–12 doubt, numerical, or skill question.
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--color-ink-soft)]">
+                      Numerical questions open a step-by-step chalk blackboard automatically.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="datum">Try a starter question</p>
+                    <div className="flex flex-wrap gap-2">
+                      {STARTER_PROMPTS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => sendQuestion(chip)}
+                          className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-saffron-400)] hover:bg-[var(--color-saffron-50)] transition-colors cursor-pointer"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${
+                      msg.role === 'user' ? 'items-end' : 'items-start'
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 ${
+                        msg.role === 'user'
+                          ? 'bg-[var(--color-saffron-500)] text-[var(--color-on-accent)]'
+                          : 'panel text-[var(--color-ink)]'
+                      }`}
+                    >
+                      {msg.role === 'user' ? (
+                        <p className="text-sm whitespace-pre-wrap">{msg.text}</p>
+                      ) : (
+                        <>
+                          {renderFormattedText(msg.text)}
+                          {msg.board && (
+                            <MiniBoardCard
+                              board={msg.board}
+                              onOpenFullTutor={() => goToRoute('/sarthi')}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {msg.role === 'assistant' && isTtsSupported() && (
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakMessage(msg)}
+                        className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-mute)] hover:text-[var(--color-saffron-600)] cursor-pointer"
+                      >
+                        {speakingId === msg.id ? (
+                          <>
+                            <Square className="h-3 w-3 fill-current" />
+                            {t('common.stop', language)}
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="h-3 w-3" />
+                            {t('common.speak', language)}
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+
+              {loading && (
+                <div className="panel max-w-[85%] px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-2">
+                  <span className="voice-bars scale-75" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  Sarthi is thinking…
+                </div>
+              )}
+              <div ref={scrollEndRef} />
+            </div>
+
+            {/* Composer */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendQuestion(input);
+              }}
+              className="border-t border-[var(--color-ink-line)] bg-[var(--color-paper-light)] p-3 space-y-2"
+            >
+              {voiceError && (
+                <p className="text-xs text-[var(--color-danger)]">{voiceError}</p>
+              )}
+              <div className="flex items-center gap-2">
+                {isSttSupported() && (
+                  <button
+                    type="button"
+                    onClick={toggleMic}
+                    aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                    title={t('common.micTap', language)}
+                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border cursor-pointer transition-colors ${
+                      listening
+                        ? 'border-[var(--color-saffron-500)] bg-[var(--color-saffron-500)] text-[var(--color-on-accent)] animate-pulse'
+                        : 'border-[var(--color-ink-line)] bg-[var(--color-paper)] text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
+                    }`}
+                  >
+                    {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </button>
+                )}
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={t('cta.askSarthi', language)}
+                  className="input flex-1 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={!input.trim() || loading}
+                  aria-label="Send question"
+                  className="btn-primary h-10 w-10 shrink-0 p-0 rounded-full"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
