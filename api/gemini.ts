@@ -1,79 +1,145 @@
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  PromptValidationError,
+  buildPrompt,
+} from '../shared/prompts';
+
 declare const process: { env: Record<string, string | undefined> };
 
-interface VercelRequestLike {
+export interface VercelRequestLike {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
-interface VercelResponseLike {
+export interface VercelResponseLike {
   status: (code: number) => VercelResponseLike;
   json: (data: unknown) => void;
   setHeader: (name: string, value: string) => void;
 }
 
-type AiMode = 'chat' | 'tutor' | 'coach' | 'mentor';
-
 interface GeminiRequestBody {
-  mode: AiMode;
-  action?: string;
-  payload?: Record<string, unknown>;
-  systemPrompt?: string;
-  userPrompt?: string;
-  expectJson?: boolean;
-  image?: {
-    mimeType: string;
-    data: string;
-  };
+  action?: unknown;
+  payload?: unknown;
 }
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
-function buildPrompts(body: GeminiRequestBody): {
-  systemInstruction: string;
-  userText: string;
-  expectJson: boolean;
-} {
-  if (body.systemPrompt && body.userPrompt) {
-    return {
-      systemInstruction: body.systemPrompt,
-      userText: body.userPrompt,
-      expectJson: Boolean(body.expectJson),
-    };
+const RATE_LIMIT_MAX_REQUESTS = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_STR = '1 m' as const;
+
+// Best-effort in-memory rate limiter for local dev only; on serverless without
+// Upstash Redis, cold starts and concurrent instances do not share memory.
+const memoryRateStore = new Map<string, number[]>();
+
+let cachedUpstashKey: string | null = null;
+let cachedUpstashLimiter: Ratelimit | null = null;
+
+function getHeader(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  name: string
+): string | undefined {
+  if (!headers) return undefined;
+  const direct = headers[name];
+  if (direct !== undefined) {
+    return Array.isArray(direct) ? direct[0] : direct;
+  }
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      return Array.isArray(value) ? value[0] : value;
+    }
+  }
+  return undefined;
+}
+
+function getClientIp(req: VercelRequestLike): string {
+  const xff = getHeader(req.headers, 'x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = getHeader(req.headers, 'x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const remote = req.socket?.remoteAddress?.trim();
+  if (remote) return remote;
+  return 'unknown';
+}
+
+function checkMemoryRateLimit(identifier: string): { success: boolean; reset: number } {
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const recent = (memoryRateStore.get(identifier) ?? []).filter((ts) => ts > windowStart);
+
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    memoryRateStore.set(identifier, recent);
+    const reset = recent[0] + RATE_LIMIT_WINDOW_MS;
+    return { success: false, reset };
   }
 
-  const payload = body.payload ?? {};
-  switch (body.mode) {
-    case 'tutor':
-      return {
-        systemInstruction:
-          'You are Sarthi, a warm, clear Indian school tutor for Classes 8 to 12. Use plain Unicode math symbols (×, ÷, √, ², π, °) instead of raw LaTeX. Respond in the requested language.',
-        userText: JSON.stringify(payload),
-        expectJson: body.action === 'board' || body.action === 'pack' || Boolean(body.expectJson),
-      };
-    case 'coach':
-      return {
-        systemInstruction:
-          'You are an encouraging Indian academic & skill coach. Never judge marks harshly; give practical, realistic weekly plans and career paths.',
-        userText: JSON.stringify(payload),
-        expectJson: true,
-      };
-    case 'mentor':
-      return {
-        systemInstruction:
-          'You are a Socratic skill mentor on स्वYAM. Guide the learner step-by-step and encourage hands-on practice rather than doing the assignment for them.',
-        userText: JSON.stringify(payload),
-        expectJson: body.action === 'plan' || Boolean(body.expectJson),
-      };
-    case 'chat':
-    default:
-      return {
-        systemInstruction:
-          'You are Sarthi, a friendly, concise AI study and career companion for Indian learners. Keep answers practical, accurate, and easy to understand.',
-        userText: JSON.stringify(payload),
-        expectJson: Boolean(body.expectJson),
-      };
+  recent.push(now);
+  memoryRateStore.set(identifier, recent);
+
+  if (memoryRateStore.size > 500) {
+    for (const [key, timestamps] of memoryRateStore.entries()) {
+      const alive = timestamps.filter((ts) => ts > windowStart);
+      if (alive.length === 0) {
+        memoryRateStore.delete(key);
+      } else {
+        memoryRateStore.set(key, alive);
+      }
+    }
   }
+
+  return { success: true, reset: now + RATE_LIMIT_WINDOW_MS };
+}
+
+function getUpstashLimiter(): Ratelimit | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+
+  const cacheKey = `${url}\0${token}`;
+  if (cachedUpstashLimiter && cachedUpstashKey === cacheKey) {
+    return cachedUpstashLimiter;
+  }
+
+  const redis = new Redis({ url, token });
+  cachedUpstashLimiter = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW_STR),
+    prefix: 'swayam:ratelimit:gemini',
+  });
+  cachedUpstashKey = cacheKey;
+  return cachedUpstashLimiter;
+}
+
+async function checkRateLimit(identifier: string): Promise<{ success: boolean; reset: number }> {
+  const upstash = getUpstashLimiter();
+  if (upstash) {
+    try {
+      const res = await upstash.limit(identifier);
+      return { success: res.success, reset: res.reset };
+    } catch {
+      // Fall back to in-memory limiter if Upstash is temporarily unreachable
+    }
+  }
+  return checkMemoryRateLimit(identifier);
+}
+
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export async function handleGeminiRequest(
@@ -91,72 +157,180 @@ export async function handleGeminiRequest(
   }
 
   if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
+    res.status(405).json({ error: 'Method not allowed. Use GET or POST.', code: 'INVALID_INPUT' });
+    return;
+  }
+
+  const clientIp = getClientIp(req);
+  const rate = await checkRateLimit(clientIp);
+  if (!rate.success) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((rate.reset - Date.now()) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(429).json({
+      error: 'Too many requests. Please wait a moment and try again.',
+      code: 'RATE_LIMITED',
+    });
+    return;
+  }
+
+  const contentLengthHeader = getHeader(req.headers, 'content-length');
+  if (contentLengthHeader) {
+    const declaredBytes = Number(contentLengthHeader);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_REQUEST_BODY_BYTES) {
+      res.status(413).json({
+        error: 'Request body exceeds the maximum allowed size.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      return;
+    }
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = req.body;
+  } catch {
+    res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
+    return;
+  }
+
+  let parsedBody: unknown;
+  if (typeof rawBody === 'string') {
+    if (utf8ByteLength(rawBody) > MAX_REQUEST_BODY_BYTES) {
+      res.status(413).json({
+        error: 'Request body exceeds the maximum allowed size.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      return;
+    }
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
+      return;
+    }
+  } else if (rawBody !== undefined && rawBody !== null) {
+    try {
+      const serialized = JSON.stringify(rawBody);
+      if (utf8ByteLength(serialized) > MAX_REQUEST_BODY_BYTES) {
+        res.status(413).json({
+          error: 'Request body exceeds the maximum allowed size.',
+          code: 'PAYLOAD_TOO_LARGE',
+        });
+        return;
+      }
+      parsedBody = rawBody;
+    } catch {
+      res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
+      return;
+    }
+  }
+
+  if (!isPlainRecord(parsedBody)) {
+    res.status(400).json({ error: 'Request body must be a JSON object.', code: 'INVALID_INPUT' });
+    return;
+  }
+
+  const body = parsedBody as GeminiRequestBody;
+  if (typeof body.action !== 'string' || !body.action) {
+    res.status(400).json({ error: 'Missing required "action" field.', code: 'INVALID_INPUT' });
+    return;
+  }
+
+  let built: ReturnType<typeof buildPrompt>;
+  try {
+    built = buildPrompt(body.action, body.payload);
+  } catch (err) {
+    if (err instanceof PromptValidationError) {
+      res.status(400).json({ error: err.message, code: 'INVALID_INPUT' });
+      return;
+    }
+    res.status(400).json({ error: 'Invalid request payload.', code: 'INVALID_INPUT' });
     return;
   }
 
   if (!apiKey) {
     res.status(503).json({
       error: 'GEMINI_API_KEY is not configured on the server.',
-      code: 'NO_API_KEY',
+      code: 'NO_KEY',
     });
     return;
   }
 
-  let body: GeminiRequestBody | undefined;
-  try {
-    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as
-      | GeminiRequestBody
-      | undefined;
-  } catch {
-    res.status(400).json({ error: 'Invalid JSON request body.' });
-    return;
-  }
-
-  if (!body || !body.mode) {
-    res.status(400).json({ error: 'Missing required "mode" field.' });
-    return;
-  }
-
-  const { systemInstruction, userText, expectJson } = buildPrompts(body);
-
-  const parts: Array<Record<string, unknown>> = [{ text: userText }];
-  if (body.image?.data && body.image?.mimeType) {
+  const parts: Array<Record<string, unknown>> = [{ text: built.userPrompt }];
+  if (built.image) {
     parts.push({
       inlineData: {
-        mimeType: body.image.mimeType,
-        data: body.image.data,
+        mimeType: built.image.mimeType,
+        data: built.image.data,
       },
     });
   }
 
   const generationConfig: Record<string, unknown> = {
-    temperature: expectJson ? 0.35 : 0.65,
-    maxOutputTokens: expectJson ? 4096 : 2048,
+    temperature: built.expectJson ? 0.35 : 0.65,
+    maxOutputTokens: built.expectJson ? 4096 : 2048,
   };
-  if (expectJson) {
+  if (built.expectJson) {
     generationConfig.responseMimeType = 'application/json';
   }
 
   try {
-    const upstream = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+    const upstream = await fetch(GEMINI_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
+        systemInstruction: { parts: [{ text: built.systemPrompt }] },
         contents: [{ role: 'user', parts }],
         generationConfig,
       }),
     });
 
     const data = (await upstream.json().catch(() => null)) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      error?: { message?: string };
+      candidates?: Array<{
+        finishReason?: string;
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+      promptFeedback?: { blockReason?: string };
     } | null;
 
     if (!upstream.ok || !data) {
-      res.status(upstream.status || 502).json({
-        error: data?.error?.message ?? 'Gemini API request failed.',
+      if (upstream.status === 429) {
+        const retryHeader = upstream.headers?.get?.('retry-after');
+        const retryNum = retryHeader ? Number(retryHeader) : NaN;
+        if (Number.isFinite(retryNum) && retryNum > 0) {
+          res.setHeader('Retry-After', String(Math.ceil(retryNum)));
+        }
+        res.status(429).json({
+          error: 'AI service is temporarily busy. Please try again shortly.',
+          code: 'RATE_LIMITED',
+        });
+        return;
+      }
+
+      if (upstream.status === 401 || upstream.status === 403) {
+        res.status(502).json({
+          error: 'AI service authentication failed on the server.',
+          code: 'UPSTREAM',
+        });
+        return;
+      }
+
+      res.status(502).json({
+        error: 'AI service is temporarily unavailable. Please try again.',
+        code: 'UPSTREAM',
+      });
+      return;
+    }
+
+    const blockReason = data.promptFeedback?.blockReason;
+    const finishReason = data.candidates?.[0]?.finishReason;
+    if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
+      res.status(422).json({
+        error: 'This request could not be answered due to safety guidelines.',
+        code: 'BLOCKED',
       });
       return;
     }
@@ -168,14 +342,19 @@ export async function handleGeminiRequest(
         .trim() ?? '';
 
     if (!text) {
-      res.status(502).json({ error: 'Gemini returned an empty response.' });
+      res.status(502).json({
+        error: 'AI returned an empty response. Please try again.',
+        code: 'BAD_RESPONSE',
+      });
       return;
     }
 
     res.status(200).json({ text });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unexpected server error.';
-    res.status(500).json({ error: message });
+  } catch {
+    res.status(502).json({
+      error: 'Failed to reach AI service. Please try again.',
+      code: 'UPSTREAM',
+    });
   }
 }
 

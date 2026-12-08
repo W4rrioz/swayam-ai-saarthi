@@ -539,7 +539,7 @@ export function CoachPage() {
                   {extracting ? 'Scanning…' : 'Upload Marksheet'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     className="sr-only"
                     disabled={extracting}
                     onChange={(e) => handleUploadMarksheet(e.target.files?.[0])}

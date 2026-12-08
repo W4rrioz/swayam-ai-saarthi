@@ -17,7 +17,8 @@ No-login learning platform for Class 8–12 students and skill learners, powered
 ## Local Development
 ```bash
 cp .env.example .env
-# Add your GEMINI_API_KEY in .env
+# Add your server-side GEMINI_API_KEY in .env (never expose it via VITE_* env vars)
+# Optional: set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for distributed rate limiting
 npm install
 npm run dev
 ```

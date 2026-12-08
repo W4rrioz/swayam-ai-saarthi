@@ -1,5 +1,4 @@
 import type {
-  AiMode,
   BlackboardSolution,
   ChapterPack,
   ClassChapter,
@@ -13,6 +12,15 @@ import type {
   SkillPlan,
 } from '../types/app';
 import { buildStarterSkillPlan } from '../data/skills';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_HISTORY_ITEM_LENGTH,
+  MAX_HISTORY_ITEMS,
+  MAX_IMAGE_BASE64_LENGTH,
+  type AiAction,
+  type AllowedImageMimeType,
+  buildPrompt,
+} from '../../shared/prompts';
 import { getLanguageMeta } from './i18n';
 import { loadPreferences } from './storage';
 
@@ -184,39 +192,38 @@ export function cleanPack(raw: unknown): ChapterPack | null {
   return { notes, quiz };
 }
 
-interface CallGeminiArgs {
-  mode: AiMode;
-  action?: string;
-  systemPrompt: string;
-  userPrompt: string;
-  expectJson?: boolean;
-  image?: { mimeType: string; data: string };
-}
-
-async function callGeminiDirect(apiKey: string, args: CallGeminiArgs): Promise<string> {
-  const parts: Array<Record<string, unknown>> = [{ text: args.userPrompt }];
-  if (args.image) {
+async function callGeminiDirect(
+  apiKey: string,
+  action: AiAction,
+  payload: unknown
+): Promise<string> {
+  const built = buildPrompt(action, payload);
+  const parts: Array<Record<string, unknown>> = [{ text: built.userPrompt }];
+  if (built.image) {
     parts.push({
       inlineData: {
-        mimeType: args.image.mimeType,
-        data: args.image.data,
+        mimeType: built.image.mimeType,
+        data: built.image.data,
       },
     });
   }
 
   const generationConfig: Record<string, unknown> = {
-    temperature: args.expectJson ? 0.35 : 0.65,
-    maxOutputTokens: args.expectJson ? 4096 : 2048,
+    temperature: built.expectJson ? 0.35 : 0.65,
+    maxOutputTokens: built.expectJson ? 4096 : 2048,
   };
-  if (args.expectJson) {
+  if (built.expectJson) {
     generationConfig.responseMimeType = 'application/json';
   }
 
-  const response = await fetch(`${GEMINI_REST_URL}?key=${encodeURIComponent(apiKey)}`, {
+  const response = await fetch(GEMINI_REST_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: args.systemPrompt }] },
+      systemInstruction: { parts: [{ text: built.systemPrompt }] },
       contents: [{ role: 'user', parts }],
       generationConfig,
     }),
@@ -224,11 +231,10 @@ async function callGeminiDirect(apiKey: string, args: CallGeminiArgs): Promise<s
 
   const data = (await response.json().catch(() => null)) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    error?: { message?: string };
   } | null;
 
   if (!response.ok || !data) {
-    throw new Error(data?.error?.message ?? 'Gemini API request failed.');
+    throw new Error('Gemini API request failed.');
   }
 
   const text =
@@ -243,17 +249,16 @@ async function callGeminiDirect(apiKey: string, args: CallGeminiArgs): Promise<s
 /**
  * Resolves AI calls in order:
  * 1. User-entered local Gemini key in Settings (if set)
- * 2. Serverless /api/gemini (uses GEMINI_API_KEY on Vercel)
- * 3. Optional VITE_GEMINI_API_KEY in local dev
- * Returns null if no key is configured so callers smoothly use deterministic fallbacks.
+ * 2. Serverless /api/gemini (uses GEMINI_API_KEY on Vercel or Vite dev middleware)
+ * Returns null if no key is configured or request fails so callers smoothly use fallbacks.
  */
-async function callGeminiOrNull(args: CallGeminiArgs): Promise<string | null> {
+async function callGeminiOrNull(action: AiAction, payload: unknown): Promise<string | null> {
   const prefs = loadPreferences();
   const userKey = prefs.geminiApiKeyOptional?.trim();
 
   if (userKey) {
     try {
-      return await callGeminiDirect(userKey, args);
+      return await callGeminiDirect(userKey, action, payload);
     } catch {
       // Fall through to server / fallback
     }
@@ -263,30 +268,14 @@ async function callGeminiOrNull(args: CallGeminiArgs): Promise<string | null> {
     const res = await fetch('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: args.mode,
-        action: args.action,
-        systemPrompt: args.systemPrompt,
-        userPrompt: args.userPrompt,
-        expectJson: args.expectJson,
-        image: args.image,
-      }),
+      body: JSON.stringify({ action, payload }),
     });
     if (res.ok) {
       const json = (await res.json().catch(() => null)) as { text?: string } | null;
       if (json?.text) return json.text;
     }
   } catch {
-    // /api/gemini unavailable in static/dev without Vercel CLI
-  }
-
-  const envKey = (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim();
-  if (envKey) {
-    try {
-      return await callGeminiDirect(envKey, args);
-    } catch {
-      return null;
-    }
+    // /api/gemini unavailable in offline/static mode
   }
 
   return null;
@@ -324,8 +313,7 @@ export async function checkServerGeminiConfigured(force = false): Promise<boolea
 
 export function hasConfiguredAiKey(): boolean {
   const prefs = loadPreferences();
-  const envKey = (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim();
-  return Boolean(prefs.geminiApiKeyOptional?.trim() || envKey || cachedServerConfigured);
+  return Boolean(prefs.geminiApiKeyOptional?.trim() || cachedServerConfigured);
 }
 
 // ==================== 1. CHAT MODE (Ask Sarthi) ====================
@@ -420,21 +408,20 @@ export async function askSarthiChat(params: {
   language: LanguageCode;
   history?: SarthiChatMessage[];
 }): Promise<ChatResponse> {
-  const langName = getLanguageMeta(params.language).label;
-  const recentHistory = (params.history ?? [])
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'Student' : 'Sarthi'}: ${m.text}`)
-    .join('\n');
+  const sanitizedHistory = (params.history ?? [])
+    .slice(-Math.min(6, MAX_HISTORY_ITEMS))
+    .map((m) => ({
+      role: m.role,
+      text: m.text.slice(0, MAX_HISTORY_ITEM_LENGTH),
+    }));
 
   const wantBoard = looksNumerical(params.question);
 
   if (wantBoard) {
-    const rawBoard = await callGeminiOrNull({
-      mode: 'chat',
-      action: 'board',
-      expectJson: true,
-      systemPrompt: `You are Sarthi, an Indian school & skill tutor. Solve numerical/step-by-step questions clearly in ${langName}. Use Unicode symbols (×, ÷, √, ², π, °) and NEVER raw LaTeX. Return ONLY valid JSON with shape: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`,
-      userPrompt: `${recentHistory ? `Recent context:\n${recentHistory}\n\n` : ''}Question: ${params.question}`,
+    const rawBoard = await callGeminiOrNull('chat-board', {
+      question: params.question,
+      language: params.language,
+      history: sanitizedHistory,
     });
 
     if (rawBoard) {
@@ -452,11 +439,10 @@ export async function askSarthiChat(params: {
     }
   }
 
-  const rawText = await callGeminiOrNull({
-    mode: 'chat',
-    action: 'ask',
-    systemPrompt: `You are Sarthi, a warm, encouraging AI study companion on स्वYAM for Indian learners (Classes 8–12 and vocational/tech skills). Reply in ${langName}. Use clear headings or short bullet points, plain Unicode math (never raw LaTeX), and one practical tip.`,
-    userPrompt: `${recentHistory ? `Recent chat:\n${recentHistory}\n\n` : ''}Question: ${params.question}`,
+  const rawText = await callGeminiOrNull('chat', {
+    question: params.question,
+    language: params.language,
+    history: sanitizedHistory,
   });
 
   if (rawText) {
@@ -476,19 +462,24 @@ export async function askClassTutor(params: {
   forceBoard?: boolean;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
 }): Promise<{ answer?: string; board?: BlackboardSolution; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
     ? `Class ${params.level} ${params.chapter.subject} — Chapter ${params.chapter.number}: ${params.chapter.title}`
     : `Class ${params.level} NCERT curriculum`;
+  const chapterPayload = params.chapter
+    ? {
+        number: params.chapter.number,
+        subject: params.chapter.subject,
+        title: params.chapter.title,
+      }
+    : undefined;
 
   if (useBoard) {
-    const raw = await callGeminiOrNull({
-      mode: 'tutor',
-      action: 'board',
-      expectJson: true,
-      systemPrompt: `You are Sarthi, teaching ${contextLabel} in ${langName}. Solve the problem step-by-step for a chalkboard animation. Use plain Unicode symbols (×, ÷, √, ², π, °) — NO LaTeX backslashes. Output ONLY JSON: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`,
-      userPrompt: params.question,
+    const raw = await callGeminiOrNull('class-tutor-board', {
+      level: params.level,
+      chapter: chapterPayload,
+      question: params.question,
+      language: params.language,
     });
 
     if (raw) {
@@ -522,16 +513,19 @@ export async function askClassTutor(params: {
     };
   }
 
-  const historyStr = (params.history ?? [])
-    .slice(-4)
-    .map((h) => `${h.role}: ${h.text}`)
-    .join('\n');
+  const sanitizedHistory = (params.history ?? [])
+    .slice(-Math.min(4, MAX_HISTORY_ITEMS))
+    .map((h) => ({
+      role: h.role,
+      text: h.text.slice(0, MAX_HISTORY_ITEM_LENGTH),
+    }));
 
-  const raw = await callGeminiOrNull({
-    mode: 'tutor',
-    action: 'ask',
-    systemPrompt: `You are Sarthi, an expert Indian NCERT tutor for ${contextLabel}. Explain simply in ${langName} using everyday Indian examples and plain Unicode math (no LaTeX). Keep it concise and student-friendly.`,
-    userPrompt: `${historyStr ? `${historyStr}\n\n` : ''}Student asks: ${params.question}`,
+  const raw = await callGeminiOrNull('class-tutor-text', {
+    level: params.level,
+    chapter: chapterPayload,
+    question: params.question,
+    language: params.language,
+    history: sanitizedHistory,
   });
 
   if (raw) {
@@ -549,13 +543,14 @@ export async function generateChapterPack(params: {
   chapter: ClassChapter;
   language: LanguageCode;
 }): Promise<{ pack: ChapterPack; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'tutor',
-    action: 'pack',
-    expectJson: true,
-    systemPrompt: `Create an NCERT study pack for Class ${params.chapter.level} ${params.chapter.subject}, Chapter "${params.chapter.title}" in ${langName}. Use plain Unicode math only. Return ONLY valid JSON with shape: {"notes": [{"heading": string, "points": string[]}], "quiz": [{"question": string, "options": [string, string, string, string], "correctIndex": 0|1|2|3, "explanation": string}]}. Provide 3 note sections and 5 distinct MCQ questions.`,
-    userPrompt: `Generate concise revision notes and 5 exam-style MCQs for "${params.chapter.title}".`,
+  const raw = await callGeminiOrNull('chapter-pack', {
+    chapter: {
+      level: params.chapter.level,
+      subject: params.chapter.subject,
+      title: params.chapter.title,
+      number: params.chapter.number,
+    },
+    language: params.language,
   });
 
   if (raw) {
@@ -651,28 +646,101 @@ export interface MarksheetExtractionResult {
   usedFallback: boolean;
 }
 
-export async function extractMarksheetFromImage(
-  file: File
-): Promise<MarksheetExtractionResult> {
-  const base64 = await new Promise<string>((resolve, reject) => {
+const MAX_MARKSHEET_DIMENSION = 1600;
+
+function normalizeImageMime(rawType: string): AllowedImageMimeType | null {
+  const lower = rawType.trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  if ((ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(lower)) {
+    return lower as AllowedImageMimeType;
+  }
+  return null;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      resolve(result.split(',')[1] ?? '');
-    };
+    reader.onload = () => resolve(String(reader.result ?? ''));
     reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'));
     reader.readAsDataURL(file);
   });
+}
 
-  const raw = await callGeminiOrNull({
-    mode: 'coach',
-    action: 'extract',
-    expectJson: true,
-    image: { mimeType: file.type || 'image/jpeg', data: base64 },
-    systemPrompt:
-      'Extract student marks from the uploaded Indian school/college marksheet image. Return ONLY JSON: {"level": string, "stream": string, "marks": [{"subject": string, "scored": number, "max": number}]}.',
-    userPrompt: 'Read every subject name, scored marks, and maximum marks from this marksheet.',
-  });
+async function prepareMarksheetImage(
+  file: File
+): Promise<{ mimeType: AllowedImageMimeType; data: string }> {
+  const mimeType = normalizeImageMime(file.type);
+  if (!mimeType) {
+    throw new Error('Unsupported image format. Please upload a JPEG, PNG, or WebP photo.');
+  }
+
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    const dataUrl = await readFileAsDataUrl(file);
+    const data = dataUrl.split(',')[1] ?? '';
+    if (!data || data.length > MAX_IMAGE_BASE64_LENGTH) {
+      throw new Error('Image is too large. Please upload a smaller photo.');
+    }
+    return { mimeType, data };
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode the selected image.'));
+      el.src = objectUrl;
+    });
+
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      throw new Error('Selected image has invalid dimensions.');
+    }
+
+    const scale = Math.min(1, MAX_MARKSHEET_DIMENSION / Math.max(width, height));
+    if (scale === 1 && file.size <= 1_500_000) {
+      const dataUrl = await readFileAsDataUrl(file);
+      const data = dataUrl.split(',')[1] ?? '';
+      if (data && data.length <= MAX_IMAGE_BASE64_LENGTH) {
+        return { mimeType, data };
+      }
+    }
+
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser canvas is unavailable for image resizing.');
+    }
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const data = dataUrl.split(',')[1] ?? '';
+      if (data && data.length <= MAX_IMAGE_BASE64_LENGTH) {
+        return { mimeType: 'image/jpeg', data };
+      }
+    }
+
+    throw new Error('Image remains too large after resizing. Please try a cropped photo.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function extractMarksheetFromImage(
+  file: File
+): Promise<MarksheetExtractionResult> {
+  const image = await prepareMarksheetImage(file);
+  const raw = await callGeminiOrNull('marksheet', { image });
 
   if (raw) {
     const parsed = extractJsonObject<{
@@ -870,27 +938,18 @@ export async function buildCoachPlan(profile: CoachProfile): Promise<{
   plan: CoachPlan;
   usedFallback: boolean;
 }> {
-  const langName = getLanguageMeta(profile.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'coach',
-    action: 'plan',
-    expectJson: true,
-    systemPrompt: `You are an encouraging Indian academic & career coach on स्वYAM. Respond in ${langName}. Return ONLY valid JSON matching this exact structure:
-{
-  "generatedAt": ISO string,
-  "snapshot": {"overallPercent": number|null, "summary": string},
-  "strengths": string[],
-  "focusAreas": [{"subject": string, "why": string, "firstStep": string}],
-  "nextActions": string[],
-  "encouragement": string,
-  "timeManagement": string[],
-  "subjects": [{"subject": string, "scored": number, "max": number, "percent": number, "band": "strong"|"steady"|"focus", "note": string}],
-  "weeklySchedule": [{"day": string, "focus": string, "task": string, "minutes": number}],
-  "quizzes": [{"question": string, "options": [string,string,string,string], "correctIndex": 0|1|2|3, "explanation": string}],
-  "recommendedCourses": [{"title": string, "reason": string, "courseSlug": string, "isFree": boolean}],
-  "careerPaths": [{"title": string, "fitReason": string, "nextStep": string, "horizon": string}]
-}`,
-    userPrompt: JSON.stringify(profile),
+  const raw = await callGeminiOrNull('coach-plan', {
+    ...profile,
+    level: profile.level.slice(0, 80),
+    stream: profile.stream?.slice(0, 120),
+    marks: profile.marks.slice(0, 30).map((m) => ({
+      subject: m.subject.slice(0, 100),
+      scored: m.scored,
+      max: m.max,
+    })),
+    interests: profile.interests.slice(0, 25).map((s) => s.slice(0, 150)),
+    goal: profile.goal.slice(0, 500),
+    city: profile.city.slice(0, 100),
   });
 
   if (raw) {
@@ -953,33 +1012,11 @@ export async function buildSkillMentorPlan(params: {
     }
   }
 
-  const langName = getLanguageMeta(params.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'mentor',
-    action: 'plan',
-    expectJson: true,
-    systemPrompt: `You are a practical self-paced skill mentor on स्वYAM. Build a rich 5-to-6 module hands-on syllabus & revision guide for "${params.skill}" (${params.level} level) in ${langName}.
-Return ONLY valid JSON matching this exact shape:
-{
-  "overview": "2-3 crisp sentences explaining what the learner will master and why it matters",
-  "keyTopics": ["8-12 concise topic tags covering the whole skill"],
-  "summarySheet": ["5-7 high-signal cheat-sheet takeaways or mental models for fast revision"],
-  "modules": [
-    {
-      "index": 1,
-      "title": "Clear progressive module title",
-      "minutes": 35,
-      "concept": "2-3 sentence explanation of the core idea",
-      "topics": ["4-6 specific subtopics covered in this module"],
-      "summaryNotes": ["4-5 concise, actionable revision bullet notes"],
-      "exampleSnippet": "Short authentic code snippet, formula, prompt, or practical template",
-      "commonMistake": "1 concrete mistake learners make and how to avoid it",
-      "practiceTask": "1 concrete hands-on mini-exercise",
-      "checkQuestion": "1 self-check question"
-    }
-  ]
-}`,
-    userPrompt: `Skill: ${params.skill}\nLevel: ${params.level}\nGoal: ${params.goal || 'Build practical confidence'}`,
+  const raw = await callGeminiOrNull('mentor-plan', {
+    skill: params.skill.slice(0, 120),
+    level: params.level,
+    goal: params.goal?.slice(0, 500),
+    language: params.language,
   });
 
   if (raw) {
@@ -1085,24 +1122,14 @@ export async function askSkillMentorGuide(params: {
   question: string;
   language: LanguageCode;
 }): Promise<{ answer: string; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
-  const contextParts: string[] = [];
-  if (params.moduleConcept?.trim()) {
-    contextParts.push(`Module concept: ${params.moduleConcept.trim()}`);
-  }
-  if (params.moduleTopics && params.moduleTopics.length > 0) {
-    contextParts.push(`Topics covered: ${params.moduleTopics.slice(0, 6).join(', ')}`);
-  }
-  if (params.moduleSummaryNotes && params.moduleSummaryNotes.length > 0) {
-    contextParts.push(`Key revision notes:\n- ${params.moduleSummaryNotes.slice(0, 5).join('\n- ')}`);
-  }
-  const moduleContext = contextParts.length > 0 ? `\n\nModule context:\n${contextParts.join('\n')}` : '';
-
-  const raw = await callGeminiOrNull({
-    mode: 'mentor',
-    action: 'guide',
-    systemPrompt: `You are a Socratic mentor for "${params.skill}" (current module: "${params.moduleTitle}"). Answer in ${langName}. Give a clear hint grounded in the module concepts, explain the underlying principle, and end with 1 guiding question so the learner finishes the step themselves.${moduleContext}`,
-    userPrompt: params.question,
+  const raw = await callGeminiOrNull('mentor-guide', {
+    skill: params.skill.slice(0, 120),
+    moduleTitle: params.moduleTitle.slice(0, 200),
+    moduleConcept: params.moduleConcept?.slice(0, 1000),
+    moduleTopics: params.moduleTopics?.slice(0, 6).map((t) => t.slice(0, 120)),
+    moduleSummaryNotes: params.moduleSummaryNotes?.slice(0, 5).map((n) => n.slice(0, 500)),
+    question: params.question,
+    language: params.language,
   });
 
   if (raw) {

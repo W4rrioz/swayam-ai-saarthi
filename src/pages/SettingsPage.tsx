@@ -58,9 +58,6 @@ export default function SettingsPage() {
     };
   }, []);
 
-  const envKeyPresent = Boolean(
-    (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim()
-  );
   const localKeyPresent = Boolean(prefs.geminiApiKeyOptional?.trim());
   const aiConfigured = hasConfiguredAiKey() || serverKeyPresent;
 
@@ -397,9 +394,7 @@ export default function SettingsPage() {
               ? 'Local Key Active'
               : serverKeyPresent
                 ? 'Server Key (.env) Active'
-                : envKeyPresent
-                  ? 'Env Key (.env) Active'
-                  : 'Server / Fallback Mode'}
+                : 'Server / Fallback Mode'}
           </span>
         </div>
 
