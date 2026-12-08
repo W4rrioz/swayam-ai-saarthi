@@ -9,8 +9,10 @@ import type {
   CoachSubjectMark,
   LanguageCode,
   SarthiChatMessage,
+  SkillModule,
   SkillPlan,
 } from '../types/app';
+import { buildStarterSkillPlan } from '../data/skills';
 import { getLanguageMeta } from './i18n';
 import { loadPreferences } from './storage';
 
@@ -915,6 +917,28 @@ export async function buildCoachPlan(profile: CoachProfile): Promise<{
 
 // ==================== 4. MENTOR MODE (Self-Paced Skill Plan + Socratic Guide) ====================
 
+function cleanStringList(value: unknown, maxItems?: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const items = value
+    .map((item) => String(item ?? '').trim())
+    .filter((item) => item.length > 0);
+  return typeof maxItems === 'number' ? items.slice(0, maxItems) : items;
+}
+
+function buildStarterMentorFallback(params: {
+  slug: string;
+  skill: string;
+  level: 'beginner' | 'intermediate' | 'advanced';
+  goal?: string;
+}): SkillPlan {
+  const starter = buildStarterSkillPlan(params.slug, params.level, params.goal);
+  return {
+    ...starter,
+    skill: params.skill.trim() || starter.skill,
+    schemaVersion: 2,
+  };
+}
+
 export async function buildSkillMentorPlan(params: {
   slug: string;
   skill: string;
@@ -922,33 +946,123 @@ export async function buildSkillMentorPlan(params: {
   goal?: string;
   language: LanguageCode;
 }): Promise<{ plan: SkillPlan; usedFallback: boolean }> {
+  if (!hasConfiguredAiKey()) {
+    const serverReady = await checkServerGeminiConfigured();
+    if (!serverReady) {
+      return { plan: buildStarterMentorFallback(params), usedFallback: true };
+    }
+  }
+
   const langName = getLanguageMeta(params.language).label;
   const raw = await callGeminiOrNull({
     mode: 'mentor',
     action: 'plan',
     expectJson: true,
-    systemPrompt: `You are a practical self-paced skill mentor on स्वYAM. Build a 5-module hands-on learning roadmap for "${params.skill}" (${params.level}) in ${langName}. Return ONLY JSON: {"overview": string, "modules": [{"index": number, "title": string, "minutes": number, "concept": string, "practiceTask": string, "checkQuestion": string}]}.`,
+    systemPrompt: `You are a practical self-paced skill mentor on स्वYAM. Build a rich 5-to-6 module hands-on syllabus & revision guide for "${params.skill}" (${params.level} level) in ${langName}.
+Return ONLY valid JSON matching this exact shape:
+{
+  "overview": "2-3 crisp sentences explaining what the learner will master and why it matters",
+  "keyTopics": ["8-12 concise topic tags covering the whole skill"],
+  "summarySheet": ["5-7 high-signal cheat-sheet takeaways or mental models for fast revision"],
+  "modules": [
+    {
+      "index": 1,
+      "title": "Clear progressive module title",
+      "minutes": 35,
+      "concept": "2-3 sentence explanation of the core idea",
+      "topics": ["4-6 specific subtopics covered in this module"],
+      "summaryNotes": ["4-5 concise, actionable revision bullet notes"],
+      "exampleSnippet": "Short authentic code snippet, formula, prompt, or practical template",
+      "commonMistake": "1 concrete mistake learners make and how to avoid it",
+      "practiceTask": "1 concrete hands-on mini-exercise",
+      "checkQuestion": "1 self-check question"
+    }
+  ]
+}`,
     userPrompt: `Skill: ${params.skill}\nLevel: ${params.level}\nGoal: ${params.goal || 'Build practical confidence'}`,
   });
 
   if (raw) {
-    const parsed = extractJsonObject<{ overview?: string; modules?: SkillPlan['modules'] }>(raw);
-    if (parsed?.overview && Array.isArray(parsed.modules) && parsed.modules.length > 0) {
+    const parsed = extractJsonObject<{
+      overview?: unknown;
+      keyTopics?: unknown;
+      summarySheet?: unknown;
+      modules?: Array<Record<string, unknown>>;
+    }>(raw);
+
+    if (
+      parsed &&
+      typeof parsed.overview === 'string' &&
+      parsed.overview.trim().length > 0 &&
+      Array.isArray(parsed.modules) &&
+      parsed.modules.length > 0
+    ) {
+      const modules: SkillModule[] = parsed.modules.map((m, idx) => {
+        const topics = cleanStringList(m.topics, 8);
+        const summaryNotes = cleanStringList(m.summaryNotes, 6);
+        const exampleSnippet =
+          typeof m.exampleSnippet === 'string' && m.exampleSnippet.trim().length > 0
+            ? m.exampleSnippet.trim()
+            : undefined;
+        const commonMistake =
+          typeof m.commonMistake === 'string' && m.commonMistake.trim().length > 0
+            ? m.commonMistake.trim()
+            : undefined;
+
+        return {
+          index: typeof m.index === 'number' && Number.isFinite(m.index) ? m.index : idx + 1,
+          title:
+            typeof m.title === 'string' && m.title.trim().length > 0
+              ? m.title.trim()
+              : `Module ${idx + 1}`,
+          minutes:
+            typeof m.minutes === 'number' && m.minutes > 0
+              ? Math.round(m.minutes)
+              : Number(m.minutes) > 0
+                ? Math.round(Number(m.minutes))
+                : 35,
+          concept: typeof m.concept === 'string' ? m.concept.trim() : '',
+          topics: topics.length > 0 ? topics : undefined,
+          summaryNotes: summaryNotes.length > 0 ? summaryNotes : undefined,
+          exampleSnippet,
+          commonMistake,
+          practiceTask: typeof m.practiceTask === 'string' ? m.practiceTask.trim() : '',
+          checkQuestion: typeof m.checkQuestion === 'string' ? m.checkQuestion.trim() : '',
+        };
+      });
+
+      const parsedKeyTopics = cleanStringList(parsed.keyTopics, 14);
+      const derivedKeyTopics = Array.from(
+        new Set(modules.flatMap((m) => m.topics ?? []))
+      ).slice(0, 12);
+      const parsedSummarySheet = cleanStringList(parsed.summarySheet, 8);
+      const derivedSummarySheet = modules
+        .map((m) => m.summaryNotes?.[0])
+        .filter((note): note is string => Boolean(note))
+        .slice(0, 6);
+
       return {
         plan: {
           slug: params.slug,
           skill: params.skill,
           level: params.level,
           goal: params.goal,
-          overview: parsed.overview,
-          modules: parsed.modules.map((m, idx) => ({
-            index: typeof m.index === 'number' ? m.index : idx,
-            title: m.title || `Module ${idx + 1}`,
-            minutes: Number(m.minutes) || 25,
-            concept: m.concept || '',
-            practiceTask: m.practiceTask || '',
-            checkQuestion: m.checkQuestion || '',
-          })),
+          overview: parsed.overview.trim(),
+          keyTopics:
+            parsedKeyTopics.length > 0
+              ? parsedKeyTopics
+              : derivedKeyTopics.length > 0
+                ? derivedKeyTopics
+                : undefined,
+          summarySheet:
+            parsedSummarySheet.length > 0
+              ? parsedSummarySheet
+              : derivedSummarySheet.length > 0
+                ? derivedSummarySheet
+                : undefined,
+          schemaVersion: 2,
+          isAiCustom: true,
+          modules,
           createdAt: new Date().toISOString(),
         },
         usedFallback: false,
@@ -957,56 +1071,7 @@ export async function buildSkillMentorPlan(params: {
   }
 
   return {
-    plan: {
-      slug: params.slug,
-      skill: params.skill,
-      level: params.level,
-      goal: params.goal,
-      overview: `A focused 5-step ${params.level} roadmap for ${params.skill}${params.goal ? ` aimed at: ${params.goal}` : ''}. Complete each practice task before ticking the module done.`,
-      modules: [
-        {
-          index: 0,
-          title: `Core Mental Model of ${params.skill}`,
-          minutes: 20,
-          concept: `Understand what problem ${params.skill} solves, the 3 key terms you will see everywhere, and how beginners apply it safely.`,
-          practiceTask: `Write down 3 real-life uses of ${params.skill} you see in your town, college, or workplace.`,
-          checkQuestion: `In two simple sentences, how would you explain ${params.skill} to a friend?`,
-        },
-        {
-          index: 1,
-          title: 'Setup & First Mini Exercise',
-          minutes: 30,
-          concept: `Learn the basic workflow and tools needed to practice ${params.skill} with zero friction.`,
-          practiceTask: `Complete a 15-minute starter exercise using free tools or paper-and-pen sketching.`,
-          checkQuestion: 'What part of the setup felt easiest, and where did you get stuck?',
-        },
-        {
-          index: 2,
-          title: 'Guided Pattern Practice',
-          minutes: 35,
-          concept: `Practice the most common pattern in ${params.skill} until you can reproduce it without copying.`,
-          practiceTask: `Rebuild a small example from memory, then test one variation of your own.`,
-          checkQuestion: 'What breaks if you change one input or step in your example?',
-        },
-        {
-          index: 3,
-          title: 'Debugging & Quality Checks',
-          minutes: 25,
-          concept: 'Every practitioner improves fastest by spotting and fixing common beginner errors early.',
-          practiceTask: 'Review your work against a 3-point checklist: clarity, accuracy, and edge cases.',
-          checkQuestion: 'Name one common mistake beginners make here and how to catch it.',
-        },
-        {
-          index: 4,
-          title: 'Capstone Mini-Project',
-          minutes: 45,
-          concept: `Combine everything into one small, shareable proof-of-work piece in ${params.skill}.`,
-          practiceTask: `Create a 1-page or 5-minute demo that solves a concrete problem${params.goal ? ` (${params.goal})` : ''}.`,
-          checkQuestion: 'If you had 2 more hours to improve this mini-project, what would you upgrade first?',
-        },
-      ],
-      createdAt: new Date().toISOString(),
-    },
+    plan: buildStarterMentorFallback(params),
     usedFallback: true,
   };
 }
@@ -1014,14 +1079,29 @@ export async function buildSkillMentorPlan(params: {
 export async function askSkillMentorGuide(params: {
   skill: string;
   moduleTitle: string;
+  moduleConcept?: string;
+  moduleTopics?: string[];
+  moduleSummaryNotes?: string[];
   question: string;
   language: LanguageCode;
 }): Promise<{ answer: string; usedFallback: boolean }> {
   const langName = getLanguageMeta(params.language).label;
+  const contextParts: string[] = [];
+  if (params.moduleConcept?.trim()) {
+    contextParts.push(`Module concept: ${params.moduleConcept.trim()}`);
+  }
+  if (params.moduleTopics && params.moduleTopics.length > 0) {
+    contextParts.push(`Topics covered: ${params.moduleTopics.slice(0, 6).join(', ')}`);
+  }
+  if (params.moduleSummaryNotes && params.moduleSummaryNotes.length > 0) {
+    contextParts.push(`Key revision notes:\n- ${params.moduleSummaryNotes.slice(0, 5).join('\n- ')}`);
+  }
+  const moduleContext = contextParts.length > 0 ? `\n\nModule context:\n${contextParts.join('\n')}` : '';
+
   const raw = await callGeminiOrNull({
     mode: 'mentor',
     action: 'guide',
-    systemPrompt: `You are a Socratic mentor for "${params.skill}" (current module: "${params.moduleTitle}"). Answer in ${langName}. Give a clear hint, explain the underlying principle, and end with 1 guiding question so the learner finishes the step themselves.`,
+    systemPrompt: `You are a Socratic mentor for "${params.skill}" (current module: "${params.moduleTitle}"). Answer in ${langName}. Give a clear hint grounded in the module concepts, explain the underlying principle, and end with 1 guiding question so the learner finishes the step themselves.${moduleContext}`,
     userPrompt: params.question,
   });
 
@@ -1029,11 +1109,17 @@ export async function askSkillMentorGuide(params: {
     return { answer: plainMaths(raw), usedFallback: false };
   }
 
+  const topicHint =
+    params.moduleTopics && params.moduleTopics.length > 0
+      ? params.moduleTopics.slice(0, 3).join(', ')
+      : params.moduleTitle;
+  const noteHint = params.moduleSummaryNotes?.[0];
+
   return {
     answer:
       params.language === 'hi'
-        ? `**${params.moduleTitle}** के लिए मेंटर हिंट:\n\n1. समस्या को छोटे हिस्से में बाँटें — पहले इनपुट और आउटपुट लिखें।\n2. एक छोटा उदाहरण हाथ से चलाकर देखें।\n\n**आपका अगला कदम:** आप "${params.question}" का पहला चरण किस तरह शुरू करेंगे?`
-        : `**Mentor Hint for ${params.moduleTitle}:**\n\n1. Break "${params.question}" into the smallest testable step first.\n2. Check what you expect as the output before changing anything.\n\n**Your check-in:** Which first line or action would you try to test your idea? (Add a Gemini API key in Settings for live Socratic feedback.)`,
+        ? `**${params.moduleTitle}** के लिए मेंटर हिंट:\n\n1. पहले मुख्य बिंदु (${topicHint}) पर ध्यान दें और समस्या को छोटे हिस्से में बाँटें।${noteHint ? `\n2. मुख्य नियम याद रखें: ${noteHint}` : '\n2. एक छोटा उदाहरण हाथ से चलाकर देखें।'}\n\n**आपका अगला कदम:** आप "${params.question}" का पहला चरण किस तरह शुरू करेंगे?`
+        : `**Mentor Hint for ${params.moduleTitle}:**\n\n1. Anchor on the core topic (${topicHint}) and break "${params.question}" into the smallest testable step.${noteHint ? `\n2. Keep this key rule in mind: ${noteHint}` : '\n2. Check what output you expect before changing anything.'}\n\n**Your check-in:** Which first line or action would you try to test your idea? (Add a Gemini API key in Settings for live Socratic feedback.)`,
     usedFallback: true,
   };
 }

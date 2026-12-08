@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  BookOpenCheck,
   Clock,
   Compass,
   Layers,
@@ -9,15 +10,29 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
-import { SKILL_CATEGORIES, SKILL_DETAILS, SKILL_TOPICS } from '../data/skills';
+import {
+  SKILL_CATEGORIES,
+  SKILL_DETAILS,
+  SKILL_TOPICS,
+  getSkillSyllabus,
+} from '../data/skills';
 import { listAllMentorPlans } from '../lib/storage';
 
 function toSkillSlug(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'custom-skill';
+  return (
+    input
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'custom-skill'
+  );
+}
+
+function formatTotalMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`;
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
 
 export function MentorPage() {
@@ -28,7 +43,39 @@ export function MentorPage() {
   const [customLevel, setCustomLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
   const [customGoal, setCustomGoal] = useState<string>('');
 
-  const startedPlans = useMemo(() => listAllMentorPlans(), []);
+  const [startedPlans, setStartedPlans] = useState(() => listAllMentorPlans());
+
+  useEffect(() => {
+    const sync = () => setStartedPlans(listAllMentorPlans());
+    window.addEventListener('swayam:storage-updated', sync);
+    window.addEventListener('swayam:session-reset', sync);
+    return () => {
+      window.removeEventListener('swayam:storage-updated', sync);
+      window.removeEventListener('swayam:session-reset', sync);
+    };
+  }, []);
+
+  const searchIndexBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const topic of SKILL_TOPICS) {
+      const details = SKILL_DETAILS[topic.slug];
+      const syllabus = getSkillSyllabus(topic.slug);
+      map.set(
+        topic.slug,
+        [
+          topic.name,
+          topic.category,
+          topic.summary,
+          ...(details?.competencies ?? []),
+          ...(syllabus?.keyTopics ?? []),
+          ...(syllabus?.modules.map((m) => m.title) ?? []),
+        ]
+          .join(' ')
+          .toLowerCase()
+      );
+    }
+    return map;
+  }, []);
 
   const filteredTopics = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -37,18 +84,9 @@ export function MentorPage() {
         return false;
       }
       if (!q) return true;
-      const details = SKILL_DETAILS[topic.slug];
-      const hay = [
-        topic.name,
-        topic.category,
-        topic.summary,
-        ...(details?.competencies ?? []),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
+      return (searchIndexBySlug.get(topic.slug) ?? '').includes(q);
     });
-  }, [selectedCategory, query]);
+  }, [selectedCategory, query, searchIndexBySlug]);
 
   const handleLaunchCustomSkill = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,9 +107,9 @@ export function MentorPage() {
         <span className="kicker">Self-Paced AI Skill Mentor</span>
         <h1 className="type-xl">Learn Any Skill, Module by Module</h1>
         <p className="type-lede">
-          Pick from {SKILL_TOPICS.length} guided skills across {SKILL_CATEGORIES.length} tracks,
-          or type any skill you want to learn. Your Mentor builds a step-by-step roadmap and coaches
-          you with Socratic hints.
+          Pick from {SKILL_TOPICS.length} guided skills across {SKILL_CATEGORIES.length} tracks —
+          each with an instant full syllabus, topic breakdown, and quick revision notes — or type
+          any custom skill you want to learn.
         </p>
       </header>
 
@@ -156,7 +194,7 @@ export function MentorPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {startedPlans.map(({ slug, plan, doneCount }) => {
               const total = plan.modules.length || 1;
-              const pct = Math.round((doneCount / total) * 100);
+              const pct = Math.min(100, Math.round((doneCount / total) * 100));
               return (
                 <Link
                   key={slug}
@@ -205,7 +243,7 @@ export function MentorPage() {
             <input
               type="search"
               className="input !pl-10"
-              placeholder="Search skills, tools, or competencies…"
+              placeholder="Search skills, syllabus topics, or tools…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -270,30 +308,65 @@ export function MentorPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredTopics.map((topic) => {
               const details = SKILL_DETAILS[topic.slug];
+              const syllabus = getSkillSyllabus(topic.slug);
               const activePlan = startedPlans.find((p) => p.slug === topic.slug);
+              const previewTopics = syllabus?.keyTopics ?? details?.competencies ?? [];
+              const moduleCount = syllabus?.modules.length;
+              const coreMinutes = syllabus
+                ? syllabus.modules.reduce((acc, mod) => acc + mod.minutes, 0)
+                : 0;
 
               return (
                 <article key={topic.slug} className="card p-5 flex flex-col justify-between gap-4">
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="chip">{topic.category}</span>
-                      {details && <span className="chip-accent">{details.level}</span>}
+                      <div className="flex items-center gap-1.5">
+                        {moduleCount && (
+                          <span className="chip !text-[11px]">
+                            <BookOpenCheck className="h-3 w-3 text-[var(--color-peacock)]" />
+                            {moduleCount} modules
+                          </span>
+                        )}
+                        {details && <span className="chip-accent">{details.level}</span>}
+                      </div>
                     </div>
 
                     <div>
-                      <h3 className="text-lg font-semibold">{topic.name}</h3>
+                      <Link
+                        to={`/mentor/${encodeURIComponent(topic.slug)}`}
+                        className="inline-block hover:text-[var(--color-saffron-600)] transition-colors"
+                      >
+                        <h3 className="text-lg font-semibold">{topic.name}</h3>
+                      </Link>
                       <p className="text-xs sm:text-sm text-[var(--color-ink-soft)] mt-1 line-clamp-3">
                         {topic.summary}
                       </p>
                     </div>
 
-                    {details?.competencies && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {details.competencies.slice(0, 3).map((comp) => (
-                          <span key={comp} className="chip !text-[11px]">
-                            {comp}
-                          </span>
-                        ))}
+                    {previewTopics.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="datum block">Topics Preview</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {previewTopics.slice(0, 4).map((item) => (
+                            <Link
+                              key={item}
+                              to={`/mentor/${encodeURIComponent(topic.slug)}?topic=${encodeURIComponent(item)}`}
+                              className="chip !text-[11px] !py-0.5 !px-2 hover:border-[var(--color-saffron-400)] hover:text-[var(--color-saffron-600)] transition-colors"
+                              title={`Open ${topic.name} syllabus at ${item}`}
+                            >
+                              {item}
+                            </Link>
+                          ))}
+                          {previewTopics.length > 4 && (
+                            <Link
+                              to={`/mentor/${encodeURIComponent(topic.slug)}`}
+                              className="chip !text-[11px] !py-0.5 !px-2 hover:border-[var(--color-saffron-400)]"
+                            >
+                              +{previewTopics.length - 4} more
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -301,15 +374,17 @@ export function MentorPage() {
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--color-ink-line)]">
                     <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-ink-mute)]">
                       <Clock className="h-3.5 w-3.5" />
-                      {topic.estimatedHours} hrs est.
+                      {coreMinutes > 0
+                        ? `${formatTotalMinutes(coreMinutes)} syllabus · ${topic.estimatedHours}h mastery`
+                        : `${topic.estimatedHours} hrs est.`}
                     </span>
 
                     <Link
                       to={`/mentor/${encodeURIComponent(topic.slug)}`}
-                      className="btn-primary !py-1.5 !px-3.5 !text-xs"
+                      className="btn-primary !py-1.5 !px-3.5 !text-xs shrink-0"
                     >
                       <Layers className="h-3.5 w-3.5" />
-                      {activePlan ? 'Continue' : 'Open Mentor'}
+                      {activePlan ? 'Continue' : 'Open Syllabus'}
                     </Link>
                   </div>
                 </article>

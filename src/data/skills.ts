@@ -1,4 +1,6 @@
-import type { SkillModule, SkillPlan, SkillTopic } from '../types/app';
+import type { SkillModule, SkillPlan, SkillSyllabusEntry, SkillTopic } from '../types/app';
+import { PRO_SKILL_SYLLABI } from './syllabi/proSyllabi';
+import { TECH_SKILL_SYLLABI } from './syllabi/techSyllabi';
 
 export interface SkillCategoryInfo {
   id: string;
@@ -792,8 +794,47 @@ export const SKILL_DETAILS: Record<string, SkillDetailMeta> = {
   }
 };
 
+export const SKILL_SYLLABI: Record<string, SkillSyllabusEntry> = {
+  ...TECH_SKILL_SYLLABI,
+  ...PRO_SKILL_SYLLABI,
+};
+
+export function normalizeSkillSlug(slug: string): string {
+  return slug.trim().toLowerCase();
+}
+
+export function hasBuiltInSkillSyllabus(slug: string): boolean {
+  const cleanSlug = normalizeSkillSlug(slug);
+  return Object.prototype.hasOwnProperty.call(SKILL_SYLLABI, cleanSlug);
+}
+
+export function getSkillSyllabus(slug: string): SkillSyllabusEntry | undefined {
+  const cleanSlug = normalizeSkillSlug(slug);
+  return hasBuiltInSkillSyllabus(cleanSlug) ? SKILL_SYLLABI[cleanSlug] : undefined;
+}
+
 export function getSkillTopicBySlug(slug: string): SkillTopic | undefined {
-  return SKILL_TOPICS.find((t) => t.slug === slug);
+  const cleanSlug = normalizeSkillSlug(slug);
+  return SKILL_TOPICS.find((t) => t.slug === cleanSlug);
+}
+
+function adaptPracticeTask(
+  baseTask: string,
+  level: 'beginner' | 'intermediate' | 'advanced',
+  goal?: string
+): string {
+  const cleanGoal = goal?.trim();
+  if (level === 'intermediate') {
+    return `${baseTask} Extend it with realistic edge-case inputs and clean structure.${
+      cleanGoal ? ` Align with: ${cleanGoal}.` : ''
+    }`;
+  }
+  if (level === 'advanced') {
+    return `${baseTask} Benchmark trade-offs, failure modes, and production-ready quality.${
+      cleanGoal ? ` Target outcome: ${cleanGoal}.` : ''
+    }`;
+  }
+  return `${baseTask}${cleanGoal ? ` Goal alignment: ${cleanGoal}.` : ''}`;
 }
 
 export function buildStarterSkillPlan(
@@ -801,41 +842,231 @@ export function buildStarterSkillPlan(
   level: 'beginner' | 'intermediate' | 'advanced' = 'beginner',
   goal?: string
 ): SkillPlan {
-  const topic = getSkillTopicBySlug(slug);
-  const details = SKILL_DETAILS[slug];
-  const name = topic?.name ?? slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const cleanSlug = normalizeSkillSlug(slug);
+  const topic = getSkillTopicBySlug(cleanSlug);
+  const details = SKILL_DETAILS[cleanSlug];
+  const syllabus = getSkillSyllabus(cleanSlug);
+  const name =
+    topic?.name ?? cleanSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const cleanGoal = goal?.trim();
+
+  if (syllabus) {
+    const levelLabel =
+      level === 'beginner'
+        ? 'Beginner foundation track'
+        : level === 'intermediate'
+          ? 'Intermediate applied track'
+          : 'Advanced mastery & edge-case track';
+
+    const modules: SkillModule[] = syllabus.modules.map((mod, idx) => ({
+      index: idx + 1,
+      title: mod.title,
+      minutes: mod.minutes,
+      concept: mod.concept,
+      topics: [...mod.topics],
+      summaryNotes: [...mod.summaryNotes],
+      exampleSnippet: mod.exampleSnippet,
+      commonMistake: mod.commonMistake,
+      practiceTask: adaptPracticeTask(mod.practiceTask, level, cleanGoal),
+      checkQuestion: mod.checkQuestion,
+    }));
+
+    return {
+      slug: cleanSlug,
+      skill: name,
+      level,
+      goal: cleanGoal || undefined,
+      overview: `${syllabus.overview} (${levelLabel}${cleanGoal ? ` · Goal: ${cleanGoal}` : ''})`,
+      keyTopics: [...syllabus.keyTopics],
+      summarySheet: [...syllabus.summarySheet],
+      schemaVersion: 2,
+      isAiCustom: false,
+      modules,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   const competencies = details?.competencies ?? [
     'Core concepts & terminology',
-    'Guided hands-on workflows',
-    'Real-world mini-project',
-    'Review & self-assessment',
+    'Essential tools & environment setup',
+    'Repeatable core workflows',
+    'Quality checks & debugging',
+    'Applied capstone mini-project',
   ];
 
   const levelPrefix =
     level === 'beginner'
-      ? 'Start from zero with practical examples'
+      ? 'Start from zero with clear mental models and small hands-on steps'
       : level === 'intermediate'
-        ? 'Bridge fundamentals to production patterns'
-        : 'Sharpen edge cases, speed, and system trade-offs';
+        ? 'Connect fundamentals to repeatable real-world workflows'
+        : 'Master edge cases, performance trade-offs, and production standards';
 
-  const modules: SkillModule[] = competencies.map((comp, idx) => ({
-    index: idx + 1,
-    title: `${comp}`,
-    minutes: 35 + idx * 10,
-    concept: `${levelPrefix}: understand why ${comp.toLowerCase()} matters in ${name} and how practitioners apply it cleanly.`,
-    practiceTask: `Complete one small hands-on exercise focused on ${comp} using real Indian workplace scenarios${goal ? ` aligned with "${goal}"` : ''}.`,
-    checkQuestion: `In your own words, what mistake do beginners most often make with ${comp}, and how would you verify your output?`,
-  }));
+  const customModules: SkillModule[] = [
+    {
+      index: 1,
+      title: `${name} Foundations & Core Terminology`,
+      minutes: 30,
+      concept: `${levelPrefix}. Understand the core problems ${name} solves, the essential vocabulary practitioners use daily, and how beginners build intuition without memorizing blindly.`,
+      topics: [
+        `What ${name} is used for`,
+        'Core vocabulary & mental models',
+        'Inputs, outputs & success criteria',
+        'Real-world industry use cases',
+      ],
+      summaryNotes: [
+        `Define ${name} in terms of the problem it solves before learning advanced jargon.`,
+        'Group unfamiliar terms into 3 buckets: inputs, process/rules, and final output.',
+        'Study 2 real examples first so abstract principles stick to concrete patterns.',
+        'Verify understanding by explaining the core loop in two plain sentences.',
+      ],
+      exampleSnippet: `# ${name} Quick Study Loop\n1. Define Goal -> What output proves this works?\n2. Identify Inputs -> What data/tools do I start with?\n3. Smallest Test -> Run a 10-minute minimal example\n4. Review -> What broke or surprised me?`,
+      commonMistake: `Trying to memorize advanced ${name} terminology before practicing one simple end-to-end example.`,
+      practiceTask: adaptPracticeTask(
+        `Map out 3 practical scenarios where ${name} creates measurable value and identify the inputs and outputs for one of them.`,
+        level,
+        cleanGoal
+      ),
+      checkQuestion: `In two plain sentences, what problem does ${name} solve and how do you know an attempt succeeded?`,
+    },
+    {
+      index: 2,
+      title: 'Tools, Setup & First Guided Walkthrough',
+      minutes: 35,
+      concept: `Set up a friction-free practice environment for ${name} and run your first guided exercise so you can iterate quickly and get immediate feedback.`,
+      topics: [
+        'Free tools & workspace setup',
+        'Starter project structure',
+        'Fast feedback loop',
+        'Reading outputs & errors',
+      ],
+      summaryNotes: [
+        'Keep your starter workspace minimal so setup never blocks daily practice.',
+        'Save a working baseline template before experimenting with variations.',
+        'Change one variable or step at a time when learning how outputs respond.',
+        'Keep a short scratchpad of commands, shortcuts, or checklists you reuse.',
+      ],
+      exampleSnippet: `Baseline Checklist for ${name}:\n- Workspace ready & reproducible\n- Minimal "Hello World" / starter artifact verified\n- Output checked against expected result`,
+      commonMistake: 'Spending hours customizing advanced tools or plugins before finishing a single working starter exercise.',
+      practiceTask: adaptPracticeTask(
+        `Set up your ${name} workspace using free tools and complete one 15-minute starter exercise from scratch.`,
+        level,
+        cleanGoal
+      ),
+      checkQuestion: 'Which step in your setup gave you the clearest feedback, and how can you repeat it in under 2 minutes?',
+    },
+    {
+      index: 3,
+      title: `Core ${competencies[0] ?? 'Patterns'} & Repeatable Workflows`,
+      minutes: 45,
+      concept: `Practice the primary patterns used in ${name} until you can execute them cleanly from memory and adapt them to slightly new requirements.`,
+      topics: [
+        competencies[0] ?? 'Primary workflow patterns',
+        competencies[1] ?? 'Structured execution',
+        'Variation & adaptation',
+        'Clarity & maintainability',
+      ],
+      summaryNotes: [
+        `80% of everyday ${name} work relies on a small set of repeatable core patterns.`,
+        'Rebuild a solved example without looking at the reference to reveal real gaps.',
+        'Name every step clearly so another teammate can follow your work.',
+        'Test normal inputs first, then immediately test one boundary or empty input.',
+      ],
+      exampleSnippet: `Pattern Practice Routine:\n1. Study reference -> 2. Close reference -> 3. Rebuild from memory -> 4. Modify 1 constraint -> 5. Verify output`,
+      commonMistake: 'Passively reading or copying tutorials without rebuilding a variation independently.',
+      practiceTask: adaptPracticeTask(
+        `Build one clean example demonstrating core ${name} workflows, then modify two requirements without copying line-by-line.`,
+        level,
+        cleanGoal
+      ),
+      checkQuestion: 'What happens to your workflow if one key assumption or input changes unexpectedly?',
+    },
+    {
+      index: 4,
+      title: 'Quality Checks, Edge Cases & Debugging',
+      minutes: 40,
+      concept: `Reliable practitioners in ${name} stand out by catching edge cases early, diagnosing root causes systematically, and applying consistent quality standards.`,
+      topics: [
+        'Root-cause diagnosis',
+        'Edge cases & constraints',
+        'Verification checklists',
+        'Performance & clarity review',
+      ],
+      summaryNotes: [
+        'Reproduce an issue reliably with a minimal test case before trying random fixes.',
+        'Inspect actual values or outputs instead of assuming what happened.',
+        'Check boundary conditions: empty, maximum, invalid, or unexpected formats.',
+        'Document every recurring bug and its fix in a personal notes log.',
+      ],
+      exampleSnippet: `3-Point Quality Gate:\n[ ] Correctness: Matches expected output on normal + edge inputs\n[ ] Clarity: Clean structure others can review in 2 minutes\n[ ] Resilience: Handles missing or malformed inputs gracefully`,
+      commonMistake: 'Guessing fixes at random instead of isolating which exact step introduced the error.',
+      practiceTask: adaptPracticeTask(
+        `Audit your previous ${name} exercise with a 3-point checklist (correctness, edge cases, clarity) and fix at least two weak spots.`,
+        level,
+        cleanGoal
+      ),
+      checkQuestion: `What is one subtle failure mode in ${name} that looks fine at first glance but breaks in real use?`,
+    },
+    {
+      index: 5,
+      title: `Capstone Mini-Project in ${name}`,
+      minutes: 55,
+      concept: `Combine everything you learned into one concrete, shareable proof-of-work piece in ${name} that demonstrates end-to-end judgment rather than isolated theory.`,
+      topics: [
+        'Scoping a realistic deliverable',
+        'End-to-end execution',
+        'Self-review & polish',
+        'Presenting outcomes clearly',
+      ],
+      summaryNotes: [
+        'Pick a small, complete problem you can finish and polish rather than an oversized unfinished idea.',
+        'Write a brief README or summary explaining the problem, approach, and result.',
+        'Test the entire flow end-to-end as a first-time user or reviewer.',
+        'Note 2 next improvements so your portfolio story shows engineering/craft awareness.',
+      ],
+      exampleSnippet: `Capstone Brief Template:\n- Problem: <1 sentence user/business need>\n- Scope: <3 concrete features/deliverables>\n- Proof: <demo, screenshots, metrics, or test output>\n- Next v2: <what you would improve next>`,
+      commonMistake: 'Leaving a mini-project half-finished or undocumented so reviewers cannot see what problem it solves.',
+      practiceTask: adaptPracticeTask(
+        `Create a focused 1-page demo or working artifact in ${name} that solves a realistic problem end-to-end.`,
+        level,
+        cleanGoal
+      ),
+      checkQuestion: `If a hiring manager or client reviews your ${name} capstone for 2 minutes, what is the strongest proof of skill they will see?`,
+    },
+  ];
+
+  const customKeyTopics = Array.from(
+    new Set([
+      ...competencies,
+      `${name} mental models`,
+      'Workspace & fast feedback',
+      'Core workflow patterns',
+      'Debugging & edge cases',
+      'Quality checklists',
+      'Capstone proof-of-work',
+    ])
+  ).slice(0, 10);
+
+  const customSummarySheet = [
+    `Anchor ${name} around concrete inputs, repeatable steps, and measurable outputs.`,
+    'Practice in short build-and-verify loops instead of passive tutorial reading.',
+    'Rebuild solved examples from memory with one changed constraint to test real mastery.',
+    'Always verify edge cases and failure modes before calling a task complete.',
+    `Finish with a documented mini-project in ${name} that proves end-to-end capability.`,
+  ];
 
   return {
-    slug,
+    slug: cleanSlug,
     skill: name,
     level,
-    goal,
+    goal: cleanGoal || undefined,
     overview:
       topic?.summary ??
-      `A structured self-paced pathway to build practical confidence in ${name}.`,
-    modules,
+      `A structured 5-module ${level} syllabus for ${name}${cleanGoal ? ` focused on: ${cleanGoal}` : ''}. Progress from core mental models and setup to repeatable patterns, quality checks, and a shareable capstone.`,
+    keyTopics: customKeyTopics,
+    summarySheet: customSummarySheet,
+    schemaVersion: 2,
+    isAiCustom: false,
+    modules: customModules,
     createdAt: new Date().toISOString(),
   };
 }

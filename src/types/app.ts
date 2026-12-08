@@ -150,6 +150,10 @@ export interface SkillModule {
   title: string;
   minutes: number;
   concept: string;
+  topics?: string[];
+  summaryNotes?: string[];
+  exampleSnippet?: string;
+  commonMistake?: string;
   practiceTask: string;
   checkQuestion: string;
 }
@@ -160,8 +164,31 @@ export interface SkillPlan {
   level: 'beginner' | 'intermediate' | 'advanced';
   goal?: string;
   overview: string;
+  keyTopics?: string[];
+  summarySheet?: string[];
+  schemaVersion?: number;
+  isAiCustom?: boolean;
   modules: SkillModule[];
   createdAt: string;
+}
+
+export interface SkillSyllabusModule {
+  title: string;
+  minutes: number;
+  concept: string;
+  topics: string[];
+  summaryNotes: string[];
+  exampleSnippet?: string;
+  commonMistake?: string;
+  practiceTask: string;
+  checkQuestion: string;
+}
+
+export interface SkillSyllabusEntry {
+  overview: string;
+  keyTopics: string[];
+  summarySheet: string[];
+  modules: SkillSyllabusModule[];
 }
 
 export interface CoachSubjectMark {
