@@ -77,10 +77,45 @@ describe('shared/prompts validators and buildPrompt', () => {
     const tutorOk = buildPrompt('class-tutor-board', {
       level: 10,
       question: 'Find roots',
-      chapter: { number: 4, subject: 'Maths', title: 'Quadratic Equations' },
+      chapter: {
+        number: 4,
+        subject: 'Maths',
+        title: 'Quadratic Equations',
+        youtubeTitle: 'Quadratic Equations One Shot',
+      },
+      chapterPack: {
+        notes: [
+          {
+            heading: 'Standard Form',
+            points: ['ax² + bx + c = 0 with a ≠ 0'],
+          },
+        ],
+      },
     });
     expect(tutorOk.expectJson).toBe(true);
     expect(tutorOk.systemPrompt).toContain('Class 10 Maths — Chapter 4: Quadratic Equations');
+    expect(tutorOk.systemPrompt.toLowerCase()).toContain('unsure');
+    expect(tutorOk.userPrompt).toContain('not official NCERT text');
+    expect(tutorOk.userPrompt).toContain('Quadratic Equations One Shot');
+    expect(tutorOk.userPrompt).toContain('Standard Form: ax² + bx + c = 0 with a ≠ 0');
+
+    expect(() =>
+      buildPrompt('class-tutor-text', {
+        level: 10,
+        question: 'Explain discriminants',
+        chapterPack: { notes: 'invalid-not-array' },
+      })
+    ).toThrow(PromptValidationError);
+
+    expect(() =>
+      buildPrompt('class-tutor-text', {
+        level: 10,
+        question: 'Explain discriminants',
+        chapterPack: {
+          notes: Array.from({ length: 7 }, (_, i) => ({ heading: `S${i}`, points: ['p'] })),
+        },
+      })
+    ).toThrow(PromptValidationError);
 
     const packOk = buildPrompt('chapter-pack', {
       chapter: { level: 9, subject: 'Science', title: 'Motion' },

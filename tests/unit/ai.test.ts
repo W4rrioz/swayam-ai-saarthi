@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  askClassTutor,
   cleanBoard,
   cleanPack,
   extractJsonObject,
   looksNumerical,
   plainMaths,
 } from '../../src/lib/ai';
+import { saveCachedChapterPack } from '../../src/lib/storage';
 
 describe('plainMaths', () => {
   it('converts common LaTeX fractions, roots, symbols, and superscripts to Unicode', () => {
@@ -134,5 +136,79 @@ describe('cleanPack', () => {
         quiz: [validQuizItem(1), validQuizItem(2)],
       })
     ).toBeNull();
+  });
+});
+
+describe('askClassTutor context grounding', () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('forwards chapter metadata and cached chapter pack notes to /api/gemini', async () => {
+    localStorage.clear();
+    saveCachedChapterPack('c10-sci-01', {
+      notes: [
+        {
+          heading: 'Chemical Equations',
+          points: ['Atoms are conserved on both sides of a balanced equation.'],
+        },
+      ],
+      quiz: [],
+    });
+
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ text: 'A balanced equation conserves mass.' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await askClassTutor({
+      level: 10,
+      chapter: {
+        id: 'c10-sci-01',
+        number: 1,
+        title: 'Chemical Reactions and Equations',
+        level: 10,
+        subjectId: 'science',
+        subject: 'Science',
+        youtubeTitle: 'Chemical Reactions Class 10',
+      },
+      question: 'Why do we balance chemical equations?',
+      language: 'en',
+      forceBoard: false,
+    });
+
+    expect(res.usedFallback).toBe(false);
+    expect(res.answer).toBe('A balanced equation conserves mass.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const sent = JSON.parse(String(init.body)) as {
+      action: string;
+      payload: {
+        level: number;
+        chapter?: { number: number; subject: string; title: string; youtubeTitle?: string };
+        chapterPack?: { notes: Array<{ heading: string; points: string[] }> };
+      };
+    };
+
+    expect(sent.action).toBe('class-tutor-text');
+    expect(sent.payload.chapter).toEqual({
+      number: 1,
+      subject: 'Science',
+      title: 'Chemical Reactions and Equations',
+      youtubeTitle: 'Chemical Reactions Class 10',
+    });
+    expect(sent.payload.chapterPack?.notes).toEqual([
+      {
+        heading: 'Chemical Equations',
+        points: ['Atoms are conserved on both sides of a balanced equation.'],
+      },
+    ]);
   });
 });

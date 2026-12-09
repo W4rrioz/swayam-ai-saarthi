@@ -267,7 +267,8 @@ export function buildPrompt(action: AiAction | string, rawPayload: unknown): Bui
       const question = requireString(payload.question, 'question', MAX_QUESTION_LENGTH);
       const { label: langName } = parseLanguage(payload.language);
 
-      let contextLabel = `Class ${level} NCERT curriculum`;
+      let contextLabel = `Class ${level} curriculum`;
+      let youtubeTopic: string | undefined;
       if (payload.chapter !== undefined && payload.chapter !== null) {
         const ch = requireRecord(payload.chapter, 'chapter');
         const subject = requireString(ch.subject, 'chapter.subject', 120);
@@ -275,15 +276,53 @@ export function buildPrompt(action: AiAction | string, rawPayload: unknown): Bui
         if (typeof ch.number !== 'number' || !Number.isInteger(ch.number) || ch.number < 1 || ch.number > 100) {
           throw new PromptValidationError('"chapter.number" must be a positive integer.');
         }
+        youtubeTopic = optionalString(ch.youtubeTitle, 'chapter.youtubeTitle', 250);
         contextLabel = `Class ${level} ${subject} — Chapter ${ch.number}: ${title}`;
       }
+
+      const packNoteLines: string[] = [];
+      if (payload.chapterPack !== undefined && payload.chapterPack !== null) {
+        const pack = requireRecord(payload.chapterPack, 'chapterPack');
+        if (pack.notes !== undefined && pack.notes !== null) {
+          if (!Array.isArray(pack.notes)) {
+            throw new PromptValidationError('"chapterPack.notes" must be an array.');
+          }
+          if (pack.notes.length > 6) {
+            throw new PromptValidationError('"chapterPack.notes" cannot exceed 6 sections.');
+          }
+          pack.notes.forEach((section, sIdx) => {
+            const sec = requireRecord(section, `chapterPack.notes[${sIdx}]`);
+            const heading = requireString(sec.heading, `chapterPack.notes[${sIdx}].heading`, 200);
+            const points = parseStringArray(
+              sec.points,
+              `chapterPack.notes[${sIdx}].points`,
+              8,
+              400
+            );
+            packNoteLines.push(
+              points.length > 0 ? `- ${heading}: ${points.join(' | ')}` : `- ${heading}`
+            );
+          });
+        }
+      }
+
+      const chapterContextHeader = [
+        `Chapter Metadata (not official NCERT text): ${contextLabel}`,
+        ...(youtubeTopic ? [`Lesson Video Topic: ${youtubeTopic}`] : []),
+        ...(packNoteLines.length > 0
+          ? [`Cached Chapter Study Pack Notes (AI-generated summary context):\n${packNoteLines.join('\n')}`]
+          : []),
+      ].join('\n');
+
+      const honestyInstruction =
+        'Use the provided chapter metadata and study pack notes as context (note these are AI-generated study summaries, not licensed NCERT textbook text). If you are unsure about a fact, formula, or syllabus detail not clearly known or supported here, explicitly say you are unsure and recommend checking the official textbook or asking a teacher.';
 
       if (action === 'class-tutor-board') {
         return {
           systemPrompt: withSafetyPreamble(
-            `You are Sarthi, teaching ${contextLabel} in ${langName}. Solve the problem step-by-step for a chalkboard animation. Use plain Unicode symbols (×, ÷, √, ², π, °) — NO LaTeX backslashes. Output ONLY JSON: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`
+            `You are Sarthi, teaching ${contextLabel} in ${langName}. ${honestyInstruction} Solve the problem step-by-step for a chalkboard animation. Use plain Unicode symbols (×, ÷, √, ², π, °) — NO LaTeX backslashes. Output ONLY JSON: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`
           ),
-          userPrompt: question,
+          userPrompt: `${chapterContextHeader}\n\nQuestion: ${question}`,
           expectJson: true,
         };
       }
@@ -296,9 +335,9 @@ export function buildPrompt(action: AiAction | string, rawPayload: unknown): Bui
 
       return {
         systemPrompt: withSafetyPreamble(
-          `You are Sarthi, an expert Indian NCERT tutor for ${contextLabel}. Explain simply in ${langName} using everyday Indian examples and plain Unicode math (no LaTeX). Keep it concise and student-friendly.`
+          `You are Sarthi, an expert Indian study tutor for ${contextLabel}. ${honestyInstruction} Explain simply in ${langName} using everyday Indian examples and plain Unicode math (no LaTeX). Keep it concise and student-friendly.`
         ),
-        userPrompt: `${historyStr ? `${historyStr}\n\n` : ''}Student asks: ${question}`,
+        userPrompt: `${chapterContextHeader}\n\n${historyStr ? `${historyStr}\n\n` : ''}Student asks: ${question}`,
         expectJson: false,
       };
     }

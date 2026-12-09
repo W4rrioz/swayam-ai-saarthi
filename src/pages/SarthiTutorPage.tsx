@@ -292,6 +292,7 @@ export function SarthiTutorPage() {
         const res = await askClassTutor({
           level,
           chapter: currentChapter,
+          chapterPack,
           question: trimmed,
           language,
           forceBoard: useBoard,
@@ -331,7 +332,7 @@ export function SarthiTutorPage() {
         }
       }
     },
-    [isAsking, turns, boardMode, level, currentChapter, language]
+    [isAsking, turns, boardMode, level, currentChapter, chapterPack, language]
   );
 
   // Consume ?q= query param from Home/Search deep-links and ask Sarthi immediately
@@ -690,6 +691,17 @@ export function SarthiTutorPage() {
 
           {/* Conversation & Chalkboard Stage */}
           <div className="panel p-4 sm:p-5 space-y-4">
+            {currentChapter && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="chip text-[11px]">
+                  {t('tutor.contextChip', language, {
+                    level,
+                    subject: currentChapter.subject,
+                    number: currentChapter.number,
+                  })}
+                </span>
+              </div>
+            )}
             {turns.length === 0 ? (
               <div className="tonal p-6 text-center space-y-2">
                 <Sparkles className="h-6 w-6 mx-auto text-[var(--color-saffron-500)]" />

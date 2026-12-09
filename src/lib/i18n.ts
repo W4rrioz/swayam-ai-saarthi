@@ -2342,6 +2342,10 @@ export const UI_STRINGS = {
     en: 'Box {box} · Next in {days}d',
     hi: 'बॉक्स {box} · {days} दिन में',
   },
+  'tutor.contextChip': {
+    en: 'Context: Class {level} {subject}, Ch {number} (AI-generated, not official NCERT text)',
+    hi: 'संदर्भ: कक्षा {level} {subject}, अध्याय {number} (AI-जनित, आधिकारिक NCERT पाठ नहीं)',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

@@ -27,7 +27,7 @@ import {
   type AllowedImageMimeType,
   buildPrompt,
 } from '../../shared/prompts';
-import { loadPreferences } from './storage';
+import { loadCachedChapterPack, loadPreferences } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
   '0': '⁰',
@@ -698,6 +698,7 @@ export async function askSarthiChat(params: {
 export async function askClassTutor(params: {
   level: ClassLevel;
   chapter?: ClassChapter;
+  chapterPack?: ChapterPack | null;
   question: string;
   language: LanguageCode;
   forceBoard?: boolean;
@@ -713,14 +714,28 @@ export async function askClassTutor(params: {
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
     ? `Class ${params.level} ${params.chapter.subject} — Chapter ${params.chapter.number}: ${params.chapter.title}`
-    : `Class ${params.level} NCERT curriculum`;
+    : `Class ${params.level} curriculum`;
   const chapterPayload = params.chapter
     ? {
         number: params.chapter.number,
         subject: params.chapter.subject,
         title: params.chapter.title,
+        ...(params.chapter.youtubeTitle
+          ? { youtubeTitle: params.chapter.youtubeTitle.slice(0, 250) }
+          : {}),
       }
     : undefined;
+  const effectivePack =
+    params.chapterPack ?? (params.chapter ? loadCachedChapterPack(params.chapter.id) : null);
+  const chapterPackPayload =
+    effectivePack?.notes && effectivePack.notes.length > 0
+      ? {
+          notes: effectivePack.notes.slice(0, 6).map((section) => ({
+            heading: section.heading.slice(0, 200),
+            points: section.points.slice(0, 8).map((pt) => pt.slice(0, 400)),
+          })),
+        }
+      : undefined;
 
   if (useBoard) {
     const res = await tryCallGemini(
@@ -728,6 +743,7 @@ export async function askClassTutor(params: {
       {
         level: params.level,
         chapter: chapterPayload,
+        chapterPack: chapterPackPayload,
         question: params.question,
         language: params.language,
       },
@@ -764,6 +780,7 @@ export async function askClassTutor(params: {
     {
       level: params.level,
       chapter: chapterPayload,
+      chapterPack: chapterPackPayload,
       question: params.question,
       language: params.language,
       history: sanitizedHistory,

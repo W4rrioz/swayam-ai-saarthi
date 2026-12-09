@@ -516,6 +516,7 @@ export default function MyClassPage() {
       const res = await askClassTutor({
         level: classLevel,
         chapter: activeChapter,
+        chapterPack,
         question: trimmed,
         language,
         forceBoard: useBoard,
@@ -1038,6 +1039,16 @@ export default function MyClassPage() {
                         <X className="w-4 h-4" />
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="chip text-[11px]">
+                      {t('tutor.contextChip', language, {
+                        level: classLevel,
+                        subject: activeChapter.subject,
+                        number: activeChapter.number,
+                      })}
+                    </span>
                   </div>
 
                   {/* Quick-Action Chips */}
