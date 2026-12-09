@@ -18,7 +18,7 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 - **Free Skill Courses (`/courses`, `/learn/:slug`):** 40 curated courses with search, multi-filter comparison, lesson notes, bookmarks, and timed assessments.
 - **Exam Study Planner (`/planner`):** Exam target countdown and automated study tasks from weak/unattempted chapters.
 - **Cyber-Café Helper Mode (`/helper`):** Shared-computer learner counter and one-click session reset (preserves accessibility, language, theme, and optional local API key).
-- **Accessibility & Multilingual UI (`/settings`):** Millennial Paper and GenZ Dark Poster themes, voice guidance (Web Speech TTS/STT), high-contrast mode, dyslexia-friendly font, reduced motion, text scaling, `ur` RTL support, full English + Hindi UI (`hi`) with automatic English fallback for unreviewed strings in other supported Indian languages, plus JSON backup export/import (API key excluded).
+- **Accessibility & Multilingual UI (`/settings`):** Millennial Paper and GenZ Dark Poster themes, voice guidance (Web Speech TTS/STT), high-contrast mode, dyslexia-friendly font, reduced motion, text scaling, `ur` RTL support, full English + Hindi UI (`hi`) with automatic English fallback for unreviewed strings in other supported Indian languages, plus JSON backup export/import (API key excluded). See [docs/SYNC_AND_PARENT_LINK_DESIGN.md](docs/SYNC_AND_PARENT_LINK_DESIGN.md) for cross-device sync and parent/teacher link architecture & privacy trade-offs.
 - **Resilient Offline PWA:** App-shell precaching, offline fallback page (`/offline.html`), root + route `ErrorBoundary` (never auto-deletes user data), and non-destructive `localStorage` schema migrations.
 
 ## Architecture
@@ -31,7 +31,7 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
   - `api/gemini.ts` — Vercel serverless handler (`GET` status check, `POST` validated AI action proxy, `x-goog-api-key` header auth, optional Upstash Redis sliding-window rate limiting with in-memory dev fallback, redacted upstream error codes).
   - `api/feedback.ts` — rate-limited thumbs up/down feedback endpoint accepting allowlisted metadata only (`action`, `rating`, `language`, optional `classLevel`, `timestamp`), rejecting unexpected fields such as question text.
   - `vite.config.ts` — local dev `/api/gemini` and `/api/feedback` middleware, plus PWA manifest/service worker config and `ANALYZE=true` bundle visualizer.
-- **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 1`), safe corrupt-JSON fallback defaults, whitelisted backup export/import, and optional BYO Gemini key (`geminiApiKeyOptional`) kept strictly in the local browser.
+- **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 2`), safe corrupt-JSON fallback defaults, whitelisted backup export/import, and optional BYO Gemini key (`geminiApiKeyOptional`) kept strictly in the local browser.
 
 ## Environment Variables
 
@@ -80,7 +80,7 @@ Available scripts:
 
 ## Security & Trust Notes
 
-- Prompts are constructed server-side from typed actions (`chat`, `chat-board`, `class-tutor-board`, `class-tutor-text`, `chapter-pack`, `marksheet`, `coach-plan`, `mentor-plan`, `mentor-guide`); arbitrary system/user prompts are rejected (`400 INVALID_INPUT`).
+- Prompts are constructed server-side from typed actions (`chat`, `chat-board`, `class-tutor-board`, `class-tutor-text`, `chapter-pack`, `marksheet`, `photo-doubt`, `coach-plan`, `mentor-plan`, `mentor-guide`); arbitrary system/user prompts are rejected (`400 INVALID_INPUT`).
 - All payloads are bounds-checked (`question <= 2000`, `history <= 10`, request body `< 4.5 MB` Vercel limit), and images are restricted to JPEG/PNG/WebP with client-side downscaling before upload.
 - Upstream Gemini errors are mapped to safe typed codes (`NO_KEY`, `RATE_LIMITED`, `NETWORK`, `TIMEOUT`, `UPSTREAM`, `BLOCKED`, `BAD_RESPONSE`) without leaking raw upstream errors or secrets.
 - Every system prompt includes minor-appropriate guidance and prompt-injection resilience rules, paired with Gemini `safetySettings` and a visible in-UI disclaimer reminding students to verify answers with textbooks or teachers.
