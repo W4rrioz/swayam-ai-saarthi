@@ -281,6 +281,11 @@ html[data-motion="reduced"] *::after {
     outline: 2px solid var(--color-saffron-500);
     outline-offset: 3px;
   }
+
+  #main-content:focus:not(:focus-visible),
+  #main-content h1[tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
+  }
 }
 
 @layer components {
@@ -533,7 +538,9 @@ html[data-motion="reduced"] *::after {
     border-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
   }
 
-  .filter-pill[aria-pressed="true"] {
+  .filter-pill[aria-pressed="true"],
+  .filter-pill[aria-selected="true"],
+  .filter-pill[aria-checked="true"] {
     background-color: var(--color-ink);
     color: var(--color-paper);
     border-color: transparent;
@@ -720,6 +727,10 @@ html[data-motion="reduced"] *::after {
     background-color: color-mix(in srgb, var(--color-ink) 8%, transparent);
   }
 
+  .nav-link:focus-visible {
+    outline-offset: 2px;
+  }
+
   .skip-link {
     position: fixed;
     top: 0.5rem;
@@ -736,8 +747,11 @@ html[data-motion="reduced"] *::after {
     transition: transform 0.15s;
   }
 
-  .skip-link:focus {
+  .skip-link:focus,
+  .skip-link:focus-visible {
     transform: translateY(0);
+    outline: 2px solid var(--color-saffron-500);
+    outline-offset: 2px;
   }
 
   .ledger {
@@ -856,6 +870,11 @@ html[data-motion="reduced"] *::after {
 
   .sarthi-board-btn:hover {
     background: rgba(255, 255, 255, 0.18);
+  }
+
+  .sarthi-board :focus-visible {
+    outline: 2px solid #f2c46b;
+    outline-offset: 2px;
   }
 
   .sarthi-board-body {

@@ -645,6 +645,8 @@ export function CoachPage() {
                     ref={marksheetInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
+                    aria-label={t('coach.uploadMarksheet', language)}
+                    tabIndex={-1}
                     className="sr-only"
                     disabled={extracting}
                     onChange={(e) => {

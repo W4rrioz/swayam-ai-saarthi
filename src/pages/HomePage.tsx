@@ -857,7 +857,6 @@ export default function HomePage() {
                   className={`filter-pill ${
                     lvl === 8 && !active ? 'border-[var(--color-saffron-400)]' : ''
                   }`}
-                  aria-pressed={active}
                 >
                   Class {lvl}
                   {lvl === 8 && (

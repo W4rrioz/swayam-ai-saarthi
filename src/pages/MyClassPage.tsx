@@ -813,7 +813,6 @@ export default function MyClassPage() {
             type="button"
             role="tab"
             aria-selected={activeSubject?.id === sub.id}
-            aria-pressed={activeSubject?.id === sub.id}
             onClick={() => {
               setSelectedSubjectId(sub.id);
               setSelectedChapterId(sub.chapters[0]?.id ?? '');

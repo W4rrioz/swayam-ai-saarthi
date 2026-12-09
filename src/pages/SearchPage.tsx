@@ -171,7 +171,6 @@ export default function SearchPage() {
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              aria-pressed={tab === item.id}
               onClick={() => setTab(item.id)}
               className="filter-pill"
             >

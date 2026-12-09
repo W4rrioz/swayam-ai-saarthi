@@ -384,7 +384,7 @@ export default function MyLearningPage() {
         <button
           type="button"
           role="tab"
-          aria-pressed={activeTab === 'courses'}
+          aria-selected={activeTab === 'courses'}
           onClick={() => switchTab('courses')}
           className="filter-pill"
         >
@@ -394,7 +394,7 @@ export default function MyLearningPage() {
         <button
           type="button"
           role="tab"
-          aria-pressed={activeTab === 'notes'}
+          aria-selected={activeTab === 'notes'}
           onClick={() => switchTab('notes')}
           className="filter-pill"
         >
@@ -406,7 +406,7 @@ export default function MyLearningPage() {
         <button
           type="button"
           role="tab"
-          aria-pressed={activeTab === 'class'}
+          aria-selected={activeTab === 'class'}
           onClick={() => switchTab('class')}
           className="filter-pill"
         >
@@ -416,7 +416,7 @@ export default function MyLearningPage() {
         <button
           type="button"
           role="tab"
-          aria-pressed={activeTab === 'assessments'}
+          aria-selected={activeTab === 'assessments'}
           onClick={() => switchTab('assessments')}
           className="filter-pill"
         >
@@ -426,7 +426,7 @@ export default function MyLearningPage() {
         <button
           type="button"
           role="tab"
-          aria-pressed={activeTab === 'mistakes'}
+          aria-selected={activeTab === 'mistakes'}
           onClick={() => switchTab('mistakes')}
           className="filter-pill"
         >

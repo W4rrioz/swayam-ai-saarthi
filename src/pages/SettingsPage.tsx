@@ -375,7 +375,6 @@ export default function SettingsPage() {
                   updatePref({ voiceGuidance: !prefs.voiceGuidance });
                 }}
                 className="filter-pill"
-                aria-pressed={prefs.voiceGuidance}
               >
                 {prefs.voiceGuidance ? t('common.enabled', lang) : t('common.disabled', lang)}
               </button>
@@ -394,7 +393,6 @@ export default function SettingsPage() {
               type="button"
               role="switch"
               aria-checked={prefs.highContrast}
-              aria-pressed={prefs.highContrast}
               onClick={() => updatePref({ highContrast: !prefs.highContrast })}
               className="filter-pill"
             >
@@ -417,7 +415,6 @@ export default function SettingsPage() {
               type="button"
               role="switch"
               aria-checked={prefs.dyslexiaFont}
-              aria-pressed={prefs.dyslexiaFont}
               onClick={() => updatePref({ dyslexiaFont: !prefs.dyslexiaFont })}
               className="filter-pill"
             >
@@ -437,7 +434,6 @@ export default function SettingsPage() {
               type="button"
               role="switch"
               aria-checked={prefs.reducedMotion}
-              aria-pressed={prefs.reducedMotion}
               onClick={() => updatePref({ reducedMotion: !prefs.reducedMotion })}
               className="filter-pill"
             >

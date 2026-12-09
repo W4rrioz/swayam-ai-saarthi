@@ -190,9 +190,24 @@ export function SarthiChalkboard({
 
   const progressPct = total > 0 ? Math.round((visibleCount / total) * 100) : 0;
   const writeDurationSec = Math.max(0.28, Number((0.75 / speed).toFixed(2)));
+  const liveAnnouncement = activeLine
+    ? t('chalkboard.stepAnnouncement', activeLang, {
+        current: visibleCount,
+        total,
+        text: activeLine.say || activeLine.text,
+      })
+    : '';
 
   return (
     <div className="sarthi-board" role="region" aria-label={boardTitle}>
+      <div
+        className="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="chalkboard-live-region"
+      >
+        {liveAnnouncement}
+      </div>
       <div className="sarthi-board-head flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <span className="inline-block h-2 w-2 rounded-full bg-[#f2c46b]" aria-hidden="true" />

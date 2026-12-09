@@ -1018,6 +1018,8 @@ export function SarthiTutorPage() {
                   ref={photoInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
+                  aria-label={t('tutor.photoDoubtAria', language)}
+                  tabIndex={-1}
                   className="sr-only"
                   disabled={extractingPhoto || isAsking}
                   onChange={(e) => {

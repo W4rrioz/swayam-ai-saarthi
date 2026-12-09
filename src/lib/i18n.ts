@@ -405,6 +405,7 @@ export const UI_STRINGS = {
   'common.free': { en: 'Free', hi: 'मुफ़्त' },
   'common.min': { en: 'min', hi: 'मिनट' },
   'common.all': { en: 'All', hi: 'सभी' },
+  'a11y.skipToMain': { en: 'Skip to main content', hi: 'मुख्य सामग्री पर जाएँ' },
 
   // Settings Page
   'settings.eyebrow': {
@@ -943,6 +944,10 @@ export const UI_STRINGS = {
   'chalkboard.sarthiSays': { en: 'Sarthi says:', hi: 'सारथी कहता है:' },
   'chalkboard.speakStepAria': { en: 'Speak this step aloud', hi: 'यह चरण सुनें' },
   'chalkboard.speakStep': { en: 'Speak', hi: 'सुनें' },
+  'chalkboard.stepAnnouncement': {
+    en: 'Step {current} of {total}: {text}',
+    hi: 'चरण {current} / {total}: {text}',
+  },
 
   // Coach Page
   'coach.tab.overview': { en: 'Overview', hi: 'सारांश' },
