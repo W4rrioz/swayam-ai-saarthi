@@ -11,7 +11,11 @@ import type {
   SkillModule,
   SkillPlan,
 } from '../types/app';
-import { buildStarterSkillPlan } from '../data/skills';
+import {
+  DEFAULT_GEMINI_MODEL,
+  buildGeminiGenerationConfig,
+  getGeminiGenerateContentUrl,
+} from '../../shared/config';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   GEMINI_SAFETY_SETTINGS,
@@ -25,9 +29,6 @@ import {
 } from '../../shared/prompts';
 import { getLanguageMeta } from './i18n';
 import { loadPreferences } from './storage';
-
-const GEMINI_REST_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 const SUPERSCRIPTS: Record<string, string> = {
   '0': '⁰',
@@ -340,17 +341,11 @@ async function executeGeminiOnce(
       });
     }
 
-    const generationConfig: Record<string, unknown> = {
-      temperature: built.expectJson ? 0.35 : 0.65,
-      maxOutputTokens: built.expectJson ? 4096 : 2048,
-    };
-    if (built.expectJson) {
-      generationConfig.responseMimeType = 'application/json';
-    }
+    const generationConfig = buildGeminiGenerationConfig(action, built.expectJson);
 
     let response: Response;
     try {
-      response = await fetch(GEMINI_REST_URL, {
+      response = await fetch(getGeminiGenerateContentUrl(DEFAULT_GEMINI_MODEL), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1218,12 +1213,13 @@ function cleanStringList(value: unknown, maxItems?: number): string[] {
   return typeof maxItems === 'number' ? items.slice(0, maxItems) : items;
 }
 
-function buildStarterMentorFallback(params: {
+async function buildStarterMentorFallback(params: {
   slug: string;
   skill: string;
   level: 'beginner' | 'intermediate' | 'advanced';
   goal?: string;
-}): SkillPlan {
+}): Promise<SkillPlan> {
+  const { buildStarterSkillPlan } = await import('../data/skills');
   const starter = buildStarterSkillPlan(params.slug, params.level, params.goal);
   return {
     ...starter,
@@ -1250,7 +1246,7 @@ export async function buildSkillMentorPlan(params: {
     const serverReady = await checkServerGeminiConfigured();
     if (!serverReady) {
       return {
-        plan: buildStarterMentorFallback(params),
+        plan: await buildStarterMentorFallback(params),
         usedFallback: true,
         error: new AiError('NO_KEY', getFriendlyAiErrorMessage('NO_KEY'), { status: 503 }),
       };
@@ -1269,7 +1265,7 @@ export async function buildSkillMentorPlan(params: {
   );
 
   if (res.cancelled) {
-    return { plan: buildStarterMentorFallback(params), usedFallback: true, cancelled: true };
+    return { plan: await buildStarterMentorFallback(params), usedFallback: true, cancelled: true };
   }
 
   let parseError: AiError | undefined;
@@ -1363,7 +1359,7 @@ export async function buildSkillMentorPlan(params: {
   }
 
   return {
-    plan: buildStarterMentorFallback(params),
+    plan: await buildStarterMentorFallback(params),
     usedFallback: true,
     error: res.error ?? parseError,
   };

@@ -22,15 +22,15 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
-import type { ClassChapter, ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
+import type { ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
 import {
-  CLASS_LEVELS,
-  CLASS_SUBJECTS_BY_LEVEL,
-  getChapterVideos,
-  getDailyQuestionForLevel,
-  getSubjectsForLevel,
-} from '../data/classData';
-import { COURSES, getCourseMeta } from '../data/courses';
+  HOME_CLASS_LEVELS,
+  HOME_COURSE_SUMMARIES,
+  HOME_FEATURED_COURSES,
+  HOME_FEATURED_VIDEO_CHAPTERS,
+  getHomeDailyQuestionForLevel,
+  getHomeSubjectsForLevel,
+} from '../lib/homeSummary';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
@@ -362,52 +362,22 @@ export default function HomePage() {
     void sendChatQuestion(prompt);
   };
 
-  const dailyQuestion = useMemo(() => getDailyQuestionForLevel(dqLevel), [dqLevel]);
+  const dailyQuestion = useMemo(() => getHomeDailyQuestionForLevel(dqLevel), [dqLevel]);
   const subjectsForLevel = useMemo(
-    () => getSubjectsForLevel(selectedLevel),
+    () => getHomeSubjectsForLevel(selectedLevel),
     [selectedLevel]
   );
 
   const startedCourses = useMemo(
     () =>
       progress.enrolledCourseSlugs
-        .map((slug) => COURSES.find((c) => c.slug === slug))
+        .map((slug) => HOME_COURSE_SUMMARIES.find((c) => c.slug === slug))
         .filter((c): c is NonNullable<typeof c> => Boolean(c)),
     [progress.enrolledCourseSlugs]
   );
 
-  const featuredCourses = useMemo(() => {
-    const preferredSlugs = [
-      'course-prompt-engineering',
-      'course-python-programming',
-      'course-data-analytics',
-      'course-spoken-english-communication',
-    ];
-    const picked = preferredSlugs
-      .map((slug) => COURSES.find((c) => c.slug === slug))
-      .filter((c): c is NonNullable<typeof c> => Boolean(c));
-    return picked.length >= 4 ? picked : COURSES.filter((c) => c.isFree).slice(0, 4);
-  }, []);
-
-  const featuredVideoChapters = useMemo(() => {
-    const picks: Array<{ chapter: ClassChapter; channel: string }> = [];
-    const targetLevels: ClassLevel[] = [8, 9, 10, 12];
-    for (const lvl of targetLevels) {
-      const subjects = CLASS_SUBJECTS_BY_LEVEL[lvl] ?? [];
-      for (const subj of subjects) {
-        const ch = subj.chapters.find((c) => Boolean(c.youtubeId));
-        if (ch && picks.length < 4) {
-          const videos = getChapterVideos(ch.id);
-          picks.push({
-            chapter: ch,
-            channel: videos[0]?.channel ?? 'NCERT Video Lesson',
-          });
-          break;
-        }
-      }
-    }
-    return picks;
-  }, []);
+  const featuredCourses = HOME_FEATURED_COURSES;
+  const featuredVideoChapters = HOME_FEATURED_VIDEO_CHAPTERS;
 
   const handleSelectDailyOption = (idx: number) => {
     if (!dailyQuestion || selectedOption !== null) return;
@@ -501,17 +471,10 @@ export default function HomePage() {
               {startedCourses.length > 0 ? (
                 <div className="space-y-2.5">
                   {startedCourses.slice(0, 2).map((course) => {
-                    const totalLessons = course.modules.reduce(
-                      (acc, m) => acc + m.lessons.length,
-                      0
-                    );
-                    const doneLessons = course.modules.reduce(
-                      (acc, m) =>
-                        acc +
-                        m.lessons.filter((l) => progress.completedLessonIds.includes(l.id))
-                          .length,
-                      0
-                    );
+                    const totalLessons = course.lessonIds.length;
+                    const doneLessons = course.lessonIds.filter((id) =>
+                      progress.completedLessonIds.includes(id)
+                    ).length;
                     const pct =
                       totalLessons > 0 ? Math.round((doneLessons / totalLessons) * 100) : 0;
                     return (
@@ -871,7 +834,7 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select Class Level">
-            {CLASS_LEVELS.map((lvl) => {
+            {HOME_CLASS_LEVELS.map((lvl) => {
               const active = selectedLevel === lvl;
               return (
                 <button
@@ -913,7 +876,7 @@ export default function HomePage() {
                     {subject.name}
                   </p>
                   <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                    {subject.chapters.length} chapters · Notes, Video &amp; Quiz
+                    {subject.chapterCount} chapters · Notes, Video &amp; Quiz
                   </p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-saffron-600)]" />
@@ -935,7 +898,7 @@ export default function HomePage() {
               onChange={(e) => handleSwitchDqLevel(Number(e.target.value) as ClassLevel)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold cursor-pointer"
             >
-              {CLASS_LEVELS.map((lvl) => (
+              {HOME_CLASS_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>
                   Class {lvl}
                 </option>
@@ -1091,12 +1054,10 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredCourses.map((course) => {
-              const meta = getCourseMeta(course.slug);
-              return (
+            {featuredCourses.map((course) => (
                 <div
                   key={course.slug}
-                  data-group={meta?.group ?? 'Technology'}
+                  data-group={course.group}
                   className="card course-ticket flex flex-col justify-between"
                 >
                   <div>
@@ -1110,7 +1071,7 @@ export default function HomePage() {
                     </div>
                     <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                        <span className="course-ticket-group">{course.group}</span>
                         <span className="chip text-[11px]">{course.priceLabel}</span>
                       </div>
                       <h3 className="text-base font-bold text-[var(--color-ink)] line-clamp-2">
@@ -1136,8 +1097,7 @@ export default function HomePage() {
                     </Link>
                   </div>
                 </div>
-              );
-            })}
+              ))}
           </div>
         </div>
       </section>

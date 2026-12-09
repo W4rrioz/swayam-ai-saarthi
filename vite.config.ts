@@ -1,8 +1,10 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { visualizer } from 'rollup-plugin-visualizer';
+import { VitePWA } from 'vite-plugin-pwa';
 
-declare const process: { cwd: () => string };
+declare const process: { cwd: () => string; env?: Record<string, string | undefined> };
 
 const MAX_DEV_BODY_BYTES = 3_500_000;
 
@@ -21,7 +23,8 @@ interface GeminiHandlerModule {
       socket?: { remoteAddress?: string };
     },
     res: GeminiResponseLike,
-    apiKeyOverride?: string
+    apiKeyOverride?: string,
+    modelOverride?: string
   ) => Promise<void>;
 }
 
@@ -46,6 +49,7 @@ function geminiApiPlugin(mode: string): Plugin {
     configureServer(server) {
       const env = loadEnv(mode, process.cwd(), '');
       const geminiApiKey = env.GEMINI_API_KEY?.trim();
+      const geminiModel = env.GEMINI_MODEL?.trim();
 
       server.middlewares.use('/api/gemini', (rawReq, rawRes) => {
         const req = rawReq as unknown as NodeRequestLike;
@@ -79,7 +83,8 @@ function geminiApiPlugin(mode: string): Plugin {
                   socket: req.socket,
                 },
                 resLike,
-                geminiApiKey
+                geminiApiKey,
+                geminiModel
               );
             })
             .catch(() => {
@@ -160,9 +165,68 @@ function geminiApiPlugin(mode: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), geminiApiPlugin(mode)],
-  server: {
-    port: 5173,
-  },
-}));
+export default defineConfig(({ mode }) => {
+  const enableVisualizer = process.env?.ANALYZE === 'true';
+  const plugins: PluginOption[] = [
+    react(),
+    tailwindcss(),
+    geminiApiPlugin(mode),
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'auto',
+      manifest: false,
+      includeAssets: ['favicon.svg', 'offline.html', 'manifest.webmanifest'],
+      workbox: {
+        // Precache only the app shell; includeAssets adds favicon, offline page, and manifest.
+        globPatterns: ['index.html', 'assets/index-*.{js,css}'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+            method: 'GET',
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+            method: 'POST',
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin &&
+              (url.pathname.startsWith('/assets/') || url.pathname.endsWith('.json')),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'swayam-static-and-json',
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
+      },
+    }),
+  ];
+  if (enableVisualizer) {
+    plugins.push(
+      visualizer({
+        filename: 'dist/stats.html',
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      })
+    );
+  }
+  return {
+    plugins,
+    server: {
+      port: 5173,
+    },
+  };
+});

@@ -1,10 +1,16 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import {
+  buildGeminiGenerationConfig,
+  getGeminiGenerateContentUrl,
+  resolveServerGeminiModel,
+} from '../shared/config';
+import {
   GEMINI_SAFETY_SETTINGS,
   MAX_REQUEST_BODY_BYTES,
   PromptValidationError,
   buildPrompt,
+  isValidAiAction,
 } from '../shared/prompts';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -26,9 +32,6 @@ interface GeminiRequestBody {
   action?: unknown;
   payload?: unknown;
 }
-
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 const UPSTREAM_TIMEOUT_MS = 25_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
@@ -147,7 +150,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export async function handleGeminiRequest(
   req: VercelRequestLike,
   res: VercelResponseLike,
-  apiKeyOverride?: string
+  apiKeyOverride?: string,
+  modelOverride?: string
 ): Promise<void> {
   res.setHeader('Content-Type', 'application/json');
 
@@ -233,8 +237,11 @@ export async function handleGeminiRequest(
   }
 
   const body = parsedBody as GeminiRequestBody;
-  if (typeof body.action !== 'string' || !body.action) {
-    res.status(400).json({ error: 'Missing required "action" field.', code: 'INVALID_INPUT' });
+  if (!isValidAiAction(body.action)) {
+    res.status(400).json({
+      error: typeof body.action === 'string' && body.action ? 'Unknown AI action.' : 'Missing required "action" field.',
+      code: 'INVALID_INPUT',
+    });
     return;
   }
 
@@ -268,19 +275,16 @@ export async function handleGeminiRequest(
     });
   }
 
-  const generationConfig: Record<string, unknown> = {
-    temperature: built.expectJson ? 0.35 : 0.65,
-    maxOutputTokens: built.expectJson ? 4096 : 2048,
-  };
-  if (built.expectJson) {
-    generationConfig.responseMimeType = 'application/json';
-  }
+  const endpoint = getGeminiGenerateContentUrl(
+    resolveServerGeminiModel(modelOverride ?? process.env.GEMINI_MODEL)
+  );
+  const generationConfig = buildGeminiGenerationConfig(body.action, built.expectJson);
 
   const upstreamController = new AbortController();
   const upstreamTimer = setTimeout(() => upstreamController.abort(), UPSTREAM_TIMEOUT_MS);
 
   try {
-    const upstream = await fetch(GEMINI_ENDPOINT, {
+    const upstream = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
