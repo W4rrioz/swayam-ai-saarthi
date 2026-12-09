@@ -2289,6 +2289,59 @@ export const UI_STRINGS = {
     en: 'Video not loading? Open on YouTube',
     hi: 'वीडियो नहीं चल रहा? YouTube पर खोलें',
   },
+  'myLearning.dueSectionTitle': {
+    en: 'Due Today — Recall Review',
+    hi: 'आज देय — रिकॉल अभ्यास',
+  },
+  'myLearning.dueSectionDesc': {
+    en: 'Active recall strengthens memory: try answering from memory before revealing.',
+    hi: 'सक्रिय रिकॉल याददाश्त मज़बूत करता है: उत्तर देखने से पहले अपने मन में जवाब सोचें।',
+  },
+  'myLearning.dueRemainingBadge': {
+    en: '{count} due today',
+    hi: 'आज {count} देय',
+  },
+  'myLearning.caughtUpTitle': {
+    en: 'All caught up for today!',
+    hi: 'आज की सभी समीक्षाएँ पूरी हो गईं!',
+  },
+  'myLearning.caughtUpDesc': {
+    en: 'No mistakes are due right now. Scheduled cards will return automatically based on their Leitner box intervals.',
+    hi: 'अभी कोई गलती समीक्षा के लिए देय नहीं है। सभी कार्ड अपने लाइटनर बॉक्स अंतराल के अनुसार वापस आएँगे।',
+  },
+  'myLearning.caughtUpNextIn': {
+    en: 'Next scheduled review in {days} day(s).',
+    hi: 'अगली निर्धारित समीक्षा {days} दिन बाद।',
+  },
+  'myLearning.recallPromptHint': {
+    en: 'Recall the correct concept and answer mentally, then reveal to check:',
+    hi: 'सही अवधारणा और उत्तर मन में याद करें, फिर जाँचने के लिए उत्तर देखें:',
+  },
+  'myLearning.revealAnswer': { en: 'Reveal Answer', hi: 'उत्तर देखें' },
+  'myLearning.gotItBtn': {
+    en: 'Got it (Box {nextBox})',
+    hi: 'याद था (बॉक्स {nextBox})',
+  },
+  'myLearning.missedItBtn': {
+    en: 'Missed it (Box 1)',
+    hi: 'भूल गया (बॉक्स 1)',
+  },
+  'myLearning.recallMovedToast': {
+    en: 'Moved to Box {box} — scheduled again in {days} day(s).',
+    hi: 'बॉक्स {box} में भेजा गया — अगली समीक्षा {days} दिन बाद।',
+  },
+  'myLearning.recallMissedToast': {
+    en: 'Reset to Box 1 — scheduled again in 1 day.',
+    hi: 'बॉक्स 1 पर रीसेट किया गया — 1 दिन बाद फिर समीक्षा होगी।',
+  },
+  'myLearning.sr.boxDue': {
+    en: 'Box {box} · Due today',
+    hi: 'बॉक्स {box} · आज देय',
+  },
+  'myLearning.sr.boxScheduled': {
+    en: 'Box {box} · Next in {days}d',
+    hi: 'बॉक्स {box} · {days} दिन में',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

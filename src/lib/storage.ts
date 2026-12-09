@@ -12,6 +12,11 @@ import type {
   SkillPlan,
   StudyPlanTask,
 } from '../types/app';
+import {
+  normalizeMistakeEntry,
+  scheduleMistakeReview,
+  type RecallOutcome,
+} from './spacedRepetition';
 
 export const STORAGE_KEYS = {
   SCHEMA_VERSION: 'swayam-schema-version',
@@ -30,7 +35,7 @@ export const STORAGE_KEYS = {
   HELPER_DAY: 'swyam.helper.day',
 } as const;
 
-export const CURRENT_STORAGE_SCHEMA_VERSION = 1;
+export const CURRENT_STORAGE_SCHEMA_VERSION = 2;
 export const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
 
 const EXACT_LEARNER_KEYS = new Set<string>([
@@ -407,7 +412,9 @@ export function loadProgress(): LearningProgress {
         ? stored.dailyStreak
         : { count: 0, lastDate: null },
     assessmentScores: Array.isArray(stored.assessmentScores) ? stored.assessmentScores : [],
-    mistakes: Array.isArray(stored.mistakes) ? stored.mistakes : [],
+    mistakes: Array.isArray(stored.mistakes)
+      ? stored.mistakes.map((m) => normalizeMistakeEntry(m))
+      : [],
   };
 }
 
@@ -556,18 +563,21 @@ export function recordAssessmentScore(entry: AssessmentScore): LearningProgress 
 }
 
 export function addMistake(
-  entry: Omit<MistakeEntry, 'id' | 'createdAt' | 'reviewed'>
+  entry: Omit<MistakeEntry, 'id' | 'createdAt' | 'reviewed' | 'box' | 'nextReviewAt'>
 ): LearningProgress {
   const p = loadProgress();
   const duplicate = p.mistakes.some(
     (m) => m.question === entry.question && m.topic === entry.topic
   );
   if (duplicate) return p;
+  const nowIso = new Date().toISOString();
   const newEntry: MistakeEntry = {
     ...entry,
     id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
     reviewed: false,
+    box: 1,
+    nextReviewAt: nowIso,
   };
   return saveProgress({
     ...p,
@@ -575,11 +585,29 @@ export function addMistake(
   });
 }
 
-export function toggleMistakeReviewed(id: string): LearningProgress {
+export function reviewMistakeRecall(
+  id: string,
+  outcome: RecallOutcome,
+  now: Date = new Date()
+): LearningProgress {
   const p = loadProgress();
   return saveProgress({
     ...p,
-    mistakes: p.mistakes.map((m) => (m.id === id ? { ...m, reviewed: !m.reviewed } : m)),
+    mistakes: p.mistakes.map((m) => (m.id === id ? scheduleMistakeReview(m, outcome, now) : m)),
+  });
+}
+
+export function toggleMistakeReviewed(id: string): LearningProgress {
+  const p = loadProgress();
+  const now = new Date();
+  return saveProgress({
+    ...p,
+    mistakes: p.mistakes.map((m) => {
+      if (m.id !== id) return m;
+      return m.reviewed
+        ? { ...normalizeMistakeEntry(m, now), box: 1, nextReviewAt: now.toISOString(), reviewed: false }
+        : scheduleMistakeReview(m, 'got-it', now);
+    }),
   });
 }
 
@@ -815,7 +843,9 @@ export function resetLearnerSession(): void {
 
 /**
  * Runs schema migrations before the app renders.
- * Version 1 matches the current storage layout; corrupt values never throw or delete data.
+ * - Version 1 matches the initial storage layout.
+ * - Version 2 backfills safe Leitner `box` and `nextReviewAt` defaults on existing mistake entries.
+ * Corrupt values never throw or delete data.
  */
 export function runMigrations(): number {
   if (!isBrowser()) return CURRENT_STORAGE_SCHEMA_VERSION;
@@ -832,8 +862,43 @@ export function runMigrations(): number {
     storedVersion = 0;
   }
 
+  if (storedVersion < 2) {
+    try {
+      const rawProgress = localStorage.getItem(STORAGE_KEYS.PROGRESS);
+      if (rawProgress) {
+        const parsed = JSON.parse(rawProgress) as unknown;
+        if (isPlainObject(parsed) && Array.isArray(parsed.mistakes)) {
+          let changed = false;
+          const now = new Date();
+          const migratedMistakes = parsed.mistakes.map((item) => {
+            if (!isPlainObject(item)) return item;
+            const entry = item as unknown as MistakeEntry;
+            const hasBox =
+              typeof entry.box === 'number' &&
+              Number.isInteger(entry.box) &&
+              entry.box >= 1 &&
+              entry.box <= 5;
+            const hasNext =
+              typeof entry.nextReviewAt === 'string' &&
+              Number.isFinite(Date.parse(entry.nextReviewAt));
+            if (hasBox && hasNext) return item;
+            changed = true;
+            return normalizeMistakeEntry(entry, now);
+          });
+          if (changed) {
+            localStorage.setItem(
+              STORAGE_KEYS.PROGRESS,
+              JSON.stringify({ ...parsed, mistakes: migratedMistakes })
+            );
+          }
+        }
+      }
+    } catch {
+      // Never throw or delete corrupt progress data
+    }
+  }
+
   if (storedVersion < CURRENT_STORAGE_SCHEMA_VERSION) {
-    // Version 1 equals current shape — preserve all existing keys untouched.
     try {
       localStorage.setItem(
         STORAGE_KEYS.SCHEMA_VERSION,

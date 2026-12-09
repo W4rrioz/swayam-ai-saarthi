@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Eye,
   FileText,
   Flame,
   GraduationCap,
@@ -22,10 +23,19 @@ import { findChapterById } from '../data/classData';
 import { COURSES, getCourseBySlug } from '../data/courses';
 import { t } from '../lib/i18n';
 import {
+  LEITNER_MAX_BOX,
+  daysUntilNextReview,
+  getDueMistakes,
+  getLeitnerIntervalDays,
+  isMistakeDue,
+  normalizeMistakeEntry,
+} from '../lib/spacedRepetition';
+import {
   addMistake,
   deleteMistake,
   loadProgress,
   recordAssessmentScore,
+  reviewMistakeRecall,
   toggleLessonBookmark,
   toggleMistakeReviewed,
   unenrollCourse,
@@ -36,19 +46,12 @@ import type { LanguageCode, LearningProgress, MistakeEntry, SkillAssessment } fr
 type TabId = 'courses' | 'notes' | 'class' | 'assessments' | 'mistakes';
 
 function getSpacedRepetitionLabel(mistake: MistakeEntry, lang: LanguageCode): string {
-  const createdMs = new Date(mistake.createdAt).getTime();
-  const ageDays = Number.isFinite(createdMs)
-    ? Math.max(0, Math.floor((Date.now() - createdMs) / 86_400_000))
-    : 0;
-
-  if (!mistake.reviewed) {
-    return ageDays >= 1
-      ? t('myLearning.sr.dueNow', lang)
-      : t('myLearning.sr.dueToday', lang);
+  const normalized = normalizeMistakeEntry(mistake);
+  if (isMistakeDue(normalized)) {
+    return t('myLearning.sr.boxDue', lang, { box: normalized.box });
   }
-  if (ageDays < 3) return t('myLearning.sr.box2', lang);
-  if (ageDays < 7) return t('myLearning.sr.box3', lang);
-  return t('myLearning.sr.box4', lang);
+  const days = Math.max(1, daysUntilNextReview(normalized));
+  return t('myLearning.sr.boxScheduled', lang, { box: normalized.box, days });
 }
 
 function formatTimer(totalSec: number): string {
@@ -75,11 +78,13 @@ export default function MyLearningPage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [assessmentSubmitted, setAssessmentSubmitted] = useState(false);
 
-  // Mistakes Notebook filter state
+  // Mistakes Notebook filter & active recall state
   const [mistakeStatusFilter, setMistakeStatusFilter] = useState<'all' | 'due' | 'reviewed'>('all');
   const [mistakeSourceFilter, setMistakeSourceFilter] = useState<
     'all' | MistakeEntry['source']
   >('all');
+  const [revealedMistakeId, setRevealedMistakeId] = useState<string | null>(null);
+  const [recallNotice, setRecallNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const sync = () => setProgress(loadProgress());
@@ -203,16 +208,43 @@ export default function MyLearningPage() {
     }));
   }, [progress.chapterQuizScores]);
 
+  const dueMistakes = useMemo(() => getDueMistakes(progress.mistakes), [progress.mistakes]);
+  const dueMistakesCount = dueMistakes.length;
+  const activeDueCard = dueMistakes[0];
+  const recallRevealed = activeDueCard ? revealedMistakeId === activeDueCard.id : false;
+
+  const nextScheduledDays = useMemo(() => {
+    const scheduled = progress.mistakes
+      .filter((m) => !isMistakeDue(m))
+      .map((m) => daysUntilNextReview(m))
+      .filter((d) => d > 0);
+    return scheduled.length > 0 ? Math.min(...scheduled) : null;
+  }, [progress.mistakes]);
+
   const filteredMistakes = useMemo(() => {
     return progress.mistakes.filter((m) => {
-      if (mistakeStatusFilter === 'due' && m.reviewed) return false;
-      if (mistakeStatusFilter === 'reviewed' && !m.reviewed) return false;
+      const due = isMistakeDue(m);
+      if (mistakeStatusFilter === 'due' && !due) return false;
+      if (mistakeStatusFilter === 'reviewed' && due) return false;
       if (mistakeSourceFilter !== 'all' && m.source !== mistakeSourceFilter) return false;
       return true;
     });
   }, [progress.mistakes, mistakeStatusFilter, mistakeSourceFilter]);
 
-  const dueMistakesCount = progress.mistakes.filter((m) => !m.reviewed).length;
+  const handleRecallGrade = (outcome: 'got-it' | 'missed-it') => {
+    if (!activeDueCard) return;
+    const currentBox = normalizeMistakeEntry(activeDueCard).box;
+    const next = reviewMistakeRecall(activeDueCard.id, outcome);
+    setProgress(next);
+    setRevealedMistakeId(null);
+    if (outcome === 'got-it') {
+      const nextBox = Math.min(LEITNER_MAX_BOX, currentBox + 1);
+      const days = getLeitnerIntervalDays(nextBox);
+      setRecallNotice(t('myLearning.recallMovedToast', lang, { box: nextBox, days }));
+    } else {
+      setRecallNotice(t('myLearning.recallMissedToast', lang));
+    }
+  };
 
   return (
     <div className="container-x py-8 space-y-6">
@@ -795,6 +827,122 @@ export default function MyLearningPage() {
       {/* TAB 5: Mistakes Notebook */}
       {activeTab === 'mistakes' && (
         <section className="space-y-4">
+          {/* Due Today — Recall Practice */}
+          {progress.mistakes.length > 0 && (
+            <div className="panel p-5 sm:p-6 space-y-4 border-2 border-[var(--color-saffron-300)]/70">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="type-md">{t('myLearning.dueSectionTitle', lang)}</h2>
+                  <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
+                    {t('myLearning.dueSectionDesc', lang)}
+                  </p>
+                </div>
+                <span className={dueMistakes.length > 0 ? 'chip-accent' : 'sticker'}>
+                  {dueMistakes.length > 0
+                    ? t('myLearning.dueRemainingBadge', lang, { count: dueMistakes.length })
+                    : t('myLearning.caughtUpTitle', lang)}
+                </span>
+              </div>
+
+              {recallNotice && (
+                <p className="text-xs rounded-xl border border-[var(--color-emeraldx-500)]/40 bg-[var(--color-emeraldx-500)]/10 px-3 py-2 text-[var(--color-ink)]">
+                  {recallNotice}
+                </p>
+              )}
+
+              {activeDueCard ? (
+                <div className="tonal p-4 sm:p-5 rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="chip-accent">{activeDueCard.topic}</span>
+                    <span className="chip">{getSpacedRepetitionLabel(activeDueCard, lang)}</span>
+                  </div>
+
+                  <p className="text-xs text-[var(--color-ink-mute)]">
+                    {t('myLearning.recallPromptHint', lang)}
+                  </p>
+                  <p className="text-base font-semibold text-[var(--color-ink)]">
+                    {activeDueCard.question}
+                  </p>
+
+                  {!recallRevealed ? (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRevealedMistakeId(activeDueCard.id);
+                          setRecallNotice(null);
+                        }}
+                        aria-expanded={recallRevealed}
+                        className="btn-primary py-2 px-4 text-xs"
+                      >
+                        <Eye className="w-4 h-4" />
+                        {t('myLearning.revealAnswer', lang)}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 pt-1">
+                      <div className="p-3 rounded-lg bg-[var(--color-emeraldx-500)]/10 border border-[var(--color-emeraldx-500)]/40 text-xs sm:text-sm space-y-1">
+                        <span className="font-semibold block text-[var(--color-emeraldx-500)]">
+                          {t('myLearning.correctAnswer', lang)}
+                        </span>
+                        <p className="font-medium text-[var(--color-ink)]">
+                          {activeDueCard.correctAnswer}
+                        </p>
+                        {activeDueCard.explanation && (
+                          <p className="text-xs text-[var(--color-ink-soft)] pt-1">
+                            {activeDueCard.explanation}
+                          </p>
+                        )}
+                      </div>
+
+                      {activeDueCard.chosenAnswer && (
+                        <p className="text-xs text-[var(--color-ink-mute)]">
+                          <strong>{t('myLearning.yourAnswer', lang)}</strong>{' '}
+                          {activeDueCard.chosenAnswer}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRecallGrade('got-it')}
+                          className="btn-primary py-2 px-4 text-xs"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {t('myLearning.gotItBtn', lang, {
+                            nextBox: Math.min(LEITNER_MAX_BOX, activeDueCard.box + 1),
+                          })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRecallGrade('missed-it')}
+                          className="btn-ghost py-2 px-4 text-xs border-[var(--color-danger)]/40 text-[var(--color-danger)]"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          {t('myLearning.missedItBtn', lang)}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="tonal p-4 rounded-xl flex items-start gap-3 text-sm">
+                  <CheckCircle2 className="w-5 h-5 shrink-0 text-[var(--color-emeraldx-500)] mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-[var(--color-ink)]">
+                      {t('myLearning.caughtUpTitle', lang)}
+                    </p>
+                    <p className="text-xs text-[var(--color-ink-soft)]">
+                      {t('myLearning.caughtUpDesc', lang)}
+                      {nextScheduledDays !== null &&
+                        ` ${t('myLearning.caughtUpNextIn', lang, { days: nextScheduledDays })}`}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="panel p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {(['all', 'due', 'reviewed'] as const).map((status) => (

@@ -133,6 +133,8 @@ export interface MistakeEntry {
   explanation: string;
   createdAt: string;
   reviewed: boolean;
+  box?: number;
+  nextReviewAt?: string;
 }
 
 export interface SkillTopic {

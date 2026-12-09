@@ -219,16 +219,73 @@ describe('runMigrations', () => {
     localStorage.clear();
   });
 
-  it('sets schema version 1 cleanly without modifying or deleting existing or corrupt keys', () => {
+  it('sets current schema version cleanly without modifying or deleting existing or corrupt keys', () => {
     localStorage.setItem(STORAGE_KEYS.PROGRESS, '{corrupt-progress');
     localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, 'not-a-number');
     localStorage.setItem(STORAGE_KEYS.MY_CLASS_LAST, 'c9-sci-02');
 
     const version = runMigrations();
     expect(version).toBe(CURRENT_STORAGE_SCHEMA_VERSION);
-    expect(localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION)).toBe('1');
+    expect(localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION)).toBe(
+      String(CURRENT_STORAGE_SCHEMA_VERSION)
+    );
     expect(localStorage.getItem(STORAGE_KEYS.PROGRESS)).toBe('{corrupt-progress');
     expect(localStorage.getItem(STORAGE_KEYS.MY_CLASS_LAST)).toBe('c9-sci-02');
+  });
+
+  it('migrates v1 MistakeEntry records to Leitner defaults without losing data', () => {
+    localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, '1');
+    localStorage.setItem(
+      STORAGE_KEYS.PROGRESS,
+      JSON.stringify({
+        ...DEFAULT_PROGRESS,
+        mistakes: [
+          {
+            id: 'legacy-unreviewed',
+            source: 'chapter-quiz',
+            topic: 'Class 8 Science',
+            question: 'Legacy Q1?',
+            chosenAnswer: 'A',
+            correctAnswer: 'B',
+            explanation: 'Exp 1',
+            createdAt: '2026-05-01T10:00:00.000Z',
+            reviewed: false,
+          },
+          {
+            id: 'legacy-reviewed',
+            source: 'practice',
+            topic: 'Class 10 Maths',
+            question: 'Legacy Q2?',
+            chosenAnswer: 'C',
+            correctAnswer: 'D',
+            explanation: 'Exp 2',
+            createdAt: '2026-05-01T10:00:00.000Z',
+            reviewed: true,
+          },
+        ],
+      })
+    );
+
+    const version = runMigrations();
+    expect(version).toBe(2);
+    expect(localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION)).toBe('2');
+
+    const loaded = loadProgress();
+    expect(loaded.mistakes).toHaveLength(2);
+    expect(loaded.mistakes[0]).toMatchObject({
+      id: 'legacy-unreviewed',
+      box: 1,
+      nextReviewAt: '2026-05-01T10:00:00.000Z',
+      reviewed: false,
+    });
+    expect(loaded.mistakes[1]).toMatchObject({
+      id: 'legacy-reviewed',
+      box: 2,
+      reviewed: true,
+    });
+    expect(Date.parse(loaded.mistakes[1].nextReviewAt as string)).toBeGreaterThan(
+      Date.parse('2026-05-01T10:00:00.000Z')
+    );
   });
 });
 
