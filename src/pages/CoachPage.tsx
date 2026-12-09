@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -21,9 +21,17 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiErrorBanner from '../components/AiErrorBanner';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
-import { buildCoachPlan, extractMarksheetFromImage, hasConfiguredAiKey } from '../lib/ai';
+import {
+  AiError,
+  buildCoachPlan,
+  extractMarksheetFromImage,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+} from '../lib/ai';
 import { SUPPORTED_LANGUAGES } from '../lib/i18n';
 import {
   addPlannerTask,
@@ -130,6 +138,7 @@ export function CoachPage() {
   );
   const [extracting, setExtracting] = useState<boolean>(false);
   const [extractNote, setExtractNote] = useState<string | null>(null);
+  const [extractError, setExtractError] = useState<AiError | null>(null);
 
   // Step 3 state
   const [language, setLanguage] = useState<LanguageCode>(
@@ -148,7 +157,11 @@ export function CoachPage() {
   const [plan, setPlan] = useState<CoachPlan | null>(savedPlan);
   const [usedFallback, setUsedFallback] = useState<boolean>(false);
   const [generating, setGenerating] = useState<boolean>(false);
+  const [planError, setPlanError] = useState<AiError | null>(null);
   const [activeTab, setActiveTab] = useState<CoachTabId>('overview');
+
+  const extractAbortRef = useRef<AbortController | null>(null);
+  const planAbortRef = useRef<AbortController | null>(null);
 
   // Interactive Workspace states
   const [weeklyDone, setWeeklyDone] = useState<Record<string, boolean>>(() => readChecklist());
@@ -158,6 +171,8 @@ export function CoachPage() {
 
   useEffect(() => {
     return () => {
+      extractAbortRef.current?.abort();
+      planAbortRef.current?.abort();
       stopSpeaking();
     };
   }, []);
@@ -167,26 +182,51 @@ export function CoachPage() {
     setLevel(opt.level);
   };
 
+  const handleCancelExtract = () => {
+    extractAbortRef.current?.abort();
+    extractAbortRef.current = null;
+    setExtracting(false);
+  };
+
   const handleUploadMarksheet = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || extracting) return;
+    extractAbortRef.current?.abort();
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
+
     setExtracting(true);
     setExtractNote(null);
+    setExtractError(null);
     try {
-      const res = await extractMarksheetFromImage(file);
+      const res = await extractMarksheetFromImage(file, { signal: controller.signal });
+      if (res.cancelled || controller.signal.aborted) return;
       if (res.marks.length > 0) {
         setMarks(res.marks);
       }
       if (res.level) setLevel(res.level);
       if (res.stream) setStream(res.stream);
-      setExtractNote(
-        res.usedFallback
-          ? 'Loaded editable marks table from offline parser. Review or adjust your marks below (add Gemini API key in Settings for live image OCR).'
-          : `Extracted ${res.marks.length} subjects from your marksheet! Review or tweak any row below.`
+      if (res.error) {
+        setExtractError(res.error);
+      }
+      if (!res.usedFallback) {
+        setExtractNote(
+          `Extracted ${res.marks.length} subjects from your marksheet! Review or tweak any row below.`
+        );
+      } else if (res.marks.length > 0) {
+        setExtractNote(
+          'Loaded editable sample marks table. Review or adjust your marks below.'
+        );
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setExtractError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
       );
-    } catch {
-      setExtractNote('Could not read that file. Please enter or adjust your marks manually below.');
     } finally {
-      setExtracting(false);
+      if (extractAbortRef.current === controller) {
+        extractAbortRef.current = null;
+        setExtracting(false);
+      }
     }
   };
 
@@ -224,8 +264,20 @@ export function CoachPage() {
     setCustomTopic('');
   };
 
+  const handleCancelGeneratePlan = () => {
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+    setGenerating(false);
+  };
+
   const handleGeneratePlan = async () => {
+    if (generating) return;
+    planAbortRef.current?.abort();
+    const controller = new AbortController();
+    planAbortRef.current = controller;
+
     setGenerating(true);
+    setPlanError(null);
     const cleanedMarks = marks
       .filter((m) => m.subject.trim().length > 0 && m.max > 0)
       .map((m) => ({
@@ -251,15 +303,27 @@ export function CoachPage() {
     saveCoachProfile(profile);
 
     try {
-      const result = await buildCoachPlan(profile);
+      const result = await buildCoachPlan(profile, { signal: controller.signal });
+      if (result.cancelled || controller.signal.aborted) return;
+      if (result.error) {
+        setPlanError(result.error);
+      }
       saveCoachPlan(result.plan);
       setPlan(result.plan);
       setUsedFallback(result.usedFallback);
       setShowWizard(false);
       setActiveTab('overview');
       setQuizAnswers({});
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPlanError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setGenerating(false);
+      if (planAbortRef.current === controller) {
+        planAbortRef.current = null;
+        setGenerating(false);
+      }
     }
   };
 
@@ -534,18 +598,35 @@ export function CoachPage() {
                   </div>
                 </div>
 
-                <label className="btn-ghost !py-2 !px-4 !text-xs cursor-pointer shrink-0">
-                  <Upload className="h-3.5 w-3.5" />
-                  {extracting ? 'Scanning…' : 'Upload Marksheet'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="sr-only"
-                    disabled={extracting}
-                    onChange={(e) => handleUploadMarksheet(e.target.files?.[0])}
-                  />
-                </label>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="btn-ghost !py-2 !px-4 !text-xs cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {extracting ? 'Scanning…' : 'Upload Marksheet'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      disabled={extracting}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleUploadMarksheet(file);
+                      }}
+                    />
+                  </label>
+                  {extracting && (
+                    <button
+                      type="button"
+                      onClick={handleCancelExtract}
+                      className="btn-ghost !py-2 !px-3 !text-xs"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               </div>
+
+              <AiErrorBanner error={extractError} onDismiss={() => setExtractError(null)} />
 
               {extractNote && (
                 <div className="rounded-lg border border-[var(--color-saffron-300)] bg-[var(--color-saffron-50)] p-3 text-xs text-[var(--color-ink)]">
@@ -759,6 +840,8 @@ export function CoachPage() {
                 </div>
               </div>
 
+              <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
+
               <div className="flex items-center justify-between pt-2">
                 <button
                   type="button"
@@ -768,15 +851,26 @@ export function CoachPage() {
                   <ArrowLeft className="h-4 w-4" />
                   Back
                 </button>
-                <button
-                  type="button"
-                  onClick={handleGeneratePlan}
-                  disabled={generating}
-                  className="btn-primary"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {generating ? 'Building Your Plan…' : 'Generate AI Coach Plan'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {generating && (
+                    <button
+                      type="button"
+                      onClick={handleCancelGeneratePlan}
+                      className="btn-ghost"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleGeneratePlan}
+                    disabled={generating}
+                    className="btn-primary"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {generating ? 'Building Your Plan…' : 'Generate AI Coach Plan'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -786,6 +880,7 @@ export function CoachPage() {
       {/* 6-Tab Interactive Coach Workspace */}
       {plan && !showWizard && (
         <div className="space-y-6">
+          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
           {usedFallback && (
             <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)]">
               <span>

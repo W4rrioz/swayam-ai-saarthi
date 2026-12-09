@@ -23,6 +23,7 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
   CLASS_LEVELS,
@@ -33,10 +34,13 @@ import {
   getSubjectsForLevel,
 } from '../data/classData';
 import {
+  AiError,
   askClassTutor,
   checkServerGeminiConfigured,
   generateChapterPack,
+  getFriendlyAiErrorMessage,
   hasConfiguredAiKey,
+  isAiError,
 } from '../lib/ai';
 import {
   addMistake,
@@ -206,6 +210,7 @@ export default function MyClassPage() {
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
   const [chapterPack, setChapterPack] = useState<ChapterPack | null>(null);
   const [packLoading, setPackLoading] = useState(false);
+  const [packError, setPackError] = useState<AiError | null>(null);
   const [packUsedFallback, setPackUsedFallback] = useState(false);
 
   // Daily question state
@@ -226,9 +231,12 @@ export default function MyClassPage() {
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<InlineAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<AiError | null>(null);
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const packAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const aiPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -246,6 +254,8 @@ export default function MyClassPage() {
     return () => {
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
+      aiAbortRef.current?.abort();
+      packAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -271,6 +281,13 @@ export default function MyClassPage() {
 
   useEffect(() => {
     if (!activeChapter) return;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+    setAiError(null);
+    packAbortRef.current?.abort();
+    setPackError(null);
+
     saveLastChapterId(activeChapter.id);
     setActiveVideoIndex(0);
     setQuizOpen(false);
@@ -290,25 +307,37 @@ export default function MyClassPage() {
     if (existing) {
       setChapterPack(existing);
       setPackUsedFallback(false);
+      setPackLoading(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    packAbortRef.current = controller;
     setPackLoading(true);
     setChapterPack(null);
-    generateChapterPack({ chapter: activeChapter, language })
+    generateChapterPack({ chapter: activeChapter, language, signal: controller.signal })
       .then((res) => {
-        if (cancelled) return;
+        if (controller.signal.aborted || res.cancelled) return;
         setChapterPack(res.pack);
         setPackUsedFallback(res.usedFallback);
+        if (res.error) setPackError(res.error);
         saveCachedChapterPack(activeChapter.id, res.pack);
       })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPackError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
+      })
       .finally(() => {
-        if (!cancelled) setPackLoading(false);
+        if (packAbortRef.current === controller) {
+          packAbortRef.current = null;
+          setPackLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeChapter?.id, language]);
 
@@ -379,19 +408,44 @@ export default function MyClassPage() {
     setQuizSubmitted(true);
   };
 
+  const handleCancelPack = () => {
+    packAbortRef.current?.abort();
+    packAbortRef.current = null;
+    setPackLoading(false);
+  };
+
   const handleRegeneratePack = async (openQuizAfter = false) => {
-    if (!activeChapter) return;
+    if (!activeChapter || packLoading) return;
     if (openQuizAfter) setQuizOpen(true);
+    packAbortRef.current?.abort();
+    const controller = new AbortController();
+    packAbortRef.current = controller;
+
     setPackLoading(true);
+    setPackError(null);
     try {
-      const res = await generateChapterPack({ chapter: activeChapter, language });
+      const res = await generateChapterPack({
+        chapter: activeChapter,
+        language,
+        signal: controller.signal,
+      });
+      if (res.cancelled || controller.signal.aborted) return;
       setChapterPack(res.pack);
       setPackUsedFallback(res.usedFallback);
+      if (res.error) setPackError(res.error);
       saveCachedChapterPack(activeChapter.id, res.pack);
       setQuizAnswers({});
       setQuizSubmitted(false);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPackError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setPackLoading(false);
+      if (packAbortRef.current === controller) {
+        packAbortRef.current = null;
+        setPackLoading(false);
+      }
     }
   };
 
@@ -411,12 +465,23 @@ export default function MyClassPage() {
     });
   };
 
+  const handleCancelInlineAi = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+  };
+
   const askInlineAi = async (rawPrompt: string, forceBoard?: boolean) => {
     const trimmed = rawPrompt.trim();
     if (!trimmed || !activeChapter || aiLoading) return;
 
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
     setAiOpen(true);
     setAiVoiceError(null);
+    setAiError(null);
     const useBoard = forceBoard ?? aiBoardMode;
     if (forceBoard) setAiBoardMode(true);
 
@@ -447,7 +512,13 @@ export default function MyClassPage() {
         language,
         forceBoard: useBoard,
         history,
+        signal: controller.signal,
       });
+
+      if (res.cancelled) return;
+      if (res.error) {
+        setAiError(res.error);
+      }
 
       const assistantTurn: InlineAiTurn = {
         id: `a-${Date.now()}`,
@@ -457,18 +528,16 @@ export default function MyClassPage() {
         usedFallback: res.usedFallback,
       };
       setAiTurns((prev) => [...prev, assistantTurn]);
-    } catch {
-      setAiTurns((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: 'Could not reach Gemini right now. Please try again in a moment.',
-          usedFallback: true,
-        },
-      ]);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setAiError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setAiLoading(false);
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+        setAiLoading(false);
+      }
     }
   };
 
@@ -909,8 +978,10 @@ export default function MyClassPage() {
                         <button
                           type="button"
                           onClick={() => {
+                            handleCancelInlineAi();
                             stopSpeaking();
                             setAiSpeakingId(null);
+                            setAiError(null);
                             setAiTurns([]);
                           }}
                           className="btn-ghost py-1 px-2.5 text-xs"
@@ -1035,16 +1106,27 @@ export default function MyClassPage() {
                     )}
 
                     {aiLoading && (
-                      <div className="flex items-center gap-2 text-xs text-[var(--color-ink-mute)] p-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
-                        <span>
-                          {aiBoardMode
-                            ? 'Gemini is preparing your step-by-step Chalkboard...'
-                            : 'Gemini is thinking...'}
-                        </span>
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)] p-2">
+                        <div className="flex items-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
+                          <span>
+                            {aiBoardMode
+                              ? 'Gemini is preparing your step-by-step Chalkboard...'
+                              : 'Gemini is thinking...'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCancelInlineAi}
+                          className="btn-ghost py-1 px-2.5 text-[11px]"
+                        >
+                          Cancel
+                        </button>
                       </div>
                     )}
                   </div>
+
+                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
 
                   {aiVoiceError && (
                     <p className="text-xs text-[var(--color-danger)]">{aiVoiceError}</p>
@@ -1122,17 +1204,28 @@ export default function MyClassPage() {
                         {speakingNotes ? 'Stop' : 'Listen'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleRegeneratePack(false)}
-                      disabled={packLoading}
-                      className="btn-ghost py-1.5 px-3 text-xs"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Refresh Notes & Quiz
-                    </button>
+                    {packLoading ? (
+                      <button
+                        type="button"
+                        onClick={handleCancelPack}
+                        className="btn-ghost py-1.5 px-3 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRegeneratePack(false)}
+                        className="btn-ghost py-1.5 px-3 text-xs"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Refresh Notes & Quiz
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                <AiErrorBanner error={packError} onDismiss={() => setPackError(null)} />
 
                 {packLoading ? (
                   <div className="py-8 text-center text-sm text-[var(--color-ink-mute)] flex items-center justify-center gap-2">

@@ -29,6 +29,7 @@ interface GeminiRequestBody {
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
+const UPSTREAM_TIMEOUT_MS = 25_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_WINDOW_STR = '1 m' as const;
@@ -274,6 +275,9 @@ export async function handleGeminiRequest(
     generationConfig.responseMimeType = 'application/json';
   }
 
+  const upstreamController = new AbortController();
+  const upstreamTimer = setTimeout(() => upstreamController.abort(), UPSTREAM_TIMEOUT_MS);
+
   try {
     const upstream = await fetch(GEMINI_ENDPOINT, {
       method: 'POST',
@@ -286,6 +290,7 @@ export async function handleGeminiRequest(
         contents: [{ role: 'user', parts }],
         generationConfig,
       }),
+      signal: upstreamController.signal,
     });
 
     const data = (await upstream.json().catch(() => null)) as {
@@ -314,6 +319,14 @@ export async function handleGeminiRequest(
         res.status(502).json({
           error: 'AI service authentication failed on the server.',
           code: 'UPSTREAM',
+        });
+        return;
+      }
+
+      if (upstream.status === 408 || upstream.status === 504) {
+        res.status(504).json({
+          error: 'AI service timed out. Please try again.',
+          code: 'TIMEOUT',
         });
         return;
       }
@@ -350,11 +363,20 @@ export async function handleGeminiRequest(
     }
 
     res.status(200).json({ text });
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      res.status(504).json({
+        error: 'AI service timed out. Please try again.',
+        code: 'TIMEOUT',
+      });
+      return;
+    }
     res.status(502).json({
       error: 'Failed to reach AI service. Please try again.',
       code: 'UPSTREAM',
     });
+  } finally {
+    clearTimeout(upstreamTimer);
   }
 }
 

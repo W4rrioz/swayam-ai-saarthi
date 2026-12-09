@@ -15,6 +15,7 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
   CLASS_LEVELS,
@@ -26,7 +27,15 @@ import {
   getSubjectsForLevel,
   type SampleChalkboardExample,
 } from '../data/classData';
-import { askClassTutor, generateChapterPack, hasConfiguredAiKey, looksNumerical } from '../lib/ai';
+import {
+  AiError,
+  askClassTutor,
+  generateChapterPack,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+  looksNumerical,
+} from '../lib/ai';
 import { SUPPORTED_LANGUAGES } from '../lib/i18n';
 import {
   addMistake,
@@ -100,16 +109,20 @@ export function SarthiTutorPage() {
   const [question, setQuestion] = useState<string>('');
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [isAsking, setIsAsking] = useState<boolean>(false);
+  const [askError, setAskError] = useState<AiError | null>(null);
 
   // Voice states
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
   const stopListeningRef = useRef<(() => void) | null>(null);
+  const askAbortRef = useRef<AbortController | null>(null);
+  const packAbortRef = useRef<AbortController | null>(null);
 
   // Chapter quiz states
   const [chapterPack, setChapterPack] = useState<ChapterPack | null>(null);
   const [packLoading, setPackLoading] = useState<boolean>(false);
+  const [packError, setPackError] = useState<AiError | null>(null);
   const [packFallback, setPackFallback] = useState<boolean>(false);
   const [selectedOptions, setSelectedOptions] = useState<Record<number, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState<boolean>(false);
@@ -141,9 +154,11 @@ export function SarthiTutorPage() {
   // Load chapter pack whenever currentChapter changes
   useEffect(() => {
     if (!currentChapter) return;
+    packAbortRef.current?.abort();
     setSelectedOptions({});
     setQuizSubmitted(false);
     setQuizScore(0);
+    setPackError(null);
 
     const prebuilt = getChapterPack(currentChapter.id);
     if (prebuilt) {
@@ -161,29 +176,42 @@ export function SarthiTutorPage() {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    packAbortRef.current = controller;
     setPackLoading(true);
-    generateChapterPack({ chapter: currentChapter, language })
-      .then(({ pack, usedFallback }) => {
-        if (cancelled) return;
+    generateChapterPack({ chapter: currentChapter, language, signal: controller.signal })
+      .then(({ pack, usedFallback, error, cancelled }) => {
+        if (controller.signal.aborted || cancelled) return;
         setChapterPack(pack);
         setPackFallback(usedFallback);
+        if (error) setPackError(error);
         if (!usedFallback) {
           saveCachedChapterPack(currentChapter.id, pack);
         }
       })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPackError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
+      })
       .finally(() => {
-        if (!cancelled) setPackLoading(false);
+        if (packAbortRef.current === controller) {
+          packAbortRef.current = null;
+          setPackLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [currentChapter, language]);
 
-  // Cleanup speech/mic on unmount
+  // Cleanup speech/mic/requests on unmount
   useEffect(() => {
     return () => {
+      askAbortRef.current?.abort();
+      packAbortRef.current?.abort();
       stopListeningRef.current?.();
       stopSpeaking();
     };
@@ -214,14 +242,31 @@ export function SarthiTutorPage() {
     ];
   }, [currentChapter, level]);
 
+  const handleCancelAsk = useCallback(() => {
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setIsAsking(false);
+  }, []);
+
+  const handleCancelPack = useCallback(() => {
+    packAbortRef.current?.abort();
+    packAbortRef.current = null;
+    setPackLoading(false);
+  }, []);
+
   const submitQuestion = useCallback(
     async (rawText: string, overrideForceBoard?: boolean) => {
       const trimmed = rawText.trim();
       if (!trimmed || isAsking) return;
 
+      askAbortRef.current?.abort();
+      const controller = new AbortController();
+      askAbortRef.current = controller;
+
       setActiveTab('tutor');
       setQuestion('');
       setVoiceError(null);
+      setAskError(null);
 
       const userTurn: TutorTurn = {
         id: `u-${Date.now()}`,
@@ -245,7 +290,13 @@ export function SarthiTutorPage() {
           language,
           forceBoard: useBoard,
           history: historyPayload,
+          signal: controller.signal,
         });
+
+        if (res.cancelled) return;
+        if (res.error) {
+          setAskError(res.error);
+        }
 
         const assistantTurn: TutorTurn = {
           id: `a-${Date.now()}`,
@@ -262,8 +313,16 @@ export function SarthiTutorPage() {
         setTimeout(() => {
           chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }, 80);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setAskError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
       } finally {
-        setIsAsking(false);
+        if (askAbortRef.current === controller) {
+          askAbortRef.current = null;
+          setIsAsking(false);
+        }
       }
     },
     [isAsking, turns, boardMode, level, currentChapter, language]
@@ -376,18 +435,37 @@ export function SarthiTutorPage() {
 
   const handleRegeneratePack = async () => {
     if (!currentChapter || packLoading) return;
+    packAbortRef.current?.abort();
+    const controller = new AbortController();
+    packAbortRef.current = controller;
+
     setPackLoading(true);
+    setPackError(null);
     setSelectedOptions({});
     setQuizSubmitted(false);
     try {
-      const { pack, usedFallback } = await generateChapterPack({ chapter: currentChapter, language });
+      const { pack, usedFallback, error, cancelled } = await generateChapterPack({
+        chapter: currentChapter,
+        language,
+        signal: controller.signal,
+      });
+      if (cancelled || controller.signal.aborted) return;
       setChapterPack(pack);
       setPackFallback(usedFallback);
+      if (error) setPackError(error);
       if (!usedFallback) {
         saveCachedChapterPack(currentChapter.id, pack);
       }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPackError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setPackLoading(false);
+      if (packAbortRef.current === controller) {
+        packAbortRef.current = null;
+        setPackLoading(false);
+      }
     }
   };
 
@@ -665,13 +743,22 @@ export function SarthiTutorPage() {
                   </div>
                 ))}
                 {isAsking && (
-                  <div className="tonal p-4 text-sm text-[var(--color-ink-soft)] animate-pulse">
-                    Sarthi is preparing your explanation…
+                  <div className="tonal p-4 text-sm text-[var(--color-ink-soft)] flex items-center justify-between gap-3">
+                    <span className="animate-pulse">Sarthi is preparing your explanation…</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelAsk}
+                      className="btn-ghost !py-1 !px-3 !text-xs"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 )}
                 <div ref={chatEndRef} />
               </div>
             )}
+
+            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} />
 
             {/* Input Form */}
             <form
@@ -696,7 +783,9 @@ export function SarthiTutorPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      handleCancelAsk();
                       stopSpeaking();
+                      setAskError(null);
                       setTurns([]);
                     }}
                     className="btn-text !py-0 !text-xs"
@@ -760,17 +849,28 @@ export function SarthiTutorPage() {
                 <h2 className="type-md mt-0.5">{currentChapter?.title ?? 'Chapter Quiz'}</h2>
               </div>
 
-              <button
-                type="button"
-                onClick={handleRegeneratePack}
-                disabled={packLoading}
-                className="btn-ghost !py-1.5 !px-3 !text-xs"
-                title="Generate fresh questions"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Refresh
-              </button>
+              {packLoading ? (
+                <button
+                  type="button"
+                  onClick={handleCancelPack}
+                  className="btn-ghost !py-1.5 !px-3 !text-xs"
+                >
+                  Cancel
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRegeneratePack}
+                  className="btn-ghost !py-1.5 !px-3 !text-xs"
+                  title="Generate fresh questions"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Refresh
+                </button>
+              )}
             </div>
+
+            <AiErrorBanner error={packError} onDismiss={() => setPackError(null)} />
 
             {packLoading && (
               <div className="tonal p-5 text-sm text-[var(--color-ink-soft)]">

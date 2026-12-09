@@ -31,8 +31,16 @@ import {
   getSubjectsForLevel,
 } from '../data/classData';
 import { COURSES, getCourseMeta } from '../data/courses';
+import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
-import { askSarthiChat, checkServerGeminiConfigured, hasConfiguredAiKey } from '../lib/ai';
+import {
+  AiError,
+  askSarthiChat,
+  checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+} from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   addMistake,
@@ -164,11 +172,13 @@ export default function HomePage() {
   const [chatMessages, setChatMessages] = useState<SarthiChatMessage[]>(() => loadSarthiChat());
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState<AiError | null>(null);
   const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
+  const chatAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatSectionRef = useRef<HTMLElement | null>(null);
@@ -208,6 +218,7 @@ export default function HomePage() {
 
   useEffect(() => {
     return () => {
+      chatAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -218,11 +229,22 @@ export default function HomePage() {
     savePreferences({ language: nextLang });
   };
 
+  const handleCancelChat = () => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setChatLoading(false);
+  };
+
   const sendChatQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed || chatLoading) return;
 
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
     setVoiceError(null);
+    setChatError(null);
     const currentHistory = loadSarthiChat();
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
@@ -241,7 +263,12 @@ export default function HomePage() {
         question: trimmed,
         language: lang,
         history: nextHistory,
+        signal: controller.signal,
       });
+      if (res.cancelled) return;
+      if (res.error) {
+        setChatError(res.error);
+      }
       if (!res.usedFallback) {
         setAiReady(true);
       }
@@ -255,18 +282,17 @@ export default function HomePage() {
       const updated = [...nextHistory, assistantMsg];
       setChatMessages(updated);
       saveSarthiChat(updated);
-    } catch {
-      const fallbackMsg: SarthiChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: 'Sorry, something went wrong while preparing your answer. Please try again.',
-        timestamp: new Date().toISOString(),
-      };
-      const updated = [...nextHistory, fallbackMsg];
-      setChatMessages(updated);
-      saveSarthiChat(updated);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const typedErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+      setChatError(typedErr);
     } finally {
-      setChatLoading(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        setChatLoading(false);
+      }
     }
   };
 
@@ -318,8 +344,10 @@ export default function HomePage() {
   };
 
   const handleClearChat = () => {
+    handleCancelChat();
     stopSpeaking();
     setSpeakingId(null);
+    setChatError(null);
     setChatMessages([]);
     saveSarthiChat([]);
   };
@@ -711,16 +739,24 @@ export default function HomePage() {
             )}
 
             {chatLoading && (
-              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-2">
+              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-3">
                 <span className="voice-bars scale-75" aria-hidden="true">
                   <span />
                   <span />
                   <span />
                   <span />
                 </span>
-                Sarthi is preparing your explanation…
+                <span>Sarthi is preparing your explanation…</span>
+                <button
+                  type="button"
+                  onClick={handleCancelChat}
+                  className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                >
+                  Cancel
+                </button>
               </div>
             )}
+            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} />
           </div>
 
           {/* Input Composer */}

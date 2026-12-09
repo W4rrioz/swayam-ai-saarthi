@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,7 +13,13 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode, ThemeMode } from '../types/app';
-import { askSarthiChat, checkServerGeminiConfigured, hasConfiguredAiKey } from '../lib/ai';
+import {
+  askSarthiChat,
+  checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+} from '../lib/ai';
 import { SUPPORTED_LANGUAGES } from '../lib/i18n';
 import {
   countLearnerSessionKeys,
@@ -36,6 +42,7 @@ export default function SettingsPage() {
   const [serverKeyPresent, setServerKeyPresent] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const testAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,6 +60,7 @@ export default function SettingsPage() {
     window.addEventListener('swayam:session-reset', sync);
     return () => {
       cancelled = true;
+      testAbortRef.current?.abort();
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
     };
@@ -82,18 +90,34 @@ export default function SettingsPage() {
     setKeyStatus({ type: 'info', text: 'Local Gemini API key cleared from this browser.' });
   };
 
+  const handleCancelTest = () => {
+    testAbortRef.current?.abort();
+    testAbortRef.current = null;
+    setTestingKey(false);
+    setKeyStatus({ type: 'info', text: 'Connection test cancelled.' });
+  };
+
   const handleTestKey = async () => {
     const cleaned = apiKeyInput.trim();
     if (cleaned !== prefs.geminiApiKeyOptional) {
       updatePref({ geminiApiKeyOptional: cleaned });
     }
+    testAbortRef.current?.abort();
+    const controller = new AbortController();
+    testAbortRef.current = controller;
+
     setTestingKey(true);
     setKeyStatus(null);
     try {
       const res = await askSarthiChat({
         question: 'Say hello in one short sentence as Sarthi.',
         language: prefs.language,
+        signal: controller.signal,
       });
+      if (res.cancelled) {
+        setKeyStatus({ type: 'info', text: 'Connection test cancelled.' });
+        return;
+      }
       if (!res.usedFallback) {
         setKeyStatus({
           type: 'ok',
@@ -102,16 +126,24 @@ export default function SettingsPage() {
       } else {
         setKeyStatus({
           type: 'err',
-          text: 'Could not reach live Gemini with this configuration — offline guide fallback answered instead. Check your key or server GEMINI_API_KEY.',
+          text: res.error
+            ? getFriendlyAiErrorMessage(res.error)
+            : 'Could not reach live Gemini with this configuration. Check your key or server GEMINI_API_KEY.',
         });
       }
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted) return;
       setKeyStatus({
         type: 'err',
-        text: 'Connection check failed. Please double-check your API key.',
+        text: isAiError(err)
+          ? getFriendlyAiErrorMessage(err)
+          : 'Connection check failed. Please double-check your API key.',
       });
     } finally {
-      setTestingKey(false);
+      if (testAbortRef.current === controller) {
+        testAbortRef.current = null;
+        setTestingKey(false);
+      }
     }
   };
 
@@ -420,14 +452,19 @@ export default function SettingsPage() {
           <button type="button" onClick={handleSaveKey} className="btn-primary py-2.5 text-xs">
             Save Key
           </button>
-          <button
-            type="button"
-            disabled={testingKey}
-            onClick={handleTestKey}
-            className="btn-ghost py-2.5 text-xs"
-          >
-            {testingKey ? 'Testing…' : 'Test Connection'}
-          </button>
+          {testingKey ? (
+            <button type="button" onClick={handleCancelTest} className="btn-ghost py-2.5 text-xs">
+              Cancel Test
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleTestKey}
+              className="btn-ghost py-2.5 text-xs"
+            >
+              Test Connection
+            </button>
+          )}
           {localKeyPresent && (
             <button type="button" onClick={handleClearKey} className="btn-ghost py-2.5 text-xs">
               Clear Key

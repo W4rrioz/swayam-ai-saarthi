@@ -30,6 +30,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import AiErrorBanner from '../components/AiErrorBanner';
 import { COURSES } from '../data/courses';
 import {
   SKILL_DETAILS,
@@ -39,10 +40,13 @@ import {
   hasBuiltInSkillSyllabus,
 } from '../data/skills';
 import {
+  AiError,
   askSkillMentorGuide,
   buildSkillMentorPlan,
   checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
   hasConfiguredAiKey,
+  isAiError,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES } from '../lib/i18n';
 import {
@@ -261,6 +265,7 @@ export function MentorDetailPage() {
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [generatingPlan, setGeneratingPlan] = useState<boolean>(false);
+  const [planError, setPlanError] = useState<AiError | null>(null);
   const [planFallback, setPlanFallback] = useState<boolean>(false);
   const [aiCustomizedSlug, setAiCustomizedSlug] = useState<string | null>(null);
 
@@ -268,10 +273,13 @@ export function MentorDetailPage() {
   const [chatsByModule, setChatsByModule] = useState<Record<number, MentorMessage[]>>({});
   const [question, setQuestion] = useState<string>('');
   const [askingMentor, setAskingMentor] = useState<boolean>(false);
+  const [mentorError, setMentorError] = useState<AiError | null>(null);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
+  const planAbortRef = useRef<AbortController | null>(null);
+  const mentorAbortRef = useRef<AbortController | null>(null);
   const stopListeningRef = useRef<(() => void) | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -325,6 +333,13 @@ export function MentorDetailPage() {
     } = latestInitRef.current;
 
     const existing = loadMentorPlan(slug);
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+    mentorAbortRef.current?.abort();
+    mentorAbortRef.current = null;
+    setAskingMentor(false);
+    setMentorError(null);
+    setPlanError(null);
     setDoneIndices(loadMentorProgress(slug));
     setViewMode('workspace');
     setTopicFilter('');
@@ -399,7 +414,8 @@ export function MentorDetailPage() {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    planAbortRef.current = controller;
     setGeneratingPlan(true);
 
     buildSkillMentorPlan({
@@ -408,29 +424,42 @@ export function MentorDetailPage() {
       level: targetLevel,
       goal: targetGoal,
       language: initLanguage,
+      signal: controller.signal,
     })
-      .then(({ plan: generated, usedFallback }) => {
-        if (cancelled) return;
+      .then(({ plan: generated, usedFallback, error, cancelled }) => {
+        if (controller.signal.aborted || cancelled) return;
         autoFetchedCustomSlugsRef.current.add(slug);
         const chosen = usedFallback ? starter : generated;
         saveMentorPlan(slug, chosen);
         setPlan(chosen);
         setPlanFallback(usedFallback);
+        if (error) setPlanError(error);
         if (!usedFallback) {
           setAiCustomizedSlug(slug);
         }
       })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPlanError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
+      })
       .finally(() => {
-        if (!cancelled) setGeneratingPlan(false);
+        if (planAbortRef.current === controller) {
+          planAbortRef.current = null;
+          setGeneratingPlan(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [slug, requestedLevelParam, requestedGoalParam, requestedTopicParam]);
 
   useEffect(() => {
     return () => {
+      planAbortRef.current?.abort();
+      mentorAbortRef.current?.abort();
       stopListeningRef.current?.();
       stopSpeaking();
       if (copyTimerRef.current) {
@@ -491,25 +520,47 @@ export function MentorDetailPage() {
     setActiveModIdx(0);
   };
 
+  const handleCancelPlan = () => {
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+    setGeneratingPlan(false);
+  };
+
   const handleGenerateCustomRoadmap = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (generatingPlan) return;
+    planAbortRef.current?.abort();
+    const controller = new AbortController();
+    planAbortRef.current = controller;
+
     setGeneratingPlan(true);
+    setPlanError(null);
     try {
-      const { plan: nextPlan, usedFallback } = await buildSkillMentorPlan({
+      const { plan: nextPlan, usedFallback, error, cancelled } = await buildSkillMentorPlan({
         slug,
         skill: skillDisplayName,
         level,
         goal: goal.trim() || undefined,
         language,
+        signal: controller.signal,
       });
+      if (cancelled || controller.signal.aborted) return;
       saveMentorPlan(slug, nextPlan);
       setPlan(nextPlan);
       setPlanFallback(usedFallback);
+      if (error) setPlanError(error);
       setAiCustomizedSlug(usedFallback ? null : slug);
       setActiveModIdx(0);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPlanError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setGeneratingPlan(false);
+      if (planAbortRef.current === controller) {
+        planAbortRef.current = null;
+        setGeneratingPlan(false);
+      }
     }
   };
 
@@ -586,14 +637,25 @@ export function MentorDetailPage() {
     }
   };
 
+  const handleCancelMentor = useCallback(() => {
+    mentorAbortRef.current?.abort();
+    mentorAbortRef.current = null;
+    setAskingMentor(false);
+  }, []);
+
   const sendToSocraticMentor = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed || !activeModule || askingMentor) return;
 
+      mentorAbortRef.current?.abort();
+      const controller = new AbortController();
+      mentorAbortRef.current = controller;
+
       const modKey = activeModule.index;
       setQuestion('');
       setVoiceError(null);
+      setMentorError(null);
 
       const userMsg: MentorMessage = {
         id: `u-${Date.now()}`,
@@ -615,7 +677,13 @@ export function MentorDetailPage() {
           moduleSummaryNotes: activeModule.summaryNotes,
           question: trimmed,
           language,
+          signal: controller.signal,
         });
+
+        if (res.cancelled || controller.signal.aborted) return;
+        if (res.error) {
+          setMentorError(res.error);
+        }
 
         const mentorMsg: MentorMessage = {
           id: `m-${Date.now()}`,
@@ -628,8 +696,16 @@ export function MentorDetailPage() {
           [modKey]: [...(prev[modKey] ?? []), mentorMsg],
         }));
         recordDailyStreak();
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setMentorError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
       } finally {
-        setAskingMentor(false);
+        if (mentorAbortRef.current === controller) {
+          mentorAbortRef.current = null;
+          setAskingMentor(false);
+        }
       }
     },
     [activeModule, askingMentor, skillDisplayName, language]
@@ -821,18 +897,23 @@ export function MentorDetailPage() {
             </div>
 
             <div className="md:col-span-4 flex flex-wrap gap-2">
-              <button
-                type="submit"
-                disabled={generatingPlan}
-                className="btn-primary flex-1 !py-2.5 !px-3.5 !text-xs"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${generatingPlan ? 'animate-spin' : ''}`} />
-                {generatingPlan
-                  ? 'Building Roadmap…'
-                  : isBuiltIn
-                    ? 'Customize with AI'
-                    : 'Rebuild Roadmap'}
-              </button>
+              {generatingPlan ? (
+                <button
+                  type="button"
+                  onClick={handleCancelPlan}
+                  className="btn-ghost flex-1 !py-2.5 !px-3.5 !text-xs"
+                >
+                  Cancel Roadmap
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn-primary flex-1 !py-2.5 !px-3.5 !text-xs"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {isBuiltIn ? 'Customize with AI' : 'Rebuild Roadmap'}
+                </button>
+              )}
 
               {isBuiltIn && (isAiTailoredPlan || Boolean(plan?.goal)) && (
                 <button
@@ -864,6 +945,8 @@ export function MentorDetailPage() {
               ))}
             </div>
           )}
+
+          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
 
           {planFallback && (
             <p className="text-xs text-[var(--color-ink-mute)]">
@@ -1493,11 +1576,20 @@ export function MentorDetailPage() {
                 )}
 
                 {askingMentor && (
-                  <div className="tonal p-3 text-xs text-[var(--color-ink-soft)] animate-pulse">
-                    Mentor is thinking of a guiding hint…
+                  <div className="tonal p-3 text-xs text-[var(--color-ink-soft)] flex items-center justify-between gap-3">
+                    <span className="animate-pulse">Mentor is thinking of a guiding hint…</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelMentor}
+                      className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 )}
               </div>
+
+              <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} />
 
               <form
                 onSubmit={(e) => {

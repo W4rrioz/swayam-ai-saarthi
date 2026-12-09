@@ -25,12 +25,16 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import {
+  AiError,
   askSarthiChat,
   checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
   hasConfiguredAiKey,
+  isAiError,
 } from '../lib/ai';
 import {
   enrollCourse,
@@ -177,9 +181,11 @@ export default function LearnPage() {
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<LessonAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<AiError | null>(null);
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const aiPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -204,6 +210,7 @@ export default function LearnPage() {
     return () => {
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
+      aiAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -211,6 +218,10 @@ export default function LearnPage() {
 
   useEffect(() => {
     if (!activeLesson) return;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+    setAiError(null);
     setNoteDraft(progress.lessonNotes[activeLesson.id] ?? '');
     setNoteSavedToast(false);
     setQuizOpen(false);
@@ -293,12 +304,23 @@ export default function LearnPage() {
     });
   };
 
+  const handleCancelAi = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+  };
+
   const askInlineAi = async (rawPrompt: string) => {
     const trimmed = rawPrompt.trim();
     if (!trimmed || aiLoading) return;
 
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
     setAiOpen(true);
     setAiVoiceError(null);
+    setAiError(null);
     const now = new Date().toISOString();
 
     const userTurn: LessonAiTurn = {
@@ -336,7 +358,13 @@ export default function LearnPage() {
         question: contextualQuestion,
         language,
         history,
+        signal: controller.signal,
       });
+
+      if (res.cancelled) return;
+      if (res.error) {
+        setAiError(res.error);
+      }
 
       const assistantTurn: LessonAiTurn = {
         id: `a-${Date.now()}`,
@@ -347,19 +375,17 @@ export default function LearnPage() {
         timestamp: new Date().toISOString(),
       };
       setAiTurns((prev) => [...prev, assistantTurn]);
-    } catch {
-      setAiTurns((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: 'Could not reach Gemini right now. Please try again in a moment.',
-          usedFallback: true,
-          timestamp: new Date().toISOString(),
-        },
-      ]);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const typedErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+      setAiError(typedErr);
     } finally {
-      setAiLoading(false);
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+        setAiLoading(false);
+      }
     }
   };
 
@@ -657,8 +683,10 @@ export default function LearnPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          handleCancelAi();
                           stopSpeaking();
                           setAiSpeakingId(null);
+                          setAiError(null);
                           setAiTurns([]);
                         }}
                         className="btn-ghost py-1 px-2.5 text-xs"
@@ -768,12 +796,23 @@ export default function LearnPage() {
                   )}
 
                   {aiLoading && (
-                    <div className="flex items-center gap-2 text-xs text-[var(--color-ink-mute)] p-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
-                      <span>Gemini is thinking...</span>
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)] p-2">
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
+                        <span>Gemini is thinking...</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCancelAi}
+                        className="btn-ghost py-1 px-2.5 text-[11px]"
+                      >
+                        Cancel
+                      </button>
                     </div>
                   )}
                 </div>
+
+                <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
 
                 {aiVoiceError && (
                   <p className="text-xs text-[var(--color-danger)]">{aiVoiceError}</p>
