@@ -155,7 +155,9 @@ export function CoachPage() {
 
   // Plan & Workspace state
   const [plan, setPlan] = useState<CoachPlan | null>(savedPlan);
-  const [usedFallback, setUsedFallback] = useState<boolean>(false);
+  const [usedFallback, setUsedFallback] = useState<boolean>(
+    () => savedPlan?.isOfflineTemplate ?? false
+  );
   const [generating, setGenerating] = useState<boolean>(false);
   const [planError, setPlanError] = useState<AiError | null>(null);
   const [activeTab, setActiveTab] = useState<CoachTabId>('overview');
@@ -212,9 +214,9 @@ export function CoachPage() {
         setExtractNote(
           `Extracted ${res.marks.length} subjects from your marksheet! Review or tweak any row below.`
         );
-      } else if (res.marks.length > 0) {
+      } else {
         setExtractNote(
-          'Loaded editable sample marks table. Review or adjust your marks below.'
+          'Marksheet OCR is unavailable right now. Your marks table was kept unchanged — please enter or adjust your marks manually below.'
         );
       }
     } catch (err) {
@@ -436,7 +438,7 @@ export function CoachPage() {
         <div className="flex flex-wrap items-center gap-2">
           <span className={hasConfiguredAiKey() ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {hasConfiguredAiKey() ? 'Gemini Vision + Coach Ready' : 'Smart Offline Coach'}
+            {hasConfiguredAiKey() ? 'Gemini Vision + Coach Ready' : 'Offline Template Mode'}
           </span>
 
           {plan && (
@@ -881,12 +883,17 @@ export function CoachPage() {
       {plan && !showWizard && (
         <div className="space-y-6">
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
-          {usedFallback && (
-            <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)]">
-              <span>
-                Built with Smart Offline Coach. Add a Gemini API key in Settings anytime to generate
-                live personalized Gemini plans.
-              </span>
+          {(usedFallback || plan.isOfflineTemplate) && (
+            <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="chip !text-[11px] font-semibold">
+                  Offline template, not personalized by AI
+                </span>
+                <span>
+                  Calculated from your entered marks using a standard study template. Add a Gemini
+                  API key in Settings for a personalized AI plan.
+                </span>
+              </div>
               <Link to="/settings" className="btn-text !py-0 !text-xs">
                 Open Settings →
               </Link>

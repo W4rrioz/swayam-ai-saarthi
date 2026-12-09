@@ -215,6 +215,7 @@ export default function AskSarthiFab() {
         role: 'assistant',
         text: res.text,
         board: res.board,
+        usedFallback: res.usedFallback,
         timestamp: new Date().toISOString(),
       };
       const updated = [...nextHistory, assistantMsg];
@@ -468,6 +469,17 @@ export default function AskSarthiFab() {
                               board={msg.board}
                               onOpenFullTutor={() => goToRoute('/sarthi')}
                             />
+                          )}
+                          {msg.usedFallback && (
+                            <div className="mt-2 pt-2 border-t border-[var(--color-ink-line)]">
+                              <button
+                                type="button"
+                                onClick={() => goToRoute('/my-class')}
+                                className="btn-text !py-0 !text-xs"
+                              >
+                                Browse Class 8–12 Notes in My Class →
+                              </button>
+                            </div>
                           )}
                         </>
                       )}

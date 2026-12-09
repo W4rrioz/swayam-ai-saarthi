@@ -243,6 +243,7 @@ export interface CoachCourseRec {
 
 export interface CoachPlan {
   generatedAt: string;
+  isOfflineTemplate?: boolean;
   snapshot: {
     overallPercent: number | null;
     summary: string;
@@ -333,6 +334,7 @@ export interface SarthiChatMessage {
   role: 'user' | 'assistant';
   text: string;
   board?: BlackboardSolution;
+  usedFallback?: boolean;
   timestamp: string;
 }
 

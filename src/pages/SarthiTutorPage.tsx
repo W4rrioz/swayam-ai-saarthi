@@ -185,7 +185,7 @@ export function SarthiTutorPage() {
         setChapterPack(pack);
         setPackFallback(usedFallback);
         if (error) setPackError(error);
-        if (!usedFallback) {
+        if (pack && !usedFallback) {
           saveCachedChapterPack(currentChapter.id, pack);
         }
       })
@@ -453,7 +453,7 @@ export function SarthiTutorPage() {
       setChapterPack(pack);
       setPackFallback(usedFallback);
       if (error) setPackError(error);
-      if (!usedFallback) {
+      if (pack && !usedFallback) {
         saveCachedChapterPack(currentChapter.id, pack);
       }
     } catch (err) {
@@ -734,8 +734,20 @@ export function SarthiTutorPage() {
                         )}
 
                         {turn.text && (
-                          <div className="tonal p-4 text-sm whitespace-pre-wrap text-[var(--color-ink)] leading-relaxed">
-                            {turn.text}
+                          <div className="tonal p-4 text-sm whitespace-pre-wrap text-[var(--color-ink)] leading-relaxed space-y-2">
+                            <p>{turn.text}</p>
+                            {turn.usedFallback && (
+                              <Link
+                                to={
+                                  currentChapter
+                                    ? `/my-class?chapter=${encodeURIComponent(currentChapter.id)}`
+                                    : '/my-class'
+                                }
+                                className="btn-text !py-0 !text-xs inline-flex"
+                              >
+                                Browse Class 8–12 Notes in My Class →
+                              </Link>
+                            )}
                           </div>
                         )}
                       </div>
@@ -875,6 +887,37 @@ export function SarthiTutorPage() {
             {packLoading && (
               <div className="tonal p-5 text-sm text-[var(--color-ink-soft)]">
                 Loading chapter notes and practice quiz…
+              </div>
+            )}
+
+            {!packLoading && !chapterPack && (
+              <div className="tonal p-4 space-y-2.5 text-xs text-[var(--color-ink-soft)]">
+                <p className="font-semibold text-[var(--color-ink)]">
+                  Sarthi&apos;s AI is unavailable right now.
+                </p>
+                <p>
+                  Live quiz and study-pack generation for this chapter requires an AI connection.
+                  Chapters with built-in study packs and videos remain available offline in My Class.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    to={
+                      currentChapter
+                        ? `/my-class?chapter=${encodeURIComponent(currentChapter.id)}`
+                        : '/my-class'
+                    }
+                    className="btn-text !py-0 !text-xs"
+                  >
+                    Open My Class Notes →
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleRegeneratePack}
+                    className="btn-ghost !py-1 !px-3 !text-xs"
+                  >
+                    Try Again
+                  </button>
+                </div>
               </div>
             )}
 

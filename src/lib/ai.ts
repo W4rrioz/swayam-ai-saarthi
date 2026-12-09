@@ -607,81 +607,16 @@ export interface ChatResponse {
   cancelled?: boolean;
 }
 
-function buildFallbackChat(question: string, lang: LanguageCode): ChatResponse {
-  const q = question.trim().toLowerCase();
-  const isHindi = lang === 'hi';
-
-  if (looksNumerical(question)) {
-    const nums = question.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-    if (q.includes('speed') || q.includes('distance') || q.includes('time') || q.includes('km') || q.includes('m/s')) {
-      const d = nums[0] ?? 120;
-      const t = nums[1] && nums[1] !== 0 ? nums[1] : 2;
-      const v = Number((d / t).toFixed(2));
-      return {
-        text: isHindi
-          ? `यहाँ दूरी और समय के आधार पर चॉकबोर्ड पर हल दिखाया गया है:`
-          : `Here is the step-by-step solution on the chalkboard:`,
-        board: {
-          given: [`Distance = ${d}`, `Time = ${t}`],
-          formula: 'Speed = Distance ÷ Time',
-          steps: [
-            { board: `Speed = ${d} ÷ ${t}`, say: `Divide distance ${d} by time ${t}.` },
-            { board: `Speed = ${v} units`, say: `That gives ${v}.` },
-          ],
-          answer: `${v} units`,
-          tip: 'Check units (km/h vs m/s) before writing the final answer in exams.',
-        },
-        usedFallback: true,
-      };
-    }
-
-    if (nums.length >= 2) {
-      const sum = nums[0] + nums[1];
-      return {
-        text: isHindi
-          ? `संख्यात्मक प्रश्न के लिए चरणबद्ध हल:`
-          : `Here is a structured chalkboard breakdown for your question:`,
-        board: {
-          given: nums.map((n, i) => `Value ${i + 1} = ${n}`),
-          formula: 'Identify the formula from the chapter, substitute given values, and keep units consistent.',
-          steps: [
-            { board: `Given values: ${nums.join(', ')}`, say: `Write down the known numbers first: ${nums.join(' and ')}.` },
-            { board: `Example check: ${nums[0]} + ${nums[1]} = ${sum}`, say: `Substitute carefully and verify units.` },
-          ],
-          answer: `Verify with your chapter formula (add your Gemini API key in Settings for custom live solving)`,
-          tip: 'Always write Given, Formula, Substitution, and Answer with units for full board marks.',
-        },
-        usedFallback: true,
-      };
-    }
+function buildAiUnavailableMessage(lang: LanguageCode, context?: string): string {
+  if (lang === 'hi') {
+    return `सारथी का AI अभी उपलब्ध नहीं है${context ? ` (${context})` : ''}। ऑफ़लाइन रहते हुए आप My Class (/my-class) में कक्षा 8–12 के अध्याय नोट्स और उदाहरण देख सकते हैं।`;
   }
+  return `Sarthi's AI is unavailable right now${context ? ` (${context})` : ''}. Browse your Class 8–12 chapter notes and worked examples in My Class (/my-class) while offline.`;
+}
 
-  if (q.includes('photosynthesis') || q.includes('प्रकाश संश्लेषण')) {
-    return {
-      text: isHindi
-        ? `**प्रकाश संश्लेषण (Photosynthesis)** वह प्रक्रिया है जिससे हरे पौधे सूर्य के प्रकाश और क्लोरोफिल की मदद से CO₂ और पानी को ग्लूकोज (भोजन) और ऑक्सीजन में बदलते हैं।\n\nसमीकरण: 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂`
-        : `**Photosynthesis** is the process by which green plants use sunlight and chlorophyll to convert carbon dioxide (CO₂) and water (H₂O) into glucose and oxygen.\n\n**Equation:** 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂\n\n**Key takeaway:** Light reactions happen in the thylakoids, while the Calvin cycle forms glucose in the stroma.`,
-      usedFallback: true,
-    };
-  }
-
-  if (q.includes('ohm') || q.includes('ओम')) {
-    return {
-      text: isHindi
-        ? `**ओम का नियम (Ohm's Law):** स्थिर तापमान पर किसी चालक में प्रवाहित धारा (I) उसके सिरों के बीच के विभवांतर (V) के समानुपाती होती है।\n\nसूत्र: V = I × R (यहाँ R प्रतिरोध है, मात्रक Ω)।`
-        : `**Ohm's Law** states that at constant temperature, the current (I) flowing through a conductor is directly proportional to the potential difference (V) across its ends.\n\n**Formula:** V = I × R\n- V = Voltage (Volts)\n- I = Current (Amperes)\n- R = Resistance (Ohms, Ω)`,
-      usedFallback: true,
-    };
-  }
-
+function buildFallbackChat(lang: LanguageCode): ChatResponse {
   return {
-    text: isHindi
-      ? `अच्छा सवाल है! अभी आप **लोकल ऑफ़लाइन गाइड मोड** में हैं (लाइव AI के लिए Settings में अपना मुफ़्त Gemini API Key जोड़ें या सर्वर पर ` +
-        '`GEMINI_API_KEY`' +
-        ` सेट करें)।\n\nआपके सवाल **"${question}"** को समझने का सबसे आसान तरीका:\n1. मुख्य शब्द या सूत्र को पहचानें\n2. इसे अपनी कक्षा 8–12 के अध्याय या किसी कौशल से जोड़ें\n3. 2 अभ्यास प्रश्न तुरंत हल करके देखें।`
-      : `Great question! Here is a quick study breakdown for **"${question}"**:\n\n1. **Core Concept:** Break the topic into definition, key rule/formula, and one real-world example from daily life in India.\n2. **Quick Practice:** Write the main idea in 2 lines in your own words, then solve one problem.\n3. **Live AI Mode:** Add a free Gemini API key in **Settings** (or configure ` +
-        '`GEMINI_API_KEY`' +
-        ` on Vercel) to unlock full interactive Gemini 3.5 Flash Lite explanations in ${getLanguageMeta(lang).label}.`,
+    text: buildAiUnavailableMessage(lang),
     usedFallback: true,
   };
 }
@@ -732,7 +667,7 @@ export async function askSarthiChat(params: {
       lastError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
     } else if (boardRes.error) {
       return {
-        ...buildFallbackChat(params.question, params.language),
+        ...buildFallbackChat(params.language),
         error: boardRes.error,
       };
     }
@@ -757,7 +692,7 @@ export async function askSarthiChat(params: {
   }
 
   return {
-    ...buildFallbackChat(params.question, params.language),
+    ...buildFallbackChat(params.language),
     error: textRes.error ?? lastError,
   };
 }
@@ -814,28 +749,8 @@ export async function askClassTutor(params: {
       parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
     }
 
-    const fb = buildFallbackChat(params.question, params.language);
     return {
-      board: fb.board ?? {
-        given: [`Topic: ${contextLabel}`],
-        formula: 'Apply the chapter concept step by step',
-        steps: [
-          {
-            board: `1. Identify what is asked in "${params.question.slice(0, 60)}"`,
-            say: 'First read the question carefully and list the known values.',
-          },
-          {
-            board: '2. Write the standard NCERT formula and substitute values',
-            say: 'Substitute with consistent SI units.',
-          },
-          {
-            board: '3. Simplify carefully and box the final unit',
-            say: 'Double-check calculations before boxing your answer.',
-          },
-        ],
-        answer: 'Check your substitution (add Gemini API key in Settings for live solving)',
-        tip: 'In board exams, step marks are awarded for Given + Formula even if arithmetic slips.',
-      },
+      answer: buildAiUnavailableMessage(params.language, contextLabel),
       usedFallback: true,
       error: res.error ?? parseError,
     };
@@ -868,9 +783,8 @@ export async function askClassTutor(params: {
     return { answer: plainMaths(res.text), usedFallback: false };
   }
 
-  const fb = buildFallbackChat(params.question, params.language);
   return {
-    answer: `${fb.text}\n\n*(Context: ${contextLabel})*`,
+    answer: buildAiUnavailableMessage(params.language, contextLabel),
     usedFallback: true,
     error: res.error,
   };
@@ -881,7 +795,7 @@ export async function generateChapterPack(params: {
   language: LanguageCode;
   signal?: AbortSignal;
 }): Promise<{
-  pack: ChapterPack;
+  pack: ChapterPack | null;
   usedFallback: boolean;
   error?: AiError;
   cancelled?: boolean;
@@ -907,81 +821,8 @@ export async function generateChapterPack(params: {
     parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
   }
 
-  // Deterministic high-quality fallback pack tailored to chapter metadata
-  const title = params.chapter.title;
-  const subject = params.chapter.subject;
-  const level = params.chapter.level;
   return {
-    pack: {
-      notes: [
-        {
-          heading: `Core Overview — ${title}`,
-          points: [
-            `Chapter ${params.chapter.number} of Class ${level} ${subject} focuses on foundational concepts and real-world applications of ${title}.`,
-            'Highlight key definitions, laws/theorems, and standard units while revising.',
-            'Practice drawing labelled diagrams or writing step-by-step derivations.',
-          ],
-        },
-        {
-          heading: 'Exam & Concept Checklist',
-          points: [
-            `Learn the primary principles and vocabulary used in ${title}.`,
-            'Solve NCERT in-text examples before attempting exercise numericals or long answers.',
-            'Review common mistakes in your Mistakes Notebook after completing the quiz.',
-          ],
-        },
-      ],
-      quiz: [
-        {
-          question: `What is the best first step when studying "${title}" in Class ${level} ${subject}?`,
-          options: [
-            'Memorize answers without reading concepts',
-            'Understand key definitions, laws, and solved examples first',
-            'Skip diagrams and units completely',
-            'Study only the last page summary',
-          ],
-          correctIndex: 1,
-          explanation:
-            'Understanding core definitions and solved NCERT examples builds conceptual clarity before attempting exercises.',
-        },
-        {
-          question: `In Class ${level} ${subject} exams, which habit prevents losing easy marks in "${title}"?`,
-          options: [
-            'Writing final numbers without units or steps',
-            'Using rough guesses instead of formulas',
-            'Writing given data, formula/reason, steps, and final unit clearly',
-            'Skipping verification of your answer',
-          ],
-          correctIndex: 2,
-          explanation:
-            'Board marking schemes award step marks for Given, Formula/Principle, Substitution, and Final Answer with units.',
-        },
-        {
-          question: `How should you revise "${title}" for long-term retention?`,
-          options: [
-            'Active recall with short quizzes and reviewing mistakes',
-            'Reading passively once before sleep',
-            'Ignoring wrong answers',
-            'Copying notes word-for-word without understanding',
-          ],
-          correctIndex: 0,
-          explanation:
-            'Active recall through MCQs and reviewing mistakes strengthens memory much better than passive reading.',
-        },
-        {
-          question: `When solving a problem from "${title}", what should you check at the very end?`,
-          options: [
-            'Only handwriting speed',
-            'Whether the units, sign, and magnitude make physical/logical sense',
-            'Nothing once a number appears',
-            'Erase the formula step',
-          ],
-          correctIndex: 1,
-          explanation:
-            'Checking units, signs, and reasonableness catches calculation errors immediately.',
-        },
-      ],
-    },
+    pack: null,
     usedFallback: true,
     error: res.cancelled ? undefined : (res.error ?? parseError),
     cancelled: res.cancelled,
@@ -1144,14 +985,7 @@ export async function extractMarksheetFromImage(
   }
 
   return {
-    level: 'Class 10',
-    stream: 'General',
-    marks: [
-      { subject: 'Mathematics', scored: 74, max: 100 },
-      { subject: 'Science', scored: 78, max: 100 },
-      { subject: 'English', scored: 82, max: 100 },
-      { subject: 'Social Science', scored: 69, max: 100 },
-    ],
+    marks: [],
     usedFallback: true,
     error: res.error ?? parseError,
   };
@@ -1201,6 +1035,7 @@ function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
 
   return {
     generatedAt: new Date().toISOString(),
+    isOfflineTemplate: true,
     snapshot: {
       overallPercent,
       summary: `Balanced ${profile.level || 'learning'} plan built around your ${subjects.length || 'selected'} subjects${profile.goal ? ` and goal: ${profile.goal}` : ''}. Everything stays private on your device.`,
@@ -1355,6 +1190,7 @@ export async function buildCoachPlan(
       return {
         plan: {
           ...parsed,
+          isOfflineTemplate: false,
           generatedAt: parsed.generatedAt || new Date().toISOString(),
         },
         usedFallback: false,
@@ -1391,6 +1227,7 @@ function buildStarterMentorFallback(params: {
     ...starter,
     skill: params.skill.trim() || starter.skill,
     schemaVersion: 2,
+    isAiCustom: false,
   };
 }
 
@@ -1567,17 +1404,8 @@ export async function askSkillMentorGuide(params: {
     return { answer: plainMaths(res.text), usedFallback: false };
   }
 
-  const topicHint =
-    params.moduleTopics && params.moduleTopics.length > 0
-      ? params.moduleTopics.slice(0, 3).join(', ')
-      : params.moduleTitle;
-  const noteHint = params.moduleSummaryNotes?.[0];
-
   return {
-    answer:
-      params.language === 'hi'
-        ? `**${params.moduleTitle}** के लिए मेंटर हिंट:\n\n1. पहले मुख्य बिंदु (${topicHint}) पर ध्यान दें और समस्या को छोटे हिस्से में बाँटें।${noteHint ? `\n2. मुख्य नियम याद रखें: ${noteHint}` : '\n2. एक छोटा उदाहरण हाथ से चलाकर देखें।'}\n\n**आपका अगला कदम:** आप "${params.question}" का पहला चरण किस तरह शुरू करेंगे?`
-        : `**Mentor Hint for ${params.moduleTitle}:**\n\n1. Anchor on the core topic (${topicHint}) and break "${params.question}" into the smallest testable step.${noteHint ? `\n2. Keep this key rule in mind: ${noteHint}` : '\n2. Check what output you expect before changing anything.'}\n\n**Your check-in:** Which first line or action would you try to test your idea? (Add a Gemini API key in Settings for live Socratic feedback.)`,
+    answer: buildAiUnavailableMessage(params.language, `${params.skill} — ${params.moduleTitle}`),
     usedFallback: true,
     error: res.error,
   };

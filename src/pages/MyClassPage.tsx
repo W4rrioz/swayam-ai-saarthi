@@ -321,7 +321,9 @@ export default function MyClassPage() {
         setChapterPack(res.pack);
         setPackUsedFallback(res.usedFallback);
         if (res.error) setPackError(res.error);
-        saveCachedChapterPack(activeChapter.id, res.pack);
+        if (res.pack && !res.usedFallback) {
+          saveCachedChapterPack(activeChapter.id, res.pack);
+        }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -433,7 +435,9 @@ export default function MyClassPage() {
       setChapterPack(res.pack);
       setPackUsedFallback(res.usedFallback);
       if (res.error) setPackError(res.error);
-      saveCachedChapterPack(activeChapter.id, res.pack);
+      if (res.pack && !res.usedFallback) {
+        saveCachedChapterPack(activeChapter.id, res.pack);
+      }
       setQuizAnswers({});
       setQuizSubmitted(false);
     } catch (err) {
@@ -1099,6 +1103,13 @@ export default function MyClassPage() {
                                   title={`Chalkboard · Ch. ${activeChapter.number}`}
                                 />
                               )}
+                              {turn.usedFallback && (
+                                <div className="mt-2 pt-2 border-t border-[var(--color-ink-line)]">
+                                  <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                                    Browse Class 8–12 Notes in My Class →
+                                  </Link>
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
@@ -1251,7 +1262,24 @@ export default function MyClassPage() {
                       ))}
                     </div>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="tonal p-4 space-y-2 text-xs text-[var(--color-ink-soft)]">
+                    <p className="font-semibold text-[var(--color-ink)]">
+                      Sarthi&apos;s AI is unavailable right now.
+                    </p>
+                    <p>
+                      AI-generated revision notes and quizzes are unavailable for this chapter while
+                      offline. Curated videos above and chapters with built-in packs work offline.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleRegeneratePack(false)}
+                      className="btn-ghost py-1.5 px-3 text-xs"
+                    >
+                      Try Generating Again
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* 4. Quiz When Asked: Chapter Quiz Launcher + Expandable Practice Quiz */}

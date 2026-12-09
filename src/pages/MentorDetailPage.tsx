@@ -821,12 +821,12 @@ export function MentorDetailPage() {
                 {formatTotalMinutes(totalSyllabusMinutes)} syllabus
                 {topic ? ` · ${topic.estimatedHours}h mastery` : ''}
               </span>
-              {isBuiltIn && (
-                <span className="chip">
-                  <BookOpenCheck className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
-                  {isAiTailoredPlan ? 'AI Customized' : 'Standard Syllabus'}
-                </span>
-              )}
+              <span className="chip">
+                <BookOpenCheck className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
+                {plan?.isAiCustom && !planFallback
+                  ? 'AI Customized'
+                  : 'Offline template, not personalized by AI'}
+              </span>
             </div>
             <h1 className="type-xl">{skillDisplayName}</h1>
             <p className="type-lede">
@@ -948,14 +948,20 @@ export function MentorDetailPage() {
 
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
 
-          {planFallback && (
-            <p className="text-xs text-[var(--color-ink-mute)]">
-              Using structured offline syllabus. Add a Gemini API key in{' '}
-              <Link to="/settings" className="underline">
-                Settings
-              </Link>{' '}
-              for custom AI-tailored rewrites.
-            </p>
+          {(planFallback || !plan?.isAiCustom) && (
+            <div className="tonal px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
+              <span>
+                <strong className="text-[var(--color-ink)]">
+                  Offline template, not personalized by AI
+                </strong>{' '}
+                — showing the structured starter roadmap. Use &ldquo;Customize with AI&rdquo; after
+                adding a Gemini API key in{' '}
+                <Link to="/settings" className="underline">
+                  Settings
+                </Link>
+                .
+              </span>
+            </div>
           )}
         </form>
       </header>
@@ -1571,6 +1577,13 @@ export function MentorDetailPage() {
                         </div>
                       )}
                       <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                      {msg.role === 'mentor' && msg.usedFallback && (
+                        <div className="pt-1 border-t border-[var(--color-ink-line)]">
+                          <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                            Browse Class 8–12 Notes in My Class →
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
