@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from './AiDisclaimer';
 import AiErrorBanner from './AiErrorBanner';
+import AiFeedbackButtons from './AiFeedbackButtons';
 import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
 import { AiError, askSarthiChat, getFriendlyAiErrorMessage, isAiError } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
@@ -486,24 +487,35 @@ export default function AskSarthiFab() {
                       )}
                     </div>
 
-                    {msg.role === 'assistant' && isTtsSupported() && (
-                      <button
-                        type="button"
-                        onClick={() => handleSpeakMessage(msg)}
-                        className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-mute)] hover:text-[var(--color-saffron-600)] cursor-pointer"
-                      >
-                        {speakingId === msg.id ? (
-                          <>
-                            <Square className="h-3 w-3 fill-current" />
-                            {t('common.stop', language)}
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="h-3 w-3" />
-                            {t('common.speak', language)}
-                          </>
+                    {msg.role === 'assistant' && (!msg.usedFallback || isTtsSupported()) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 px-0.5">
+                        {isTtsSupported() && (
+                          <button
+                            type="button"
+                            onClick={() => handleSpeakMessage(msg)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-mute)] hover:text-[var(--color-saffron-600)] cursor-pointer"
+                          >
+                            {speakingId === msg.id ? (
+                              <>
+                                <Square className="h-3 w-3 fill-current" />
+                                {t('common.stop', language)}
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="h-3 w-3" />
+                                {t('common.speak', language)}
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+                        {!msg.usedFallback && (
+                          <AiFeedbackButtons
+                            action={msg.board ? 'chat-board' : 'chat'}
+                            language={language}
+                            compact
+                          />
+                        )}
+                      </div>
                     )}
                   </div>
                 ))

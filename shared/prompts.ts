@@ -62,6 +62,12 @@ const LANGUAGE_LABELS: Record<LanguageCode, string> = {
   ur: 'Urdu',
 };
 
+export const VALID_LANGUAGE_CODES = Object.keys(LANGUAGE_LABELS) as LanguageCode[];
+
+export function isValidLanguageCode(value: unknown): value is LanguageCode {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LANGUAGE_LABELS, value);
+}
+
 const VALID_CLASS_LEVELS = new Set([8, 9, 10, 11, 12]);
 const VALID_MODES = new Set(['school', 'college', 'skill']);
 const VALID_BUDGETS = new Set(['free', 'under-1000', 'under-3000', 'any']);

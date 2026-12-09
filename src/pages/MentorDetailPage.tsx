@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import { COURSES } from '../data/courses';
 import {
   SKILL_DETAILS,
@@ -974,7 +975,15 @@ export function MentorDetailPage() {
             </div>
           )}
           {plan?.isAiCustom && !planFallback && (
-            <AiDisclaimer language={language} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <AiDisclaimer language={language} />
+              <AiFeedbackButtons
+                key={plan.createdAt}
+                action="mentor-plan"
+                language={language}
+                compact
+              />
+            </div>
           )}
         </form>
       </header>
@@ -1623,6 +1632,11 @@ export function MentorDetailPage() {
                           <Link to="/my-class" className="btn-text !py-0 !text-xs">
                             {t('myClass.browseNotesLink', language)}
                           </Link>
+                        </div>
+                      )}
+                      {msg.role === 'mentor' && !msg.usedFallback && (
+                        <div className="pt-1 flex justify-end">
+                          <AiFeedbackButtons action="mentor-guide" language={language} compact />
                         </div>
                       )}
                     </div>

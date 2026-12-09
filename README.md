@@ -29,7 +29,8 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
   - `shared/prompts.ts` — server-owned prompt builder (`buildPrompt(action, payload)`), strict input/length/MIME/base64 validators, shared minor-safety `SAFETY_PREAMBLE`, and `GEMINI_SAFETY_SETTINGS`.
 - **Server Proxy & Local Middleware:**
   - `api/gemini.ts` — Vercel serverless handler (`GET` status check, `POST` validated AI action proxy, `x-goog-api-key` header auth, optional Upstash Redis sliding-window rate limiting with in-memory dev fallback, redacted upstream error codes).
-  - `vite.config.ts` — local dev `/api/gemini` middleware routing through `handleGeminiRequest`, plus PWA manifest/service worker config and `ANALYZE=true` bundle visualizer.
+  - `api/feedback.ts` — rate-limited thumbs up/down feedback endpoint accepting allowlisted metadata only (`action`, `rating`, `language`, optional `classLevel`, `timestamp`), rejecting unexpected fields such as question text.
+  - `vite.config.ts` — local dev `/api/gemini` and `/api/feedback` middleware, plus PWA manifest/service worker config and `ANALYZE=true` bundle visualizer.
 - **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 1`), safe corrupt-JSON fallback defaults, whitelisted backup export/import, and optional BYO Gemini key (`geminiApiKeyOptional`) kept strictly in the local browser.
 
 ## Environment Variables
@@ -40,6 +41,7 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 | `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
 | `UPSTASH_REDIS_REST_URL`   | Optional    | Server only | Unset (uses best-effort per-instance memory limiter)                    | Upstash Redis REST endpoint for distributed per-IP rate limiting in production. |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional    | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
+| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. |
 | `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
 
 Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.

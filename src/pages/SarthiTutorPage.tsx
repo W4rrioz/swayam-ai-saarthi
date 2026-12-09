@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
@@ -869,6 +870,16 @@ export function SarthiTutorPage() {
                             )}
                           </div>
                         )}
+                        {!turn.usedFallback && !turn.id.startsWith('sample-') && (
+                          <div className="flex justify-end">
+                            <AiFeedbackButtons
+                              action={turn.board ? 'class-tutor-board' : 'class-tutor-text'}
+                              language={language}
+                              classLevel={level}
+                              compact
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1279,7 +1290,18 @@ export function SarthiTutorPage() {
                     </>
                   )}
                 </div>
-                <AiDisclaimer language={language} className="pt-2 border-t border-[var(--color-ink-line)]" />
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-ink-line)]">
+                  <AiDisclaimer language={language} />
+                  {!packFallback && (
+                    <AiFeedbackButtons
+                      key={`pack-${currentChapter?.id ?? level}`}
+                      action="chapter-pack"
+                      language={language}
+                      classLevel={level}
+                      compact
+                    />
+                  )}
+                </div>
               </>
             )}
           </div>

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
@@ -1447,10 +1448,18 @@ export function CoachPage() {
             </div>
           )}
 
-          <AiDisclaimer
-            language={language}
-            className="pt-3 border-t border-[var(--color-ink-line)]"
-          />
+          <div className="pt-3 border-t border-[var(--color-ink-line)] flex flex-wrap items-center justify-between gap-2">
+            <AiDisclaimer language={language} />
+            {!usedFallback && !plan.isOfflineTemplate && (
+              <AiFeedbackButtons
+                key={plan.generatedAt}
+                action="coach-plan"
+                language={language}
+                classLevel={level}
+                compact
+              />
+            )}
+          </div>
         </div>
       )}
     </div>

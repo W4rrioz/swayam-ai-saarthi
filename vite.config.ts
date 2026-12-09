@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Plugin, type PluginOption } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type PluginOption, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { visualizer } from 'rollup-plugin-visualizer';
@@ -7,25 +7,32 @@ import { VitePWA } from 'vite-plugin-pwa';
 declare const process: { cwd: () => string; env?: Record<string, string | undefined> };
 
 const MAX_DEV_BODY_BYTES = 3_500_000;
+const MAX_DEV_FEEDBACK_BYTES = 2_048;
 
-interface GeminiResponseLike {
-  status: (code: number) => GeminiResponseLike;
+interface ApiResponseLike {
+  status: (code: number) => ApiResponseLike;
   json: (data: unknown) => void;
   setHeader: (name: string, value: string) => void;
 }
 
+interface ApiRequestLike {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+}
+
 interface GeminiHandlerModule {
   handleGeminiRequest: (
-    req: {
-      method?: string;
-      body?: unknown;
-      headers?: Record<string, string | string[] | undefined>;
-      socket?: { remoteAddress?: string };
-    },
-    res: GeminiResponseLike,
+    req: ApiRequestLike,
+    res: ApiResponseLike,
     apiKeyOverride?: string,
     modelOverride?: string
   ) => Promise<void>;
+}
+
+interface FeedbackHandlerModule {
+  handleFeedbackRequest: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
 }
 
 type NodeRequestLike = {
@@ -43,123 +50,146 @@ type NodeResponseLike = {
   end: (chunk?: string) => void;
 };
 
-function geminiApiPlugin(mode: string): Plugin {
+function mountJsonApiMiddleware(
+  server: ViteDevServer,
+  options: {
+    routePath: string;
+    modulePath: string;
+    maxBytes: number;
+    invoke: (mod: unknown, req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
+  }
+) {
+  server.middlewares.use(options.routePath, (rawReq, rawRes) => {
+    const req = rawReq as unknown as NodeRequestLike;
+    const res = rawRes as unknown as NodeResponseLike;
+
+    const dispatch = (bodyText?: string) => {
+      server
+        .ssrLoadModule(options.modulePath)
+        .then((mod) => {
+          const resLike: ApiResponseLike = {
+            status(code: number) {
+              res.statusCode = code;
+              return resLike;
+            },
+            setHeader(name: string, value: string) {
+              res.setHeader(name, value);
+            },
+            json(data: unknown) {
+              if (!res.headersSent) {
+                res.setHeader('Content-Type', 'application/json');
+              }
+              res.end(JSON.stringify(data));
+            },
+          };
+          return options.invoke(
+            mod,
+            {
+              method: req.method,
+              body: bodyText,
+              headers: req.headers,
+              socket: req.socket,
+            },
+            resLike
+          );
+        })
+        .catch(() => {
+          if (!res.headersSent) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+          }
+          res.end(
+            JSON.stringify({
+              error: `Local ${options.routePath} middleware error.`,
+              code: 'UPSTREAM',
+            })
+          );
+        });
+    };
+
+    if (req.method === 'POST') {
+      const chunks: Uint8Array[] = [];
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      let totalBytes = 0;
+      let aborted = false;
+
+      req.on('data', (chunk) => {
+        if (aborted) return;
+        const bytes =
+          typeof chunk === 'string'
+            ? encoder.encode(chunk)
+            : chunk instanceof Uint8Array
+              ? chunk
+              : null;
+        if (!bytes) return;
+
+        totalBytes += bytes.byteLength;
+        if (totalBytes > options.maxBytes) {
+          aborted = true;
+          if (!res.headersSent) {
+            res.statusCode = 413;
+            res.setHeader('Content-Type', 'application/json');
+          }
+          res.end(
+            JSON.stringify({
+              error: 'Request body exceeds the maximum allowed size.',
+              code: 'PAYLOAD_TOO_LARGE',
+            })
+          );
+          return;
+        }
+        chunks.push(bytes);
+      });
+      req.on('end', () => {
+        if (aborted) return;
+        let bodyText = '';
+        for (const part of chunks) {
+          bodyText += decoder.decode(part, { stream: true });
+        }
+        bodyText += decoder.decode();
+        dispatch(bodyText || undefined);
+      });
+      req.on('error', () => {
+        if (aborted) return;
+        if (!res.headersSent) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+        }
+        res.end(
+          JSON.stringify({
+            error: 'Failed to read request body.',
+            code: 'INVALID_INPUT',
+          })
+        );
+      });
+    } else {
+      dispatch(undefined);
+    }
+  });
+}
+
+function localApiPlugin(mode: string): Plugin {
   return {
-    name: 'swayam-gemini-api',
+    name: 'swayam-local-api',
     configureServer(server) {
       const env = loadEnv(mode, process.cwd(), '');
       const geminiApiKey = env.GEMINI_API_KEY?.trim();
       const geminiModel = env.GEMINI_MODEL?.trim();
 
-      server.middlewares.use('/api/gemini', (rawReq, rawRes) => {
-        const req = rawReq as unknown as NodeRequestLike;
-        const res = rawRes as unknown as NodeResponseLike;
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/gemini',
+        modulePath: '/api/gemini.ts',
+        maxBytes: MAX_DEV_BODY_BYTES,
+        invoke: (mod, req, res) =>
+          (mod as GeminiHandlerModule).handleGeminiRequest(req, res, geminiApiKey, geminiModel),
+      });
 
-        const dispatch = (bodyText?: string) => {
-          server
-            .ssrLoadModule('/api/gemini.ts')
-            .then((mod) => {
-              const { handleGeminiRequest } = mod as GeminiHandlerModule;
-              const resLike: GeminiResponseLike = {
-                status(code: number) {
-                  res.statusCode = code;
-                  return resLike;
-                },
-                setHeader(name: string, value: string) {
-                  res.setHeader(name, value);
-                },
-                json(data: unknown) {
-                  if (!res.headersSent) {
-                    res.setHeader('Content-Type', 'application/json');
-                  }
-                  res.end(JSON.stringify(data));
-                },
-              };
-              return handleGeminiRequest(
-                {
-                  method: req.method,
-                  body: bodyText,
-                  headers: req.headers,
-                  socket: req.socket,
-                },
-                resLike,
-                geminiApiKey,
-                geminiModel
-              );
-            })
-            .catch(() => {
-              if (!res.headersSent) {
-                res.statusCode = 500;
-                res.setHeader('Content-Type', 'application/json');
-              }
-              res.end(
-                JSON.stringify({
-                  error: 'Local /api/gemini middleware error.',
-                  code: 'UPSTREAM',
-                })
-              );
-            });
-        };
-
-        if (req.method === 'POST') {
-          const chunks: Uint8Array[] = [];
-          const decoder = new TextDecoder();
-          const encoder = new TextEncoder();
-          let totalBytes = 0;
-          let aborted = false;
-
-          req.on('data', (chunk) => {
-            if (aborted) return;
-            const bytes =
-              typeof chunk === 'string'
-                ? encoder.encode(chunk)
-                : chunk instanceof Uint8Array
-                  ? chunk
-                  : null;
-            if (!bytes) return;
-
-            totalBytes += bytes.byteLength;
-            if (totalBytes > MAX_DEV_BODY_BYTES) {
-              aborted = true;
-              if (!res.headersSent) {
-                res.statusCode = 413;
-                res.setHeader('Content-Type', 'application/json');
-              }
-              res.end(
-                JSON.stringify({
-                  error: 'Request body exceeds the maximum allowed size.',
-                  code: 'PAYLOAD_TOO_LARGE',
-                })
-              );
-              return;
-            }
-            chunks.push(bytes);
-          });
-          req.on('end', () => {
-            if (aborted) return;
-            let bodyText = '';
-            for (const part of chunks) {
-              bodyText += decoder.decode(part, { stream: true });
-            }
-            bodyText += decoder.decode();
-            dispatch(bodyText || undefined);
-          });
-          req.on('error', () => {
-            if (aborted) return;
-            if (!res.headersSent) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-            }
-            res.end(
-              JSON.stringify({
-                error: 'Failed to read request body.',
-                code: 'INVALID_INPUT',
-              })
-            );
-          });
-        } else {
-          dispatch(undefined);
-        }
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/feedback',
+        modulePath: '/api/feedback.ts',
+        maxBytes: MAX_DEV_FEEDBACK_BYTES,
+        invoke: (mod, req, res) => (mod as FeedbackHandlerModule).handleFeedbackRequest(req, res),
       });
     },
   };
@@ -170,7 +200,7 @@ export default defineConfig(({ mode }) => {
   const plugins: PluginOption[] = [
     react(),
     tailwindcss(),
-    geminiApiPlugin(mode),
+    localApiPlugin(mode),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -195,8 +225,7 @@ export default defineConfig(({ mode }) => {
           },
           {
             urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin &&
-              (url.pathname.startsWith('/assets/') || url.pathname.endsWith('.json')),
+              sameOrigin && (url.pathname.startsWith('/assets/') || url.pathname.endsWith('.json')),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'swayam-static-and-json',

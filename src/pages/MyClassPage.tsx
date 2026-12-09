@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
@@ -1160,6 +1161,16 @@ export default function MyClassPage() {
                                   </Link>
                                 </div>
                               )}
+                              {!turn.usedFallback && (
+                                <div className="pt-1 flex justify-end">
+                                  <AiFeedbackButtons
+                                    action={turn.board ? 'class-tutor-board' : 'class-tutor-text'}
+                                    language={language}
+                                    classLevel={classLevel}
+                                    compact
+                                  />
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
@@ -1317,7 +1328,18 @@ export default function MyClassPage() {
                         </div>
                       ))}
                     </div>
-                    <AiDisclaimer language={language} />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <AiDisclaimer language={language} />
+                      {!packUsedFallback && (
+                        <AiFeedbackButtons
+                          key={`pack-${activeChapter.id}`}
+                          action="chapter-pack"
+                          language={language}
+                          classLevel={classLevel}
+                          compact
+                        />
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="tonal p-4 space-y-2 text-xs text-[var(--color-ink-soft)]">

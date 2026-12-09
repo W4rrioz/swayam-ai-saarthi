@@ -1,5 +1,3 @@
-import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
 import {
   buildGeminiGenerationConfig,
   getGeminiGenerateContentUrl,
@@ -12,21 +10,17 @@ import {
   buildPrompt,
   isValidAiAction,
 } from '../shared/prompts';
+import {
+  createRateLimiter,
+  enforceRateLimit,
+  parseJsonRequestBody,
+  type VercelRequestLike,
+  type VercelResponseLike,
+} from '../shared/serverHttp';
+
+export type { VercelRequestLike, VercelResponseLike };
 
 declare const process: { env: Record<string, string | undefined> };
-
-export interface VercelRequestLike {
-  method?: string;
-  body?: unknown;
-  headers?: Record<string, string | string[] | undefined>;
-  socket?: { remoteAddress?: string };
-}
-
-export interface VercelResponseLike {
-  status: (code: number) => VercelResponseLike;
-  json: (data: unknown) => void;
-  setHeader: (name: string, value: string) => void;
-}
 
 interface GeminiRequestBody {
   action?: unknown;
@@ -34,118 +28,12 @@ interface GeminiRequestBody {
 }
 
 const UPSTREAM_TIMEOUT_MS = 25_000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_WINDOW_STR = '1 m' as const;
-
-// Best-effort in-memory rate limiter for local dev only; on serverless without
-// Upstash Redis, cold starts and concurrent instances do not share memory.
-const memoryRateStore = new Map<string, number[]>();
-
-let cachedUpstashKey: string | null = null;
-let cachedUpstashLimiter: Ratelimit | null = null;
-
-function getHeader(
-  headers: Record<string, string | string[] | undefined> | undefined,
-  name: string
-): string | undefined {
-  if (!headers) return undefined;
-  const direct = headers[name];
-  if (direct !== undefined) {
-    return Array.isArray(direct) ? direct[0] : direct;
-  }
-  const target = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === target) {
-      return Array.isArray(value) ? value[0] : value;
-    }
-  }
-  return undefined;
-}
-
-function getClientIp(req: VercelRequestLike): string {
-  const xff = getHeader(req.headers, 'x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = getHeader(req.headers, 'x-real-ip')?.trim();
-  if (realIp) return realIp;
-  const remote = req.socket?.remoteAddress?.trim();
-  if (remote) return remote;
-  return 'unknown';
-}
-
-function checkMemoryRateLimit(identifier: string): { success: boolean; reset: number } {
-  const now = Date.now();
-  const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const recent = (memoryRateStore.get(identifier) ?? []).filter((ts) => ts > windowStart);
-
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
-    memoryRateStore.set(identifier, recent);
-    const reset = recent[0] + RATE_LIMIT_WINDOW_MS;
-    return { success: false, reset };
-  }
-
-  recent.push(now);
-  memoryRateStore.set(identifier, recent);
-
-  if (memoryRateStore.size > 500) {
-    for (const [key, timestamps] of memoryRateStore.entries()) {
-      const alive = timestamps.filter((ts) => ts > windowStart);
-      if (alive.length === 0) {
-        memoryRateStore.delete(key);
-      } else {
-        memoryRateStore.set(key, alive);
-      }
-    }
-  }
-
-  return { success: true, reset: now + RATE_LIMIT_WINDOW_MS };
-}
-
-function getUpstashLimiter(): Ratelimit | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
-
-  const cacheKey = `${url}\0${token}`;
-  if (cachedUpstashLimiter && cachedUpstashKey === cacheKey) {
-    return cachedUpstashLimiter;
-  }
-
-  const redis = new Redis({ url, token });
-  cachedUpstashLimiter = new Ratelimit({
-    redis,
-    limiter: Ratelimit.slidingWindow(RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW_STR),
-    prefix: 'swayam:ratelimit:gemini',
-  });
-  cachedUpstashKey = cacheKey;
-  return cachedUpstashLimiter;
-}
-
-async function checkRateLimit(identifier: string): Promise<{ success: boolean; reset: number }> {
-  const upstash = getUpstashLimiter();
-  if (upstash) {
-    try {
-      const res = await upstash.limit(identifier);
-      return { success: res.success, reset: res.reset };
-    } catch {
-      // Fall back to in-memory limiter if Upstash is temporarily unreachable
-    }
-  }
-  return checkMemoryRateLimit(identifier);
-}
-
-const utf8Encoder = new TextEncoder();
-
-function utf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).byteLength;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+const geminiRateLimiter = createRateLimiter({
+  prefix: 'swayam:ratelimit:gemini',
+  maxRequests: 20,
+  windowMs: 60_000,
+  windowStr: '1 m',
+});
 
 export async function handleGeminiRequest(
   req: VercelRequestLike,
@@ -167,79 +55,19 @@ export async function handleGeminiRequest(
     return;
   }
 
-  const clientIp = getClientIp(req);
-  const rate = await checkRateLimit(clientIp);
-  if (!rate.success) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((rate.reset - Date.now()) / 1000));
-    res.setHeader('Retry-After', String(retryAfterSeconds));
-    res.status(429).json({
-      error: 'Too many requests. Please wait a moment and try again.',
-      code: 'RATE_LIMITED',
-    });
-    return;
-  }
+  const allowed = await enforceRateLimit(req, res, geminiRateLimiter);
+  if (!allowed) return;
 
-  const contentLengthHeader = getHeader(req.headers, 'content-length');
-  if (contentLengthHeader) {
-    const declaredBytes = Number(contentLengthHeader);
-    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_REQUEST_BODY_BYTES) {
-      res.status(413).json({
-        error: 'Request body exceeds the maximum allowed size.',
-        code: 'PAYLOAD_TOO_LARGE',
-      });
-      return;
-    }
-  }
-
-  let rawBody: unknown;
-  try {
-    rawBody = req.body;
-  } catch {
-    res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
-    return;
-  }
-
-  let parsedBody: unknown;
-  if (typeof rawBody === 'string') {
-    if (utf8ByteLength(rawBody) > MAX_REQUEST_BODY_BYTES) {
-      res.status(413).json({
-        error: 'Request body exceeds the maximum allowed size.',
-        code: 'PAYLOAD_TOO_LARGE',
-      });
-      return;
-    }
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
-      return;
-    }
-  } else if (rawBody !== undefined && rawBody !== null) {
-    try {
-      const serialized = JSON.stringify(rawBody);
-      if (utf8ByteLength(serialized) > MAX_REQUEST_BODY_BYTES) {
-        res.status(413).json({
-          error: 'Request body exceeds the maximum allowed size.',
-          code: 'PAYLOAD_TOO_LARGE',
-        });
-        return;
-      }
-      parsedBody = rawBody;
-    } catch {
-      res.status(400).json({ error: 'Invalid JSON request body.', code: 'INVALID_INPUT' });
-      return;
-    }
-  }
-
-  if (!isPlainRecord(parsedBody)) {
-    res.status(400).json({ error: 'Request body must be a JSON object.', code: 'INVALID_INPUT' });
-    return;
-  }
+  const parsedBody = parseJsonRequestBody(req, res, MAX_REQUEST_BODY_BYTES);
+  if (!parsedBody) return;
 
   const body = parsedBody as GeminiRequestBody;
   if (!isValidAiAction(body.action)) {
     res.status(400).json({
-      error: typeof body.action === 'string' && body.action ? 'Unknown AI action.' : 'Missing required "action" field.',
+      error:
+        typeof body.action === 'string' && body.action
+          ? 'Unknown AI action.'
+          : 'Missing required "action" field.',
       code: 'INVALID_INPUT',
     });
     return;

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
@@ -828,6 +829,15 @@ export default function LearnPage() {
                                 <Link to="/my-class" className="btn-text !py-0 !text-xs">
                                   {t('myClass.browseNotesLink', language)}
                                 </Link>
+                              </div>
+                            )}
+                            {!turn.usedFallback && (
+                              <div className="pt-1.5 flex justify-end">
+                                <AiFeedbackButtons
+                                  action={turn.board ? 'chat-board' : 'chat'}
+                                  language={language}
+                                  compact
+                                />
                               </div>
                             )}
                           </>

@@ -358,6 +358,26 @@ export const UI_STRINGS = {
     as: 'AI can make mistakes. Check with your textbook or teacher.',
     ur: 'AI can make mistakes. Check with your textbook or teacher.',
   },
+  'ai.feedback.prompt': {
+    en: 'Helpful?',
+    hi: 'उपयोगी?',
+  },
+  'ai.feedback.upAria': {
+    en: 'Mark answer helpful',
+    hi: 'उत्तर उपयोगी बताएँ',
+  },
+  'ai.feedback.downAria': {
+    en: 'Mark answer needs improvement',
+    hi: 'उत्तर में सुधार की आवश्यकता बताएँ',
+  },
+  'ai.feedback.thanks': {
+    en: 'Thanks for your feedback',
+    hi: 'प्रतिक्रिया के लिए धन्यवाद',
+  },
+  'ai.feedback.error': {
+    en: 'Could not send feedback right now',
+    hi: 'अभी प्रतिक्रिया नहीं भेजी जा सकी',
+  },
   // Shared / Common UI
   'common.active': { en: 'Active', hi: 'सक्रिय' },
   'common.on': { en: 'On', hi: 'चालू' },

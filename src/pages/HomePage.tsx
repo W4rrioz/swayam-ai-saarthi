@@ -33,6 +33,7 @@ import {
 } from '../lib/homeSummary';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
   AiError,
@@ -703,6 +704,13 @@ export default function HomePage() {
                             </>
                           )}
                         </button>
+                      )}
+                      {!msg.usedFallback && (
+                        <AiFeedbackButtons
+                          action={msg.board ? 'chat-board' : 'chat'}
+                          language={lang}
+                          compact
+                        />
                       )}
                     </div>
                   )}
