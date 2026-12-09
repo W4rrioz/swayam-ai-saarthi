@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import { t } from '../lib/i18n';
+import { getYoutubeEmbedUrl, isYoutubeIdBlocked } from '../lib/youtube';
+import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
   enrollCourse,
   loadProgress,
@@ -68,7 +70,9 @@ export default function CourseDetailPage() {
   const isBookmarked = progress.lessonBookmarks.includes(`course:${course.slug}`);
 
   const firstVideoLesson = allLessons.find((l) => Boolean(l.youtubeId)) ?? allLessons.find((l) => l.type === 'video');
-  const previewYoutubeId = course.youtubeId ?? firstVideoLesson?.youtubeId;
+  const rawPreviewYoutubeId = course.youtubeId ?? firstVideoLesson?.youtubeId;
+  const previewYoutubeId =
+    rawPreviewYoutubeId && !isYoutubeIdBlocked(rawPreviewYoutubeId) ? rawPreviewYoutubeId : undefined;
 
   const handleStartOrContinue = () => {
     const next = enrollCourse(course.slug);
@@ -177,14 +181,17 @@ export default function CourseDetailPage() {
           {/* Thumbnail / Video Preview */}
           <div className="bg-[var(--color-paper-dim)] border-t lg:border-t-0 lg:border-l border-[var(--color-ink-line)] flex flex-col justify-between">
             {previewYoutubeId ? (
-              <div className="aspect-video w-full bg-black">
-                <iframe
-                  title={t('courseDetail.previewAria', lang, { title: course.title })}
-                  src={`https://www.youtube-nocookie.com/embed/${previewYoutubeId}`}
-                  className="w-full h-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
+              <div className="space-y-2">
+                <div className="aspect-video w-full bg-black">
+                  <iframe
+                    title={t('courseDetail.previewAria', lang, { title: course.title })}
+                    src={getYoutubeEmbedUrl(previewYoutubeId)}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+                <YoutubeFallbackLink videoId={previewYoutubeId} language={lang} className="px-4" />
               </div>
             ) : (
               <img

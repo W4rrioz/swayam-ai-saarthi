@@ -17,6 +17,6 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "api", "shared"],
+  "include": ["src", "api", "shared", "tests/unit"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

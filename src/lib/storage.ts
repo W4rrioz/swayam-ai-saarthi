@@ -14,6 +14,7 @@ import type {
 } from '../types/app';
 
 export const STORAGE_KEYS = {
+  SCHEMA_VERSION: 'swayam-schema-version',
   PREFERENCES: 'swayam-preferences',
   PROGRESS: 'swayam-progress',
   MY_CLASS_LEVEL: 'swayam-my-class-level',
@@ -28,6 +29,270 @@ export const STORAGE_KEYS = {
   HELPER_COUNT: 'swyam.helper.count',
   HELPER_DAY: 'swyam.helper.day',
 } as const;
+
+export const CURRENT_STORAGE_SCHEMA_VERSION = 1;
+export const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
+
+const EXACT_LEARNER_KEYS = new Set<string>([
+  STORAGE_KEYS.PROGRESS,
+  STORAGE_KEYS.MY_CLASS_LEVEL,
+  STORAGE_KEYS.MY_CLASS_LAST,
+  STORAGE_KEYS.PLANNER_TASKS,
+  STORAGE_KEYS.COACH_PROFILE,
+  STORAGE_KEYS.COACH_PLAN,
+  STORAGE_KEYS.MENTOR_PLANS,
+  STORAGE_KEYS.MENTOR_PROGRESS,
+  STORAGE_KEYS.SARTHI_CHAT,
+]);
+
+export function isWhitelistedLearnerKey(key: string): boolean {
+  if (!key || key === STORAGE_KEYS.PREFERENCES || key === STORAGE_KEYS.SCHEMA_VERSION) {
+    return false;
+  }
+  if (key.includes('geminiApiKey') || key === '__proto__' || key === 'constructor' || key === 'prototype') {
+    return false;
+  }
+  if (EXACT_LEARNER_KEYS.has(key)) return true;
+  if (key.startsWith(STORAGE_KEYS.CLASS_PACK_PREFIX)) {
+    const suffix = key.slice(STORAGE_KEYS.CLASS_PACK_PREFIX.length);
+    return suffix.length > 0 && suffix.length <= 100 && /^[a-z0-9_-]+$/i.test(suffix);
+  }
+  return false;
+}
+
+export interface LearnerBackupData {
+  schemaVersion: number;
+  exportedAt: string;
+  data: Record<string, unknown>;
+}
+
+export type ParseBackupErrorCode =
+  | 'TOO_LARGE'
+  | 'INVALID_JSON'
+  | 'INVALID_FORMAT'
+  | 'UNSUPPORTED_VERSION'
+  | 'NO_VALID_DATA'
+  | 'INVALID_ENTRY';
+
+export type ParseBackupResult =
+  | {
+      ok: true;
+      backup: LearnerBackupData;
+      entryCount: number;
+      ignoredKeys: string[];
+    }
+  | {
+      ok: false;
+      errorCode: ParseBackupErrorCode;
+      detail?: string;
+    };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function stripForbiddenKey(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripForbiddenKey);
+  }
+  if (isPlainObject(value)) {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'geminiApiKeyOptional' || k === '__proto__' || k === 'constructor') continue;
+      clean[k] = stripForbiddenKey(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
+function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; value: unknown } | { ok: false } {
+  const cleaned = stripForbiddenKey(rawVal);
+
+  if (key === STORAGE_KEYS.MY_CLASS_LAST) {
+    if (typeof cleaned !== 'string' || cleaned.trim().length === 0 || cleaned.length > 120) {
+      return { ok: false };
+    }
+    return { ok: true, value: cleaned };
+  }
+
+  // Allow stringified JSON values inside backup entries for JSON-backed keys, parsing explicitly.
+  let parsed = cleaned;
+  if (typeof cleaned === 'string') {
+    try {
+      parsed = stripForbiddenKey(JSON.parse(cleaned));
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  if (key === STORAGE_KEYS.MY_CLASS_LEVEL) {
+    if (parsed === null || parsed === 8 || parsed === 9 || parsed === 10 || parsed === 11 || parsed === 12) {
+      return { ok: true, value: parsed };
+    }
+    return { ok: false };
+  }
+
+  if (key === STORAGE_KEYS.PLANNER_TASKS || key === STORAGE_KEYS.SARTHI_CHAT) {
+    return Array.isArray(parsed) ? { ok: true, value: parsed } : { ok: false };
+  }
+
+  if (key === STORAGE_KEYS.COACH_PROFILE || key === STORAGE_KEYS.COACH_PLAN) {
+    return parsed === null || isPlainObject(parsed) ? { ok: true, value: parsed } : { ok: false };
+  }
+
+  if (
+    key === STORAGE_KEYS.PROGRESS ||
+    key === STORAGE_KEYS.MENTOR_PLANS ||
+    key === STORAGE_KEYS.MENTOR_PROGRESS
+  ) {
+    return isPlainObject(parsed) ? { ok: true, value: parsed } : { ok: false };
+  }
+
+  if (key.startsWith(STORAGE_KEYS.CLASS_PACK_PREFIX)) {
+    if (!isPlainObject(parsed) || !Array.isArray(parsed.notes) || !Array.isArray(parsed.quiz)) {
+      return { ok: false };
+    }
+    return { ok: true, value: parsed };
+  }
+
+  return { ok: false };
+}
+
+/**
+ * Exports all learner-session keys as a versioned JSON backup object, excluding preferences and any API key.
+ */
+export function exportLearnerBackup(): LearnerBackupData {
+  const schemaVersion = runMigrations();
+  const data: Record<string, unknown> = {};
+
+  if (isBrowser()) {
+    try {
+      const keys = Object.keys(localStorage).sort();
+      for (const key of keys) {
+        if (!isWhitelistedLearnerKey(key)) continue;
+        const raw = localStorage.getItem(key);
+        if (raw === null) continue;
+        if (key === STORAGE_KEYS.MY_CLASS_LAST) {
+          data[key] = raw;
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          data[key] = stripForbiddenKey(parsed);
+        } catch {
+          // Skip corrupt values rather than exporting invalid JSON.
+        }
+      }
+    } catch {
+      // ignore storage access issues
+    }
+  }
+
+  return {
+    schemaVersion,
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+}
+
+/**
+ * Parses and validates a learner progress backup JSON string before overwriting local storage.
+ */
+export function parseLearnerBackup(rawText: string): ParseBackupResult {
+  const bytes = new TextEncoder().encode(rawText).byteLength;
+  if (bytes > MAX_BACKUP_FILE_BYTES) {
+    return { ok: false, errorCode: 'TOO_LARGE' };
+  }
+
+  let parsedOuter: unknown;
+  try {
+    parsedOuter = JSON.parse(rawText);
+  } catch {
+    return { ok: false, errorCode: 'INVALID_JSON' };
+  }
+
+  if (!isPlainObject(parsedOuter) || !isPlainObject(parsedOuter.data)) {
+    return { ok: false, errorCode: 'INVALID_FORMAT' };
+  }
+
+  const schemaVersion = parsedOuter.schemaVersion;
+  if (
+    typeof schemaVersion !== 'number' ||
+    !Number.isInteger(schemaVersion) ||
+    schemaVersion < 1 ||
+    schemaVersion > CURRENT_STORAGE_SCHEMA_VERSION
+  ) {
+    return { ok: false, errorCode: 'UNSUPPORTED_VERSION' };
+  }
+
+  const validData: Record<string, unknown> = {};
+  const ignoredKeys: string[] = [];
+
+  for (const [key, value] of Object.entries(parsedOuter.data)) {
+    if (!isWhitelistedLearnerKey(key)) {
+      ignoredKeys.push(key);
+      continue;
+    }
+    const checked = validateLearnerEntryValue(key, value);
+    if (!checked.ok) {
+      return { ok: false, errorCode: 'INVALID_ENTRY', detail: key };
+    }
+    validData[key] = checked.value;
+  }
+
+  const entryCount = Object.keys(validData).length;
+  if (entryCount === 0) {
+    return { ok: false, errorCode: 'NO_VALID_DATA' };
+  }
+
+  return {
+    ok: true,
+    backup: {
+      schemaVersion,
+      exportedAt: typeof parsedOuter.exportedAt === 'string' ? parsedOuter.exportedAt : '',
+      data: validData,
+    },
+    entryCount,
+    ignoredKeys,
+  };
+}
+
+/**
+ * Applies a validated backup by clearing previous learner keys and writing restored entries.
+ * Never modifies preferences or geminiApiKeyOptional.
+ */
+export function applyLearnerBackup(backup: LearnerBackupData): number {
+  if (!isBrowser()) return 0;
+
+  let written = 0;
+  try {
+    for (const existingKey of Object.keys(localStorage)) {
+      if (isWhitelistedLearnerKey(existingKey)) {
+        localStorage.removeItem(existingKey);
+      }
+    }
+
+    for (const [key, value] of Object.entries(backup.data)) {
+      if (!isWhitelistedLearnerKey(key)) continue;
+      const checked = validateLearnerEntryValue(key, value);
+      if (!checked.ok) continue;
+
+      if (key === STORAGE_KEYS.MY_CLASS_LAST && typeof checked.value === 'string') {
+        localStorage.setItem(key, checked.value);
+      } else {
+        localStorage.setItem(key, JSON.stringify(checked.value));
+      }
+      written += 1;
+    }
+
+    runMigrations();
+    window.dispatchEvent(new CustomEvent('swayam:storage-updated', { detail: { key: 'backup-import' } }));
+  } catch {
+    // ignore storage errors
+  }
+  return written;
+}
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   themeMode: 'millennial',
@@ -546,4 +811,39 @@ export function resetLearnerSession(): void {
   });
 
   window.dispatchEvent(new CustomEvent('swayam:session-reset'));
+}
+
+/**
+ * Runs schema migrations before the app renders.
+ * Version 1 matches the current storage layout; corrupt values never throw or delete data.
+ */
+export function runMigrations(): number {
+  if (!isBrowser()) return CURRENT_STORAGE_SCHEMA_VERSION;
+  let storedVersion = 0;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        storedVersion = parsed;
+      }
+    }
+  } catch {
+    storedVersion = 0;
+  }
+
+  if (storedVersion < CURRENT_STORAGE_SCHEMA_VERSION) {
+    // Version 1 equals current shape — preserve all existing keys untouched.
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.SCHEMA_VERSION,
+        String(CURRENT_STORAGE_SCHEMA_VERSION)
+      );
+    } catch {
+      // Ignore storage quota / access errors gracefully
+    }
+    return CURRENT_STORAGE_SCHEMA_VERSION;
+  }
+
+  return storedVersion;
 }

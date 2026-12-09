@@ -26,6 +26,7 @@ import {
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
   CLASS_LEVELS,
   findChapterById,
@@ -43,6 +44,7 @@ import {
   hasConfiguredAiKey,
   isAiError,
 } from '../lib/ai';
+import { filterBlockedYoutubeVideos, getYoutubeEmbedUrl } from '../lib/youtube';
 import { t } from '../lib/i18n';
 import {
   addMistake,
@@ -346,7 +348,7 @@ export default function MyClassPage() {
   }, [activeChapter?.id, language]);
 
   const chapterVideos = useMemo(
-    () => (activeChapter ? getChapterVideos(activeChapter.id) : []),
+    () => (activeChapter ? filterBlockedYoutubeVideos(getChapterVideos(activeChapter.id)) : []),
     [activeChapter]
   );
   const currentVideo = chapterVideos[activeVideoIndex] ?? chapterVideos[0];
@@ -929,12 +931,13 @@ export default function MyClassPage() {
                   <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[var(--color-ink-line)]">
                     <iframe
                       title={currentVideo.title}
-                      src={`https://www.youtube-nocookie.com/embed/${currentVideo.id}`}
+                      src={getYoutubeEmbedUrl(currentVideo.id)}
                       className="w-full h-full"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
                   </div>
+                  <YoutubeFallbackLink videoId={currentVideo.id} language={language} />
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)]">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Youtube className="w-4 h-4 shrink-0 text-[var(--color-saffron-500)]" />

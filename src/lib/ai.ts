@@ -27,7 +27,6 @@ import {
   type AllowedImageMimeType,
   buildPrompt,
 } from '../../shared/prompts';
-import { getLanguageMeta } from './i18n';
 import { loadPreferences } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
@@ -103,7 +102,7 @@ export function looksNumerical(question: string): boolean {
   );
 }
 
-function extractJsonObject<T>(raw: string): T | null {
+export function extractJsonObject<T>(raw: string): T | null {
   try {
     return JSON.parse(raw) as T;
   } catch {

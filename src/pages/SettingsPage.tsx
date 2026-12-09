@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   Sun,
   Type,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode, ThemeMode } from '../types/app';
@@ -22,11 +24,16 @@ import {
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
+  MAX_BACKUP_FILE_BYTES,
+  applyLearnerBackup,
   countLearnerSessionKeys,
+  exportLearnerBackup,
   loadPreferences,
   loadProgress,
+  parseLearnerBackup,
   resetLearnerSession,
   savePreferences,
+  type LearnerBackupData,
 } from '../lib/storage';
 import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
 
@@ -42,7 +49,16 @@ export default function SettingsPage() {
   const [serverKeyPresent, setServerKeyPresent] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    backup: LearnerBackupData;
+    entryCount: number;
+  } | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const testAbortRef = useRef<AbortController | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,7 +167,76 @@ export default function SettingsPage() {
     resetLearnerSession();
     setConfirmReset(false);
     setResetDone(true);
+    setPendingImport(null);
+    setBackupNotice(null);
     setProgress(loadProgress());
+  };
+
+  const handleExportProgress = () => {
+    const backup = exportLearnerBackup();
+    const count = Object.keys(backup.data).length;
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `swayam-progress-${new Date().toLocaleDateString('en-CA')}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setBackupNotice({
+      type: 'ok',
+      text: t('settings.exportDone', prefs.language, { count }),
+    });
+  };
+
+  const handleSelectImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPendingImport(null);
+    setResetDone(false);
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setBackupNotice({ type: 'err', text: t('settings.importErrTooLarge', prefs.language) });
+      return;
+    }
+
+    try {
+      const rawText = await file.text();
+      const parsed = parseLearnerBackup(rawText);
+      if (!parsed.ok) {
+        const msgMap = {
+          TOO_LARGE: t('settings.importErrTooLarge', prefs.language),
+          INVALID_JSON: t('settings.importErrInvalidJson', prefs.language),
+          INVALID_FORMAT: t('settings.importErrFormat', prefs.language),
+          UNSUPPORTED_VERSION: t('settings.importErrVersion', prefs.language),
+          NO_VALID_DATA: t('settings.importErrNoData', prefs.language),
+          INVALID_ENTRY: t('settings.importErrEntry', prefs.language, {
+            key: parsed.detail ?? '',
+          }),
+        } as const;
+        setBackupNotice({ type: 'err', text: msgMap[parsed.errorCode] });
+        return;
+      }
+
+      setBackupNotice(null);
+      setPendingImport({ backup: parsed.backup, entryCount: parsed.entryCount });
+    } catch {
+      setBackupNotice({ type: 'err', text: t('settings.importErrInvalidJson', prefs.language) });
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!pendingImport) return;
+    const written = applyLearnerBackup(pendingImport.backup);
+    setPendingImport(null);
+    setProgress(loadProgress());
+    setBackupNotice({
+      type: 'ok',
+      text: t('settings.importDone', prefs.language, { count: written }),
+    });
   };
 
   const lang = prefs.language;
@@ -522,6 +607,97 @@ export default function SettingsPage() {
               <code>swayam-preferences</code> {t('settings.byoKeyPart3', lang)}
             </p>
           </div>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--color-ink-line)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="type-md">{t('settings.backupHeading', lang)}</h3>
+              <p className="text-xs text-[var(--color-ink-soft)] mt-1 max-w-xl">
+                {t('settings.backupDesc', lang)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportProgress}
+                className="btn-ghost py-2 text-xs"
+              >
+                <Download className="h-4 w-4" />
+                {t('settings.exportBtn', lang)}
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="btn-ghost py-2 text-xs"
+              >
+                <Upload className="h-4 w-4" />
+                {t('settings.importBtn', lang)}
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleSelectImportFile}
+                aria-label={t('settings.importBtn', lang)}
+                className="sr-only"
+              />
+            </div>
+          </div>
+
+          {pendingImport && (
+            <div className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-sm">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--color-saffron-600)] mt-0.5" />
+                <div>
+                  <p className="font-semibold text-[var(--color-ink)]">
+                    {t('settings.importConfirmTitle', lang)}
+                  </p>
+                  <p className="text-xs text-[var(--color-ink-soft)]">
+                    {t('settings.importConfirmDesc', lang, {
+                      count: pendingImport.entryCount,
+                      version: pendingImport.backup.schemaVersion,
+                    })}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="btn-ghost py-2 text-xs"
+                >
+                  {t('common.cancel', lang)}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  className="btn-primary py-2 text-xs"
+                >
+                  {t('settings.importConfirmBtn', lang)}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {backupNotice && (
+            <div
+              className={`rounded-xl border p-3 text-xs flex items-center gap-2 ${
+                backupNotice.type === 'ok'
+                  ? 'border-[var(--color-emeraldx-500)]/40 bg-[var(--color-emeraldx-500)]/10'
+                  : 'border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10'
+              }`}
+            >
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${
+                  backupNotice.type === 'ok'
+                    ? 'text-[var(--color-emeraldx-500)]'
+                    : 'text-[var(--color-danger)]'
+                }`}
+              />
+              <span>{backupNotice.text}</span>
+            </div>
+          )}
         </div>
 
         <div className="pt-4 border-t border-[var(--color-ink-line)] flex flex-wrap items-center justify-between gap-3">

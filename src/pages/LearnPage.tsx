@@ -28,6 +28,7 @@ import {
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import {
   AiError,
@@ -38,6 +39,7 @@ import {
   isAiError,
 } from '../lib/ai';
 import { t } from '../lib/i18n';
+import { getYoutubeEmbedUrl, isYoutubeIdBlocked } from '../lib/youtube';
 import {
   enrollCourse,
   loadPreferences,
@@ -270,7 +272,10 @@ export default function LearnPage() {
   const progressPct = Math.round((completedInCourse / flatLessons.length) * 100);
   const isCompleted = progress.completedLessonIds.includes(activeLesson.id);
   const isBookmarked = progress.lessonBookmarks.includes(activeLesson.id);
-  const activeYoutubeId = activeLesson.youtubeId ?? (activeLesson.type === 'video' ? course.youtubeId : undefined);
+  const rawYoutubeId =
+    activeLesson.youtubeId ?? (activeLesson.type === 'video' ? course.youtubeId : undefined);
+  const activeYoutubeId =
+    rawYoutubeId && !isYoutubeIdBlocked(rawYoutubeId) ? rawYoutubeId : undefined;
 
   const prevLesson = activeEntry.flatIndex > 0 ? flatLessons[activeEntry.flatIndex - 1] : undefined;
   const nextLesson =
@@ -656,14 +661,17 @@ export default function LearnPage() {
 
             {/* Video Player or Guided Lesson Walkthrough */}
             {activeYoutubeId ? (
-              <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[var(--color-ink-line)]">
-                <iframe
-                  title={activeLesson.title}
-                  src={`https://www.youtube-nocookie.com/embed/${activeYoutubeId}`}
-                  className="w-full h-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
+              <div className="space-y-2">
+                <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[var(--color-ink-line)]">
+                  <iframe
+                    title={activeLesson.title}
+                    src={getYoutubeEmbedUrl(activeYoutubeId)}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+                <YoutubeFallbackLink videoId={activeYoutubeId} language={language} />
               </div>
             ) : activeLesson.type === 'video' ? (
               <div className="tonal p-5 rounded-xl border border-[var(--color-ink-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">

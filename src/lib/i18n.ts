@@ -2227,6 +2227,68 @@ export const UI_STRINGS = {
     hi: 'सीधे कोई अध्ययन टूल खोलें',
   },
   'helper.launchTile': { en: 'Launch', hi: 'खोलें' },
+  'errorBoundary.title': { en: 'Something went wrong', hi: 'कुछ गड़बड़ हो गई' },
+  'errorBoundary.desc': {
+    en: 'An unexpected error interrupted this screen. Your saved progress on this device has not been deleted.',
+    hi: 'एक अनपेक्षित त्रुटि के कारण यह स्क्रीन रुक गई। इस डिवाइस पर आपकी सहेजी गई प्रगति नहीं हटाई गई है।',
+  },
+  'errorBoundary.reload': { en: 'Reload Page', hi: 'पेज रीलोड करें' },
+  'errorBoundary.home': { en: 'Go to Home', hi: 'होम पर जाएँ' },
+  'settings.backupHeading': {
+    en: 'Backup & Transfer Progress (JSON)',
+    hi: 'प्रगति बैकअप और ट्रांसफर (JSON)',
+  },
+  'settings.backupDesc': {
+    en: 'Download your courses, chapter notes, quiz scores, planner tasks, and mistakes as JSON (your API key is never included), or import a saved backup.',
+    hi: 'अपने कोर्स, अध्याय नोट्स, क्विज़ अंक, प्लानर कार्य और गलतियाँ JSON फ़ाइल में डाउनलोड करें (API कुंजी कभी शामिल नहीं होती), या सहेजा बैकअप आयात करें।',
+  },
+  'settings.exportBtn': { en: 'Download Progress JSON', hi: 'प्रगति JSON डाउनलोड करें' },
+  'settings.importBtn': { en: 'Import Backup JSON', hi: 'बैकअप JSON आयात करें' },
+  'settings.exportDone': {
+    en: 'Downloaded backup JSON ({count} stored records, excluding API key).',
+    hi: 'बैकअप JSON डाउनलोड हो गया ({count} सहेजे रिकॉर्ड, API कुंजी शामिल नहीं)।',
+  },
+  'settings.importConfirmTitle': {
+    en: 'Overwrite current progress on this device?',
+    hi: 'क्या इस डिवाइस पर वर्तमान प्रगति को बदलना है?',
+  },
+  'settings.importConfirmDesc': {
+    en: 'Ready to import {count} records (schema v{version}). Your existing learner progress on this device will be replaced, while theme, language, and API key settings stay intact.',
+    hi: '{count} रिकॉर्ड (स्कीमा v{version}) आयात करने के लिए तैयार हैं। इस डिवाइस की वर्तमान प्रगति बदल जाएगी, जबकि थीम, भाषा और API कुंजी सेटिंग्स सुरक्षित रहेंगी।',
+  },
+  'settings.importConfirmBtn': { en: 'Yes, Import & Overwrite', hi: 'हाँ, आयात करें' },
+  'settings.importDone': {
+    en: 'Imported {count} progress records successfully.',
+    hi: '{count} प्रगति रिकॉर्ड सफलतापूर्वक आयात किए गए।',
+  },
+  'settings.importErrTooLarge': {
+    en: 'Backup file exceeds the 2 MB size limit.',
+    hi: 'बैकअप फ़ाइल 2 MB सीमा से बड़ी है।',
+  },
+  'settings.importErrInvalidJson': {
+    en: 'Selected file is not valid JSON.',
+    hi: 'चुनी गई फ़ाइल मान्य JSON नहीं है।',
+  },
+  'settings.importErrFormat': {
+    en: 'Unrecognized backup file structure.',
+    hi: 'बैकअप फ़ाइल संरचना अमान्य है।',
+  },
+  'settings.importErrVersion': {
+    en: 'Unsupported backup schema version.',
+    hi: 'इस बैकअप का स्कीमा संस्करण समर्थित नहीं है।',
+  },
+  'settings.importErrNoData': {
+    en: 'No valid learner progress keys found in that file.',
+    hi: 'इस फ़ाइल में कोई मान्य विद्यार्थी प्रगति डेटा नहीं मिला।',
+  },
+  'settings.importErrEntry': {
+    en: 'Invalid data format for record "{key}".',
+    hi: 'रिकॉर्ड "{key}" का डेटा प्रारूप अमान्य है।',
+  },
+  'video.openOnYoutube': {
+    en: 'Video not loading? Open on YouTube',
+    hi: 'वीडियो नहीं चल रहा? YouTube पर खोलें',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;
