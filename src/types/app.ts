@@ -123,6 +123,11 @@ export interface StudyPlanTask {
   notes?: string;
 }
 
+export interface ExamTarget {
+  name: string;
+  date: string; // YYYY-MM-DD
+}
+
 export interface MistakeEntry {
   id: string;
   source: 'chapter-quiz' | 'assessment' | 'daily-question' | 'practice';

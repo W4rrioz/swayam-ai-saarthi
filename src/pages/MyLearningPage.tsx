@@ -19,9 +19,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ASSESSMENT_PASS_PERCENT, SKILL_ASSESSMENTS } from '../data/assessments';
-import { findChapterById } from '../data/classData';
+import { CLASS_LEVELS, findChapterById, getSubjectsForLevel } from '../data/classData';
 import { COURSES, getCourseBySlug } from '../data/courses';
 import { t } from '../lib/i18n';
+import {
+  buildSubjectMockTest,
+  getAvailableSubjectMockQuestions,
+  type MockTestQuestion,
+} from '../lib/mockTest';
 import {
   LEITNER_MAX_BOX,
   daysUntilNextReview,
@@ -34,6 +39,7 @@ import {
   addMistake,
   deleteMistake,
   loadProgress,
+  loadSelectedClassLevel,
   recordAssessmentScore,
   reviewMistakeRecall,
   toggleLessonBookmark,
@@ -41,9 +47,24 @@ import {
   unenrollCourse,
 } from '../lib/storage';
 import { useAppLanguage } from '../lib/useLanguage';
-import type { LanguageCode, LearningProgress, MistakeEntry, SkillAssessment } from '../types/app';
+import type {
+  AssessmentQuestion,
+  ClassLevel,
+  LanguageCode,
+  LearningProgress,
+  MistakeEntry,
+  SkillAssessment,
+} from '../types/app';
 
 type TabId = 'courses' | 'notes' | 'class' | 'assessments' | 'mistakes';
+type TimedTestSession = Omit<SkillAssessment, 'questions'> & {
+  questions: Array<AssessmentQuestion | MockTestQuestion>;
+};
+
+function parseMockClassLevel(raw: string | null): ClassLevel | null {
+  const n = Number(raw);
+  return n === 8 || n === 9 || n === 10 || n === 11 || n === 12 ? n : null;
+}
 
 function getSpacedRepetitionLabel(mistake: MistakeEntry, lang: LanguageCode): string {
   const normalized = normalizeMistakeEntry(mistake);
@@ -72,8 +93,22 @@ export default function MyLearningPage() {
 
   const [progress, setProgress] = useState<LearningProgress>(() => loadProgress());
 
-  // Timed Assessment Runner state
-  const [activeAssessment, setActiveAssessment] = useState<SkillAssessment | null>(null);
+  // Timed Mock Test selector state
+  const initialMockLevel: ClassLevel =
+    parseMockClassLevel(searchParams.get('level')) ?? loadSelectedClassLevel() ?? 8;
+  const initialMockSubjects = getSubjectsForLevel(initialMockLevel);
+  const requestedMockSubject = searchParams.get('subject')?.trim();
+  const initialMockSubjectId =
+    initialMockSubjects.find((s) => s.id === requestedMockSubject)?.id ??
+    initialMockSubjects[0]?.id ??
+    '';
+
+  const [mockLevel, setMockLevel] = useState<ClassLevel>(initialMockLevel);
+  const [mockSubjectId, setMockSubjectId] = useState<string>(initialMockSubjectId);
+  const [mockQuestionLimit, setMockQuestionLimit] = useState<number>(10);
+
+  // Timed Assessment Runner state (shared for Skill Assessments & Class/Subject Mock Tests)
+  const [activeAssessment, setActiveAssessment] = useState<TimedTestSession | null>(null);
   const [assessmentAnswers, setAssessmentAnswers] = useState<Record<string, number>>({});
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [assessmentSubmitted, setAssessmentSubmitted] = useState(false);
@@ -114,7 +149,54 @@ export default function MyLearningPage() {
     return () => window.clearInterval(id);
   }, [activeAssessment?.id, assessmentSubmitted, secondsLeft]);
 
-  const startAssessment = (assessment: SkillAssessment) => {
+  const mockSubjects = useMemo(() => getSubjectsForLevel(mockLevel), [mockLevel]);
+  const activeMockSubject = useMemo(
+    () => mockSubjects.find((s) => s.id === mockSubjectId) ?? mockSubjects[0],
+    [mockSubjects, mockSubjectId]
+  );
+  const availableMockQuestions = useMemo(
+    () =>
+      activeMockSubject
+        ? getAvailableSubjectMockQuestions({ level: mockLevel, subjectId: activeMockSubject.id })
+        : [],
+    [mockLevel, activeMockSubject]
+  );
+  const previewMockTest = useMemo(
+    () =>
+      activeMockSubject
+        ? buildSubjectMockTest({
+            level: mockLevel,
+            subjectId: activeMockSubject.id,
+            maxQuestions: mockQuestionLimit,
+          })
+        : null,
+    [mockLevel, activeMockSubject, mockQuestionLimit]
+  );
+  const recentMockScores = useMemo(
+    () => progress.assessmentScores.filter((s) => s.assessmentId.startsWith('mock-')).slice(0, 4),
+    [progress.assessmentScores]
+  );
+
+  const handleSelectMockLevel = (nextLevel: ClassLevel) => {
+    setMockLevel(nextLevel);
+    const nextSubs = getSubjectsForLevel(nextLevel);
+    if (!nextSubs.some((s) => s.id === mockSubjectId)) {
+      setMockSubjectId(nextSubs[0]?.id ?? '');
+    }
+  };
+
+  const handleStartMockTest = () => {
+    if (!activeMockSubject) return;
+    const generated = buildSubjectMockTest({
+      level: mockLevel,
+      subjectId: activeMockSubject.id,
+      maxQuestions: mockQuestionLimit,
+    });
+    if (!generated) return;
+    startAssessment(generated);
+  };
+
+  const startAssessment = (assessment: TimedTestSession) => {
     setActiveAssessment(assessment);
     setAssessmentAnswers({});
     setSecondsLeft(assessment.durationMinutes * 60);
@@ -129,9 +211,13 @@ export default function MyLearningPage() {
       if (picked === q.correctIndex) {
         score += 1;
       } else {
+        const mistakeTopic =
+          'topicLabel' in q && typeof q.topicLabel === 'string' && q.topicLabel
+            ? q.topicLabel
+            : activeAssessment.title;
         addMistake({
           source: 'assessment',
-          topic: activeAssessment.title,
+          topic: mistakeTopic,
           question: q.question,
           chosenAnswer:
             picked !== undefined
@@ -770,7 +856,140 @@ export default function MyLearningPage() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-5">
+              {/* Timed Class 8-12 Subject Mock Tests */}
+              <div className="panel p-5 space-y-4 border-l-4 border-l-[var(--color-saffron-500)]">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="type-md flex items-center gap-2">
+                      <Timer className="w-5 h-5 text-[var(--color-saffron-500)]" />
+                      {t('myLearning.mock.title', lang)}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[var(--color-ink-soft)] mt-1">
+                      {t('myLearning.mock.desc', lang)}
+                    </p>
+                  </div>
+                  <Link
+                    to={`/my-class?level=${mockLevel}`}
+                    className="btn-text !py-0 text-xs shrink-0"
+                  >
+                    {t('myLearning.openClassPortalArrow', lang)}
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label
+                      htmlFor="mock-class-select"
+                      className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1"
+                    >
+                      {t('myLearning.mock.classAria', lang)}
+                    </label>
+                    <select
+                      id="mock-class-select"
+                      value={mockLevel}
+                      onChange={(e) => handleSelectMockLevel(Number(e.target.value) as ClassLevel)}
+                      aria-label={t('myLearning.mock.classAria', lang)}
+                      className="input py-2 text-sm"
+                    >
+                      {CLASS_LEVELS.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {t('common.classLabel', lang)} {lvl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="mock-subject-select"
+                      className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1"
+                    >
+                      {t('myLearning.mock.subjectAria', lang)}
+                    </label>
+                    <select
+                      id="mock-subject-select"
+                      value={activeMockSubject?.id ?? ''}
+                      onChange={(e) => setMockSubjectId(e.target.value)}
+                      aria-label={t('myLearning.mock.subjectAria', lang)}
+                      className="input py-2 text-sm"
+                    >
+                      {mockSubjects.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="mock-count-select"
+                      className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1"
+                    >
+                      {t('myLearning.mock.countLabel', lang)}
+                    </label>
+                    <select
+                      id="mock-count-select"
+                      value={mockQuestionLimit}
+                      onChange={(e) => setMockQuestionLimit(Number(e.target.value))}
+                      className="input py-2 text-sm"
+                    >
+                      <option value={5}>5</option>
+                      <option value={10}>10</option>
+                      <option value={15}>15</option>
+                      <option value={0}>
+                        {t('myLearning.mock.allOption', lang, {
+                          count: availableMockQuestions.length,
+                        })}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                {previewMockTest ? (
+                  <div className="tonal p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs sm:text-sm font-medium text-[var(--color-ink)]">
+                      {t('myLearning.mock.readySummary', lang, {
+                        picked: previewMockTest.questions.length,
+                        total: availableMockQuestions.length,
+                        mins: previewMockTest.durationMinutes,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStartMockTest}
+                      className="btn-primary py-2 px-4 text-xs"
+                    >
+                      <Timer className="w-4 h-4" />
+                      {t('myLearning.mock.startBtn', lang)}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="tonal p-3.5 rounded-xl text-xs text-[var(--color-ink-soft)]">
+                    {t('myLearning.mock.noneAvailable', lang, {
+                      level: mockLevel,
+                      subject: activeMockSubject?.name ?? '',
+                    })}
+                  </div>
+                )}
+
+                {recentMockScores.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <span className="datum">{t('myLearning.mock.recentScores', lang)}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {recentMockScores.map((s) => (
+                        <span key={`${s.assessmentId}-${s.takenAt}`} className="chip text-xs">
+                          {s.title}: {s.score}/{s.total} (
+                          {s.total > 0 ? Math.round((s.score / s.total) * 100) : 0}%)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {SKILL_ASSESSMENTS.map((assess) => {
                 const attempts = progress.assessmentScores.filter(
                   (a) => a.assessmentId === assess.id
@@ -819,6 +1038,7 @@ export default function MyLearningPage() {
                   </article>
                 );
               })}
+            </div>
             </div>
           )}
         </section>

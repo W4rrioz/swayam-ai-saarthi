@@ -10,6 +10,7 @@ import {
   exportLearnerBackup,
   loadCachedChapterPack,
   loadCoachProfile,
+  loadExamTarget,
   loadLastChapterId,
   loadPlannerTasks,
   loadPreferences,
@@ -19,6 +20,7 @@ import {
   recordDailyStreak,
   resetLearnerSession,
   runMigrations,
+  saveExamTarget,
   saveLastChapterId,
   savePreferences,
   saveProgress,
@@ -124,7 +126,7 @@ describe('addMistake', () => {
 describe('recordDailyStreak', () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['Date'] });
   });
 
   afterEach(() => {
@@ -180,6 +182,7 @@ describe('resetLearnerSession', () => {
     localStorage.setItem(STORAGE_KEYS.MY_CLASS_LAST, 'c10-math-01');
     localStorage.setItem(`${STORAGE_KEYS.CLASS_PACK_PREFIX}c10-math-01`, '{"notes":[],"quiz":[]}');
     localStorage.setItem(STORAGE_KEYS.PLANNER_TASKS, '[{"id":"1"}]');
+    saveExamTarget({ name: 'CBSE Class 10 Board', date: '2026-03-15' });
     localStorage.setItem(STORAGE_KEYS.COACH_PROFILE, '{"mode":"school"}');
     localStorage.setItem(STORAGE_KEYS.COACH_PLAN, '{"generatedAt":"now"}');
     localStorage.setItem(STORAGE_KEYS.MENTOR_PLANS, '{"python":{}}');
@@ -194,6 +197,8 @@ describe('resetLearnerSession', () => {
     expect(localStorage.getItem(STORAGE_KEYS.MY_CLASS_LAST)).toBeNull();
     expect(localStorage.getItem(`${STORAGE_KEYS.CLASS_PACK_PREFIX}c10-math-01`)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.PLANNER_TASKS)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.EXAM_TARGET)).toBeNull();
+    expect(loadExamTarget().name).toBe('Board / Term Exams');
     expect(localStorage.getItem(STORAGE_KEYS.COACH_PROFILE)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.COACH_PLAN)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.MENTOR_PLANS)).toBeNull();

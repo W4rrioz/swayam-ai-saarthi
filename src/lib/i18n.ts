@@ -2385,6 +2385,42 @@ export const UI_STRINGS = {
   },
   'tutor.photoConfirmSolve': { en: 'Confirm & Solve', hi: 'पुष्टि करें और हल करें' },
   'tutor.photoDiscard': { en: 'Discard', hi: 'हटाएँ' },
+  'planner.takeMockTestLink': {
+    en: 'Take Timed Mock Test →',
+    hi: 'समयबद्ध मॉक टेस्ट दें →',
+  },
+  'myClass.subjectMockTestLink': {
+    en: 'Subject Mock Test →',
+    hi: 'विषय मॉक टेस्ट →',
+  },
+  'myLearning.mock.title': {
+    en: 'Class 8–12 Subject Mock Tests (Timed)',
+    hi: 'कक्षा 8–12 विषय मॉक टेस्ट (समयबद्ध)',
+  },
+  'myLearning.mock.desc': {
+    en: 'Practice in timed exam mode using existing chapter quizzes and daily questions for your chosen class and subject. Scores and mistakes save automatically.',
+    hi: 'चुनी हुई कक्षा और विषय के अध्याय क्विज़ तथा दैनिक प्रश्नों से समयबद्ध परीक्षा मोड में अभ्यास करें। अंक और गलतियाँ अपने-आप सहेजी जाती हैं।',
+  },
+  'myLearning.mock.classAria': { en: 'Mock test class', hi: 'मॉक टेस्ट कक्षा' },
+  'myLearning.mock.subjectAria': { en: 'Mock test subject', hi: 'मॉक टेस्ट विषय' },
+  'myLearning.mock.countLabel': { en: 'Questions', hi: 'प्रश्न' },
+  'myLearning.mock.allOption': { en: 'All ({count})', hi: 'सभी ({count})' },
+  'myLearning.mock.readySummary': {
+    en: '{picked} of {total} available questions ready · ~{mins} min timed mode',
+    hi: 'उपलब्ध {total} में से {picked} प्रश्न तैयार · ~{mins} मिनट समयबद्ध मोड',
+  },
+  'myLearning.mock.noneAvailable': {
+    en: 'No quiz questions are available offline for Class {level} {subject} yet. Visit My Class to read or cache a chapter quiz first.',
+    hi: 'कक्षा {level} {subject} के लिए अभी कोई ऑफ़लाइन क्विज़ प्रश्न उपलब्ध नहीं है। पहले माई क्लास में कोई अध्याय क्विज़ खोलें या कैश करें।',
+  },
+  'myLearning.mock.startBtn': {
+    en: 'Start Timed Mock Test',
+    hi: 'समयबद्ध मॉक टेस्ट शुरू करें',
+  },
+  'myLearning.mock.recentScores': {
+    en: 'Recent Subject Mock Scores',
+    hi: 'हाल के विषय मॉक टेस्ट अंक',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

@@ -1362,6 +1362,12 @@ export default function MyClassPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/my-learning?tab=assessments&level=${classLevel}&subject=${encodeURIComponent(selectedSubjectId)}`}
+                        className="btn-text py-1.5 px-2 text-xs"
+                      >
+                        {t('myClass.subjectMockTestLink', language)}
+                      </Link>
                       <button
                         type="button"
                         onClick={() => handleRegeneratePack(true)}

@@ -6,6 +6,7 @@ import type {
   CoachPlan,
   CoachProfile,
   EarnedBadge,
+  ExamTarget,
   LearningProgress,
   MistakeEntry,
   SarthiChatMessage,
@@ -26,6 +27,7 @@ export const STORAGE_KEYS = {
   MY_CLASS_LAST: 'swayam-my-class-last',
   CLASS_PACK_PREFIX: 'swayam-class-pack:',
   PLANNER_TASKS: 'swayam-planner-tasks',
+  EXAM_TARGET: 'swayam-planner-exam-target',
   COACH_PROFILE: 'swayam-coach-profile',
   COACH_PLAN: 'swayam-coach-plan',
   MENTOR_PLANS: 'swayam-mentor-plans',
@@ -43,6 +45,7 @@ const EXACT_LEARNER_KEYS = new Set<string>([
   STORAGE_KEYS.MY_CLASS_LEVEL,
   STORAGE_KEYS.MY_CLASS_LAST,
   STORAGE_KEYS.PLANNER_TASKS,
+  STORAGE_KEYS.EXAM_TARGET,
   STORAGE_KEYS.COACH_PROFILE,
   STORAGE_KEYS.COACH_PLAN,
   STORAGE_KEYS.MENTOR_PLANS,
@@ -140,6 +143,19 @@ function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; va
 
   if (key === STORAGE_KEYS.PLANNER_TASKS || key === STORAGE_KEYS.SARTHI_CHAT) {
     return Array.isArray(parsed) ? { ok: true, value: parsed } : { ok: false };
+  }
+
+  if (key === STORAGE_KEYS.EXAM_TARGET) {
+    if (
+      !isPlainObject(parsed) ||
+      typeof parsed.name !== 'string' ||
+      parsed.name.length > 120 ||
+      typeof parsed.date !== 'string' ||
+      parsed.date.length > 32
+    ) {
+      return { ok: false };
+    }
+    return { ok: true, value: { name: parsed.name, date: parsed.date } };
   }
 
   if (key === STORAGE_KEYS.COACH_PROFILE || key === STORAGE_KEYS.COACH_PLAN) {
@@ -681,6 +697,30 @@ export function deletePlannerTask(id: string): StudyPlanTask[] {
   return savePlannerTasks(tasks);
 }
 
+export function defaultExamDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toLocaleDateString('en-CA');
+}
+
+export function loadExamTarget(): ExamTarget {
+  const fallback: ExamTarget = { name: 'Board / Term Exams', date: defaultExamDate() };
+  const stored = readJson<Partial<ExamTarget> | null>(STORAGE_KEYS.EXAM_TARGET, null);
+  if (stored && typeof stored.name === 'string' && typeof stored.date === 'string' && stored.date) {
+    return { name: stored.name, date: stored.date };
+  }
+  return fallback;
+}
+
+export function saveExamTarget(target: ExamTarget): ExamTarget {
+  const sanitized: ExamTarget = {
+    name: target.name.slice(0, 120),
+    date: target.date.slice(0, 32),
+  };
+  writeJson(STORAGE_KEYS.EXAM_TARGET, sanitized);
+  return sanitized;
+}
+
 // ---------------- AI Academic Coach ----------------
 
 export function loadCoachProfile(): CoachProfile | null {
@@ -780,6 +820,7 @@ const LEARNER_KEY_PREFIXES = [
   STORAGE_KEYS.MY_CLASS_LAST,
   STORAGE_KEYS.CLASS_PACK_PREFIX,
   STORAGE_KEYS.PLANNER_TASKS,
+  STORAGE_KEYS.EXAM_TARGET,
   STORAGE_KEYS.COACH_PROFILE,
   STORAGE_KEYS.COACH_PLAN,
   STORAGE_KEYS.MENTOR_PLANS,

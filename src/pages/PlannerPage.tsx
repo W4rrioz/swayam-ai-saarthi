@@ -17,26 +17,15 @@ import { useAppLanguage } from '../lib/useLanguage';
 import {
   addPlannerTask,
   deletePlannerTask,
+  loadExamTarget,
   loadPlannerTasks,
   loadProgress,
   loadSelectedClassLevel,
+  saveExamTarget,
   savePlannerTasks,
   togglePlannerTask,
 } from '../lib/storage';
-import type { ClassLevel, LearningProgress, StudyPlanTask } from '../types/app';
-
-const EXAM_TARGET_KEY = 'swayam-planner-exam-target';
-
-interface ExamTarget {
-  name: string;
-  date: string;
-}
-
-function defaultExamDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 30);
-  return d.toLocaleDateString('en-CA');
-}
+import type { ClassLevel, ExamTarget, LearningProgress, StudyPlanTask } from '../types/app';
 
 function todayStr(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -46,21 +35,6 @@ function addDaysIso(offset: number): string {
   const d = new Date();
   d.setDate(d.getDate() + offset);
   return d.toLocaleDateString('en-CA');
-}
-
-function loadExamTarget(): ExamTarget {
-  try {
-    const raw = localStorage.getItem(EXAM_TARGET_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ExamTarget>;
-      if (parsed.name && parsed.date) {
-        return { name: parsed.name, date: parsed.date };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { name: 'Board / Term Exams', date: defaultExamDate() };
 }
 
 export default function PlannerPage() {
@@ -85,6 +59,7 @@ export default function PlannerPage() {
     const sync = () => {
       setTasks(loadPlannerTasks());
       setProgress(loadProgress());
+      setExamTarget(loadExamTarget());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -93,14 +68,6 @@ export default function PlannerPage() {
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(EXAM_TARGET_KEY, JSON.stringify(examTarget));
-    } catch {
-      // ignore
-    }
-  }, [examTarget]);
 
   const daysUntilExam = useMemo(() => {
     const targetMs = new Date(`${examTarget.date}T00:00:00`).getTime();
@@ -286,7 +253,11 @@ export default function PlannerPage() {
                 id="exam-name"
                 type="text"
                 value={examTarget.name}
-                onChange={(e) => setExamTarget((prev) => ({ ...prev, name: e.target.value }))}
+                onChange={(e) => {
+                  const next = { ...examTarget, name: e.target.value };
+                  setExamTarget(next);
+                  saveExamTarget(next);
+                }}
                 className="input py-2 text-sm"
               />
             </div>
@@ -298,10 +269,23 @@ export default function PlannerPage() {
                 id="exam-date"
                 type="date"
                 value={examTarget.date}
-                onChange={(e) => setExamTarget((prev) => ({ ...prev, date: e.target.value }))}
+                onChange={(e) => {
+                  const next = { ...examTarget, date: e.target.value };
+                  setExamTarget(next);
+                  saveExamTarget(next);
+                }}
                 className="input py-2 text-sm"
               />
             </div>
+          </div>
+
+          <div className="pt-1 flex justify-end">
+            <Link
+              to={`/my-learning?tab=assessments&level=${classLevel}`}
+              className="btn-text !py-0 !text-xs"
+            >
+              {t('planner.takeMockTestLink', lang)}
+            </Link>
           </div>
         </div>
 
