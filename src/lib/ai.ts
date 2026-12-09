@@ -22,6 +22,7 @@ import {
   MAX_HISTORY_ITEM_LENGTH,
   MAX_HISTORY_ITEMS,
   MAX_IMAGE_BASE64_LENGTH,
+  MAX_QUESTION_LENGTH,
   PromptValidationError,
   type AiAction,
   type AllowedImageMimeType,
@@ -853,7 +854,7 @@ export interface MarksheetExtractionResult {
   cancelled?: boolean;
 }
 
-const MAX_MARKSHEET_DIMENSION = 1600;
+const MAX_UPLOAD_IMAGE_DIMENSION = 1600;
 
 function normalizeImageMime(rawType: string): AllowedImageMimeType | null {
   const lower = rawType.trim().toLowerCase();
@@ -873,7 +874,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-async function prepareMarksheetImage(
+async function prepareImageForAi(
   file: File
 ): Promise<{ mimeType: AllowedImageMimeType; data: string }> {
   const mimeType = normalizeImageMime(file.type);
@@ -909,7 +910,7 @@ async function prepareMarksheetImage(
       throw new Error('Selected image has invalid dimensions.');
     }
 
-    const scale = Math.min(1, MAX_MARKSHEET_DIMENSION / Math.max(width, height));
+    const scale = Math.min(1, MAX_UPLOAD_IMAGE_DIMENSION / Math.max(width, height));
     if (scale === 1 && file.size <= 1_500_000) {
       const dataUrl = await readFileAsDataUrl(file);
       const data = dataUrl.split(',')[1] ?? '';
@@ -949,7 +950,7 @@ export async function extractMarksheetFromImage(
 ): Promise<MarksheetExtractionResult> {
   let image: { mimeType: AllowedImageMimeType; data: string };
   try {
-    image = await prepareMarksheetImage(file);
+    image = await prepareImageForAi(file);
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : 'Could not read that image. Please try another photo.';
@@ -999,6 +1000,81 @@ export async function extractMarksheetFromImage(
 
   return {
     marks: [],
+    usedFallback: true,
+    error: res.error ?? parseError,
+  };
+}
+
+export interface PhotoDoubtExtractionResult {
+  question: string;
+  usedFallback: boolean;
+  error?: AiError;
+  cancelled?: boolean;
+}
+
+export async function extractDoubtFromPhoto(
+  file: File,
+  options?: { language?: LanguageCode; signal?: AbortSignal }
+): Promise<PhotoDoubtExtractionResult> {
+  let image: { mimeType: AllowedImageMimeType; data: string };
+  try {
+    image = await prepareImageForAi(file);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Could not read that image. Please try another photo.';
+    return {
+      question: '',
+      usedFallback: true,
+      error: new AiError('BAD_RESPONSE', msg, { status: 400 }),
+    };
+  }
+
+  if (options?.signal?.aborted) {
+    return { question: '', usedFallback: true, cancelled: true };
+  }
+
+  const res = await tryCallGemini(
+    'photo-doubt',
+    {
+      image,
+      language: options?.language ?? 'en',
+    },
+    options?.signal
+  );
+
+  if (res.cancelled) {
+    return { question: '', usedFallback: true, cancelled: true };
+  }
+
+  let parseError: AiError | undefined;
+  if (res.text) {
+    const parsed = extractJsonObject<{ question?: unknown }>(res.text);
+    if (parsed && typeof parsed.question === 'string') {
+      const cleaned = plainMaths(parsed.question).slice(0, MAX_QUESTION_LENGTH).trim();
+      if (cleaned.length > 0) {
+        return {
+          question: cleaned,
+          usedFallback: false,
+        };
+      }
+      parseError = new AiError(
+        'BAD_RESPONSE',
+        'Could not find a readable question in this photo. Try a clearer crop or type it below.'
+      );
+    } else if (!res.text.trim().startsWith('{')) {
+      const cleanedText = plainMaths(res.text).slice(0, MAX_QUESTION_LENGTH).trim();
+      if (cleanedText.length > 0) {
+        return {
+          question: cleanedText,
+          usedFallback: false,
+        };
+      }
+    }
+    parseError ??= new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
+  }
+
+  return {
+    question: '',
     usedFallback: true,
     error: res.error ?? parseError,
   };

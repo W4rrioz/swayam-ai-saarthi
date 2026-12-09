@@ -13,7 +13,6 @@ import {
   Layers,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Square,
   Target,
@@ -24,6 +23,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
 import {
@@ -35,6 +35,7 @@ import {
   isAiError,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t, type UiStringKey } from '../lib/i18n';
+import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
 import {
   addPlannerTask,
   loadCoachPlan,
@@ -53,28 +54,6 @@ import type {
 } from '../types/app';
 
 const COACH_CHECKLIST_KEY = 'swayam-coach-weekly-done';
-const MARKSHEET_OCR_CONSENT_KEY = 'swayam-marksheet-ocr-consent';
-
-function hasMarksheetOcrConsent(): boolean {
-  try {
-    return (
-      typeof sessionStorage !== 'undefined' &&
-      sessionStorage.getItem(MARKSHEET_OCR_CONSENT_KEY) === 'granted'
-    );
-  } catch {
-    return false;
-  }
-}
-
-function recordMarksheetOcrConsent(): void {
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(MARKSHEET_OCR_CONSENT_KEY, 'granted');
-    }
-  } catch {
-    // ignore storage errors cleanly
-  }
-}
 
 type CoachTabId = 'overview' | 'subjects' | 'study-plan' | 'practice' | 'courses' | 'career';
 
@@ -164,7 +143,7 @@ export function CoachPage() {
   const [extractNote, setExtractNote] = useState<string | null>(null);
   const [extractError, setExtractError] = useState<AiError | null>(null);
   const [ocrConsentGiven, setOcrConsentGiven] = useState<boolean>(() =>
-    hasMarksheetOcrConsent()
+    hasImageUploadConsent()
   );
   const [showOcrConsentModal, setShowOcrConsentModal] = useState<boolean>(false);
   const marksheetInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,7 +181,7 @@ export function CoachPage() {
 
   useEffect(() => {
     const syncConsent = () => {
-      setOcrConsentGiven(hasMarksheetOcrConsent());
+      setOcrConsentGiven(hasImageUploadConsent());
       setShowOcrConsentModal(false);
     };
     const syncLang = () => setLanguage(loadPreferences().language);
@@ -232,7 +211,7 @@ export function CoachPage() {
 
   const handleRequestMarksheetUpload = () => {
     if (extracting) return;
-    if (hasMarksheetOcrConsent()) {
+    if (hasImageUploadConsent()) {
       setOcrConsentGiven(true);
       marksheetInputRef.current?.click();
       return;
@@ -241,7 +220,7 @@ export function CoachPage() {
   };
 
   const handleAcceptOcrConsent = () => {
-    recordMarksheetOcrConsent();
+    recordImageUploadConsent();
     setOcrConsentGiven(true);
     setShowOcrConsentModal(false);
     marksheetInputRef.current?.click();
@@ -249,7 +228,7 @@ export function CoachPage() {
 
   const handleUploadMarksheet = async (file: File | undefined) => {
     if (!file || extracting) return;
-    if (!hasMarksheetOcrConsent()) {
+    if (!hasImageUploadConsent()) {
       setShowOcrConsentModal(true);
       return;
     }
@@ -695,55 +674,12 @@ export function CoachPage() {
               </div>
 
               {showOcrConsentModal && !ocrConsentGiven && (
-                <div
-                  role="region"
-                  aria-label={t('coach.ocrConsentAria', language)}
-                  className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)]/70 p-4 space-y-3 text-xs text-[var(--color-ink)]"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="h-4 w-4 text-[var(--color-saffron-600)] shrink-0 mt-0.5" />
-                    <div className="space-y-1.5">
-                      <p className="text-sm font-semibold">
-                        {t('coach.ocrConsentHeading', language)}
-                      </p>
-                      <ul className="list-disc pl-4 space-y-1 text-[var(--color-ink-soft)]">
-                        <li>
-                          <strong>{t('coach.ocrWhatLabel', language)}</strong>{' '}
-                          {t('coach.ocrWhatText', language)}
-                        </li>
-                        <li>
-                          <strong>{t('coach.ocrWhereLabel', language)}</strong>{' '}
-                          {t('coach.ocrWherePart1', language)} <code>/api/gemini</code>{' '}
-                          {t('coach.ocrWherePart2', language)}
-                        </li>
-                        <li>
-                          <strong>{t('coach.ocrNoStoreLabel', language)}</strong>{' '}
-                          {t('coach.ocrNoStorePart1', language)} <code>localStorage</code>
-                          {t('coach.ocrNoStorePart2', language)}
-                        </li>
-                      </ul>
-                      <p className="text-[11px] text-[var(--color-ink-mute)]">
-                        {t('coach.ocrSessionNote', language)}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAcceptOcrConsent}
-                      className="btn-primary !py-1.5 !px-3.5 !text-xs"
-                    >
-                      {t('coach.ocrAcceptBtn', language)}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowOcrConsentModal(false)}
-                      className="btn-ghost !py-1.5 !px-3 !text-xs"
-                    >
-                      {t('coach.ocrDeclineBtn', language)}
-                    </button>
-                  </div>
-                </div>
+                <ImageUploadConsentPanel
+                  purpose="marksheet"
+                  language={language}
+                  onAccept={handleAcceptOcrConsent}
+                  onCancel={() => setShowOcrConsentModal(false)}
+                />
               )}
 
               <AiErrorBanner error={extractError} onDismiss={() => setExtractError(null)} />

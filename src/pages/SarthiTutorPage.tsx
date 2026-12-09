@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   HelpCircle,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
+import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
   CLASS_LEVELS,
@@ -31,6 +33,7 @@ import {
 import {
   AiError,
   askClassTutor,
+  extractDoubtFromPhoto,
   generateChapterPack,
   getFriendlyAiErrorMessage,
   hasConfiguredAiKey,
@@ -38,6 +41,8 @@ import {
   looksNumerical,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
+import { MAX_QUESTION_LENGTH } from '../../shared/prompts';
 import {
   addMistake,
   loadCachedChapterPack,
@@ -111,6 +116,16 @@ export function SarthiTutorPage() {
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [isAsking, setIsAsking] = useState<boolean>(false);
   const [askError, setAskError] = useState<AiError | null>(null);
+
+  // Photo-a-doubt states (no image binary or data URL persisted anywhere)
+  const [photoConsentGiven, setPhotoConsentGiven] = useState<boolean>(() =>
+    hasImageUploadConsent()
+  );
+  const [showPhotoConsent, setShowPhotoConsent] = useState<boolean>(false);
+  const [extractingPhoto, setExtractingPhoto] = useState<boolean>(false);
+  const [pendingPhotoQuestion, setPendingPhotoQuestion] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const photoAbortRef = useRef<AbortController | null>(null);
 
   // Voice states
   const [isListening, setIsListening] = useState<boolean>(false);
@@ -211,13 +226,21 @@ export function SarthiTutorPage() {
   // Sync global language changes from header/Settings & cleanup speech/mic/requests on unmount
   useEffect(() => {
     const sync = () => setLanguage(loadPreferences().language);
+    const syncConsent = () => {
+      setPhotoConsentGiven(hasImageUploadConsent());
+      setShowPhotoConsent(false);
+      setPendingPhotoQuestion(null);
+    };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
+    window.addEventListener('swayam:session-reset', syncConsent);
     return () => {
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
+      window.removeEventListener('swayam:session-reset', syncConsent);
       askAbortRef.current?.abort();
       packAbortRef.current?.abort();
+      photoAbortRef.current?.abort();
       stopListeningRef.current?.();
       stopSpeaking();
     };
@@ -253,6 +276,66 @@ export function SarthiTutorPage() {
     askAbortRef.current = null;
     setIsAsking(false);
   }, []);
+
+  const handleRequestPhotoUpload = () => {
+    if (extractingPhoto || isAsking) return;
+    if (hasImageUploadConsent()) {
+      setPhotoConsentGiven(true);
+      photoInputRef.current?.click();
+      return;
+    }
+    setShowPhotoConsent(true);
+  };
+
+  const handleAcceptPhotoConsent = () => {
+    recordImageUploadConsent();
+    setPhotoConsentGiven(true);
+    setShowPhotoConsent(false);
+    photoInputRef.current?.click();
+  };
+
+  const handleCancelPhotoExtract = () => {
+    photoAbortRef.current?.abort();
+    photoAbortRef.current = null;
+    setExtractingPhoto(false);
+  };
+
+  const handlePhotoFileSelected = async (file: File | undefined) => {
+    if (!file || extractingPhoto) return;
+    if (!hasImageUploadConsent()) {
+      setShowPhotoConsent(true);
+      return;
+    }
+
+    photoAbortRef.current?.abort();
+    const controller = new AbortController();
+    photoAbortRef.current = controller;
+    setExtractingPhoto(true);
+    setAskError(null);
+
+    try {
+      const res = await extractDoubtFromPhoto(file, {
+        language,
+        signal: controller.signal,
+      });
+      if (res.cancelled || controller.signal.aborted) return;
+      if (!res.usedFallback && res.question) {
+        setPendingPhotoQuestion(res.question);
+      } else if (res.error) {
+        setAskError(res.error);
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setAskError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
+    } finally {
+      if (photoAbortRef.current === controller) {
+        photoAbortRef.current = null;
+        setExtractingPhoto(false);
+      }
+    }
+  };
 
   const handleCancelPack = useCallback(() => {
     packAbortRef.current?.abort();
@@ -808,6 +891,70 @@ export function SarthiTutorPage() {
 
             <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} />
 
+            {showPhotoConsent && !photoConsentGiven && (
+              <ImageUploadConsentPanel
+                purpose="photo-doubt"
+                language={language}
+                onAccept={handleAcceptPhotoConsent}
+                onCancel={() => setShowPhotoConsent(false)}
+              />
+            )}
+
+            {extractingPhoto && (
+              <div className="tonal p-3 rounded-xl text-xs text-[var(--color-ink-soft)] flex items-center justify-between gap-2">
+                <span className="animate-pulse">{t('tutor.photoReading', language)}</span>
+                <button
+                  type="button"
+                  onClick={handleCancelPhotoExtract}
+                  className="btn-ghost !py-1 !px-3 !text-xs"
+                >
+                  {t('common.cancel', language)}
+                </button>
+              </div>
+            )}
+
+            {pendingPhotoQuestion !== null && (
+              <div className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)]/60 p-3.5 space-y-2.5">
+                <label
+                  htmlFor="photo-doubt-confirm-input"
+                  className="block text-xs font-semibold text-[var(--color-ink)]"
+                >
+                  {t('tutor.photoConfirmLabel', language)}
+                </label>
+                <textarea
+                  id="photo-doubt-confirm-input"
+                  rows={3}
+                  maxLength={MAX_QUESTION_LENGTH}
+                  value={pendingPhotoQuestion}
+                  onChange={(e) => setPendingPhotoQuestion(e.target.value)}
+                  className="input w-full text-sm"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!pendingPhotoQuestion.trim() || isAsking}
+                    onClick={() => {
+                      const trimmed = pendingPhotoQuestion.trim();
+                      if (!trimmed || isAsking) return;
+                      setPendingPhotoQuestion(null);
+                      void submitQuestion(trimmed);
+                    }}
+                    className="btn-primary !py-1.5 !px-3.5 !text-xs"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {t('tutor.photoConfirmSolve', language)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingPhotoQuestion(null)}
+                    className="btn-ghost !py-1.5 !px-3 !text-xs"
+                  >
+                    {t('tutor.photoDiscard', language)}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Input Form */}
             <form
               onSubmit={(e) => {
@@ -855,6 +1002,29 @@ export function SarthiTutorPage() {
                   onChange={(e) => setQuestion(e.target.value)}
                   disabled={isAsking}
                 />
+
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={extractingPhoto || isAsking}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    void handlePhotoFileSelected(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleRequestPhotoUpload}
+                  disabled={extractingPhoto || isAsking}
+                  className="btn-ghost !px-3.5"
+                  aria-label={t('tutor.photoDoubtAria', language)}
+                  title={t('tutor.photoDoubtBtn', language)}
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
 
                 {isSttSupported() && (
                   <button

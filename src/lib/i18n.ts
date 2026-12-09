@@ -2346,6 +2346,45 @@ export const UI_STRINGS = {
     en: 'Context: Class {level} {subject}, Ch {number} (AI-generated, not official NCERT text)',
     hi: 'संदर्भ: कक्षा {level} {subject}, अध्याय {number} (AI-जनित, आधिकारिक NCERT पाठ नहीं)',
   },
+  'tutor.photoDoubtBtn': { en: 'Photo Doubt', hi: 'फ़ोटो शंका' },
+  'tutor.photoDoubtAria': {
+    en: 'Upload a photo of your study question',
+    hi: 'अपने प्रश्न की फ़ोटो अपलोड करें',
+  },
+  'tutor.photoConsentAria': {
+    en: 'Photo doubt scan consent',
+    hi: 'फ़ोटो शंका स्कैन सहमति',
+  },
+  'tutor.photoConsentHeading': {
+    en: 'Permission needed before uploading your question photo',
+    hi: 'प्रश्न की फ़ोटो अपलोड करने से पहले अनुमति आवश्यक है',
+  },
+  'tutor.photoWhatText': {
+    en: 'The resized photo you choose, solely to read the printed or written question text.',
+    hi: 'आपके द्वारा चुनी गई रीसाइज़ की गई फ़ोटो, केवल प्रश्न का पाठ पढ़ने के लिए।',
+  },
+  'tutor.photoNoStorePart2': {
+    en: '). Only the extracted question text that you confirm is used to ask Sarthi.',
+    hi: 'में नहीं)। केवल आपके द्वारा जाँचा गया प्रश्न पाठ सारथी से पूछने के लिए उपयोग होता है।',
+  },
+  'tutor.photoSessionNote': {
+    en: 'Asked once per browser session. You can also type or speak your question below without uploading a photo.',
+    hi: 'प्रति ब्राउज़र सत्र एक बार पूछा जाता है। आप बिना फ़ोटो अपलोड किए नीचे सीधे लिख या बोल भी सकते हैं।',
+  },
+  'tutor.photoDeclineBtn': {
+    en: 'Cancel — Type Question',
+    hi: 'रद्द करें — स्वयं लिखें',
+  },
+  'tutor.photoReading': {
+    en: 'Reading question text from your photo…',
+    hi: 'फ़ोटो से प्रश्न पढ़ा जा रहा है…',
+  },
+  'tutor.photoConfirmLabel': {
+    en: 'Question extracted from your photo — confirm or edit before Sarthi solves it:',
+    hi: 'फ़ोटो से पढ़ा गया प्रश्न — हल करने से पहले जाँचें या संपादित करें:',
+  },
+  'tutor.photoConfirmSolve': { en: 'Confirm & Solve', hi: 'पुष्टि करें और हल करें' },
+  'tutor.photoDiscard': { en: 'Discard', hi: 'हटाएँ' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

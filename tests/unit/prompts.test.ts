@@ -167,5 +167,20 @@ describe('shared/prompts validators and buildPrompt', () => {
         image: { mimeType: 'image/webp', data: 'A'.repeat(MAX_IMAGE_BASE64_LENGTH + 4) },
       })
     ).toThrow(PromptValidationError);
+
+    const photoDoubt = buildPrompt('photo-doubt', {
+      image: { mimeType: 'image/jpeg', data: 'QUJDRA==' },
+      language: 'hi',
+    });
+    expect(photoDoubt.expectJson).toBe(true);
+    expect(photoDoubt.image).toEqual({ mimeType: 'image/jpeg', data: 'QUJDRA==' });
+    expect(photoDoubt.userPrompt).toContain('Hindi');
+    expect(photoDoubt.systemPrompt).toContain('Do NOT solve');
+
+    expect(() =>
+      buildPrompt('photo-doubt', {
+        image: { mimeType: 'image/svg+xml', data: 'QUJDRA==' },
+      })
+    ).toThrow(PromptValidationError);
   });
 });

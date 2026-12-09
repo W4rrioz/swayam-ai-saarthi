@@ -17,6 +17,7 @@ export const AI_ACTIONS = [
   'class-tutor-text',
   'chapter-pack',
   'marksheet',
+  'photo-doubt',
   'coach-plan',
   'mentor-plan',
   'mentor-guide',
@@ -365,6 +366,19 @@ export function buildPrompt(action: AiAction | string, rawPayload: unknown): Bui
           'Extract student marks from the uploaded Indian school/college marksheet image. Return ONLY JSON: {"level": string, "stream": string, "marks": [{"subject": string, "scored": number, "max": number}]}.'
         ),
         userPrompt: 'Read every subject name, scored marks, and maximum marks from this marksheet.',
+        expectJson: true,
+        image,
+      };
+    }
+
+    case 'photo-doubt': {
+      const image = parseImage(payload.image);
+      const { label: langName } = parseLanguage(payload.language);
+      return {
+        systemPrompt: withSafetyPreamble(
+          'Read the student study question, homework problem, or numerical shown in the uploaded image and transcribe ONLY the exact question text cleanly using plain Unicode math symbols (×, ÷, √, ², π, °) with NO LaTeX backslashes. Do NOT solve the question yet. Return ONLY valid JSON with shape: {"question": string}. If no readable study question is visible, return {"question": ""}.'
+        ),
+        userPrompt: `Transcribe the study question shown in this photo clearly (keeping ${langName} or original textbook wording).`,
         expectJson: true,
         image,
       };

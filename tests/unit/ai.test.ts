@@ -3,10 +3,12 @@ import {
   askClassTutor,
   cleanBoard,
   cleanPack,
+  extractDoubtFromPhoto,
   extractJsonObject,
   looksNumerical,
   plainMaths,
 } from '../../src/lib/ai';
+import { hasImageUploadConsent, recordImageUploadConsent } from '../../src/lib/imageConsent';
 import { saveCachedChapterPack } from '../../src/lib/storage';
 
 describe('plainMaths', () => {
@@ -210,5 +212,89 @@ describe('askClassTutor context grounding', () => {
         points: ['Atoms are conserved on both sides of a balanced equation.'],
       },
     ]);
+  });
+});
+
+describe('photo-doubt image extraction and session consent', () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('tracks photo/marksheet consent once per sessionStorage session', () => {
+    sessionStorage.clear();
+    expect(hasImageUploadConsent()).toBe(false);
+    recordImageUploadConsent();
+    expect(hasImageUploadConsent()).toBe(true);
+  });
+
+  it('rejects disallowed image MIME types before contacting /api/gemini', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const badFile = new File(['gifdata'], 'question.gif', { type: 'image/gif' });
+    const res = await extractDoubtFromPhoto(badFile);
+
+    expect(res.usedFallback).toBe(true);
+    expect(res.error?.code).toBe('BAD_RESPONSE');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('extracts and normalizes question text via photo-doubt action', async () => {
+    // Exercise FileReader path cleanly in jsdom without Canvas/Image bitmap decoding
+    vi.stubGlobal('Image', undefined);
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            text: JSON.stringify({ question: 'Find x when $\\frac{x}{2} = 5$' }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'doubt.png', {
+      type: 'image/png',
+    });
+    const res = await extractDoubtFromPhoto(pngFile, { language: 'hi' });
+
+    expect(res.usedFallback).toBe(false);
+    expect(res.question).toBe('Find x when (x/2) = 5');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsedBody = JSON.parse(String(init.body)) as {
+      action: string;
+      payload: { language: string; image: { mimeType: string; data: string } };
+    };
+    expect(parsedBody.action).toBe('photo-doubt');
+    expect(parsedBody.payload.language).toBe('hi');
+    expect(parsedBody.payload.image.mimeType).toBe('image/png');
+    expect(parsedBody.payload.image.data.length).toBeGreaterThan(0);
+  });
+
+  it('returns BAD_RESPONSE when the uploaded image contains no readable question', async () => {
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ text: '{"question": ""}' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        )
+      )
+    );
+
+    const jpgFile = new File([new Uint8Array([255, 216, 255])], 'blank.jpg', {
+      type: 'image/jpeg',
+    });
+    const res = await extractDoubtFromPhoto(jpgFile);
+
+    expect(res.usedFallback).toBe(true);
+    expect(res.question).toBe('');
+    expect(res.error?.code).toBe('BAD_RESPONSE');
   });
 });
