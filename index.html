@@ -35,7 +35,7 @@
           r.style.setProperty('--text-scale', String(p.textScale || 1));
           if (p.language) {
             r.lang = p.language;
-            r.dir = ['ur', 'ks', 'sd'].indexOf(p.language) >= 0 ? 'rtl' : 'ltr';
+            r.dir = p.language === 'ur' ? 'rtl' : 'ltr';
           }
           var m = document.querySelector('meta[name=theme-color]');
           if (m) m.setAttribute('content', mode === 'genz' ? '#0d0f15' : '#f6f1e7');

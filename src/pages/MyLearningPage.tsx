@@ -20,6 +20,7 @@ import {
 import { ASSESSMENT_PASS_PERCENT, SKILL_ASSESSMENTS } from '../data/assessments';
 import { findChapterById } from '../data/classData';
 import { COURSES, getCourseBySlug } from '../data/courses';
+import { t } from '../lib/i18n';
 import {
   addMistake,
   deleteMistake,
@@ -29,22 +30,25 @@ import {
   toggleMistakeReviewed,
   unenrollCourse,
 } from '../lib/storage';
-import type { LearningProgress, MistakeEntry, SkillAssessment } from '../types/app';
+import { useAppLanguage } from '../lib/useLanguage';
+import type { LanguageCode, LearningProgress, MistakeEntry, SkillAssessment } from '../types/app';
 
 type TabId = 'courses' | 'notes' | 'class' | 'assessments' | 'mistakes';
 
-function getSpacedRepetitionLabel(mistake: MistakeEntry): string {
+function getSpacedRepetitionLabel(mistake: MistakeEntry, lang: LanguageCode): string {
   const createdMs = new Date(mistake.createdAt).getTime();
   const ageDays = Number.isFinite(createdMs)
     ? Math.max(0, Math.floor((Date.now() - createdMs) / 86_400_000))
     : 0;
 
   if (!mistake.reviewed) {
-    return ageDays >= 1 ? `Due now · Box 1 (1d interval)` : `Due today · Box 1 (1d interval)`;
+    return ageDays >= 1
+      ? t('myLearning.sr.dueNow', lang)
+      : t('myLearning.sr.dueToday', lang);
   }
-  if (ageDays < 3) return 'Box 2 · Revisit in 3 days';
-  if (ageDays < 7) return 'Box 3 · Revisit in 7 days';
-  return 'Box 4 · Mastered (21d interval)';
+  if (ageDays < 3) return t('myLearning.sr.box2', lang);
+  if (ageDays < 7) return t('myLearning.sr.box3', lang);
+  return t('myLearning.sr.box4', lang);
 }
 
 function formatTimer(totalSec: number): string {
@@ -54,6 +58,7 @@ function formatTimer(totalSec: number): string {
 }
 
 export default function MyLearningPage() {
+  const lang = useAppLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as TabId) || 'courses';
   const [activeTab, setActiveTab] = useState<TabId>(
@@ -124,7 +129,9 @@ export default function MyLearningPage() {
           topic: activeAssessment.title,
           question: q.question,
           chosenAnswer:
-            picked !== undefined ? (q.options[picked] ?? 'No option') : 'Timed out / Unanswered',
+            picked !== undefined
+              ? (q.options[picked] ?? t('myLearning.noOption', lang))
+              : t('myLearning.timedOut', lang),
           correctAnswer: q.options[q.correctIndex] ?? '',
           explanation: q.explanation,
         });
@@ -210,20 +217,18 @@ export default function MyLearningPage() {
   return (
     <div className="container-x py-8 space-y-6">
       <header className="space-y-3">
-        <span className="kicker">Saved Locally on This Device</span>
+        <span className="kicker">{t('myLearning.kicker', lang)}</span>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="section-title">My Learning Hub</h1>
-            <p className="type-lede mt-1">
-              Track enrolled courses, personal notes, Class 8–12 badges, timed skill assessments, and your spaced-repetition Mistakes Notebook.
-            </p>
+            <h1 className="section-title">{t('myLearning.title', lang)}</h1>
+            <p className="type-lede mt-1">{t('myLearning.subtitle', lang)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link to="/courses" className="btn-ghost">
-              Browse Courses
+              {t('myLearning.browseCourses', lang)}
             </Link>
             <Link to="/my-class" className="btn-primary">
-              <GraduationCap className="w-4 h-4" /> Class 8–12 Portal
+              <GraduationCap className="w-4 h-4" /> {t('myLearning.classPortal', lang)}
             </Link>
           </div>
         </div>
@@ -232,32 +237,32 @@ export default function MyLearningPage() {
       {/* Summary Stats */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="panel p-4 space-y-1">
-          <span className="datum">Courses Started</span>
+          <span className="datum">{t('myLearning.stat.coursesStarted', lang)}</span>
           <p className="stat-figure">{enrolledCourses.length}</p>
         </div>
         <div className="panel p-4 space-y-1">
-          <span className="datum">Lessons Done</span>
+          <span className="datum">{t('myLearning.stat.lessonsDone', lang)}</span>
           <p className="stat-figure">{progress.completedLessonIds.length}</p>
         </div>
         <div className="panel p-4 space-y-1">
-          <span className="datum">Daily Streak</span>
+          <span className="datum">{t('myLearning.stat.dailyStreak', lang)}</span>
           <p className="stat-figure flex items-center gap-1.5">
             {progress.dailyStreak.count}
             <Flame className="w-6 h-6 text-[var(--color-saffron-500)]" />
           </p>
         </div>
         <div className="panel p-4 space-y-1">
-          <span className="datum">Badges</span>
+          <span className="datum">{t('myLearning.stat.badges', lang)}</span>
           <p className="stat-figure">{progress.badges.length}</p>
         </div>
         <div className="panel p-4 space-y-1 col-span-2 sm:col-span-1">
-          <span className="datum">Mistakes Due</span>
+          <span className="datum">{t('myLearning.stat.mistakesDue', lang)}</span>
           <p className="stat-figure text-[var(--color-saffron-600)]">{dueMistakesCount}</p>
         </div>
       </section>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="My Learning sections">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('myLearning.sectionsAria', lang)}>
         <button
           type="button"
           role="tab"
@@ -265,7 +270,8 @@ export default function MyLearningPage() {
           onClick={() => switchTab('courses')}
           className="filter-pill"
         >
-          <PlayCircle className="w-4 h-4" /> Courses ({enrolledCourses.length})
+          <PlayCircle className="w-4 h-4" />{' '}
+          {t('myLearning.tab.courses', lang, { count: enrolledCourses.length })}
         </button>
         <button
           type="button"
@@ -274,7 +280,10 @@ export default function MyLearningPage() {
           onClick={() => switchTab('notes')}
           className="filter-pill"
         >
-          <Bookmark className="w-4 h-4" /> Bookmarks & Notes ({bookmarkedLessons.length + bookmarkedCourses.length + savedNotes.length})
+          <Bookmark className="w-4 h-4" />{' '}
+          {t('myLearning.tab.notes', lang, {
+            count: bookmarkedLessons.length + bookmarkedCourses.length + savedNotes.length,
+          })}
         </button>
         <button
           type="button"
@@ -283,7 +292,8 @@ export default function MyLearningPage() {
           onClick={() => switchTab('class')}
           className="filter-pill"
         >
-          <Award className="w-4 h-4" /> Class 8–12 & Badges ({progress.badges.length})
+          <Award className="w-4 h-4" />{' '}
+          {t('myLearning.tab.class', lang, { count: progress.badges.length })}
         </button>
         <button
           type="button"
@@ -292,7 +302,8 @@ export default function MyLearningPage() {
           onClick={() => switchTab('assessments')}
           className="filter-pill"
         >
-          <ClipboardCheck className="w-4 h-4" /> Skill Assessments ({SKILL_ASSESSMENTS.length})
+          <ClipboardCheck className="w-4 h-4" />{' '}
+          {t('myLearning.tab.assessments', lang, { count: SKILL_ASSESSMENTS.length })}
         </button>
         <button
           type="button"
@@ -301,7 +312,8 @@ export default function MyLearningPage() {
           onClick={() => switchTab('mistakes')}
           className="filter-pill"
         >
-          <AlertCircle className="w-4 h-4" /> Mistakes Notebook ({progress.mistakes.length})
+          <AlertCircle className="w-4 h-4" />{' '}
+          {t('myLearning.tab.mistakes', lang, { count: progress.mistakes.length })}
         </button>
       </div>
 
@@ -311,12 +323,12 @@ export default function MyLearningPage() {
           {enrolledCourses.length === 0 ? (
             <div className="panel p-8 text-center space-y-3">
               <BookOpen className="w-8 h-8 mx-auto text-[var(--color-saffron-500)]" />
-              <h2 className="type-md">No courses started yet</h2>
+              <h2 className="type-md">{t('myLearning.noCoursesTitle', lang)}</h2>
               <p className="text-sm text-[var(--color-ink-mute)]">
-                Pick any free or catalog skill course to begin tracking lessons on this device.
+                {t('myLearning.noCoursesDesc', lang)}
               </p>
               <Link to="/courses" className="btn-primary">
-                Explore 40 Courses
+                {t('myLearning.explore40', lang)}
               </Link>
             </div>
           ) : (
@@ -345,7 +357,7 @@ export default function MyLearningPage() {
                       <button
                         type="button"
                         onClick={() => setProgress(unenrollCourse(course.slug))}
-                        aria-label={`Remove ${course.title} from started courses`}
+                        aria-label={t('myLearning.removeStartedAria', lang, { title: course.title })}
                         className="p-1.5 rounded-lg hover:bg-[var(--color-paper-dim)] text-[var(--color-ink-mute)]"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -355,7 +367,10 @@ export default function MyLearningPage() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-medium">
                         <span>
-                          {doneCount} of {allLessons.length} lessons completed
+                          {t('myLearning.lessonsCompleted', lang, {
+                            done: doneCount,
+                            total: allLessons.length,
+                          })}
                         </span>
                         <span className="font-semibold text-[var(--color-emeraldx-500)]">{pct}%</span>
                       </div>
@@ -369,11 +384,13 @@ export default function MyLearningPage() {
 
                     <div className="flex items-center justify-between gap-2">
                       <Link to={`/courses/${course.slug}`} className="btn-text text-xs">
-                        Course Details
+                        {t('myLearning.courseDetails', lang)}
                       </Link>
                       <Link to={`/learn/${course.slug}`} className="btn-primary py-2 px-4 text-xs">
                         <PlayCircle className="w-3.5 h-3.5" />
-                        {pct === 100 ? 'Review Course' : 'Resume Learning'}
+                        {pct === 100
+                          ? t('myLearning.reviewCourse', lang)
+                          : t('myLearning.resumeLearning', lang)}
                       </Link>
                     </div>
                   </article>
@@ -391,11 +408,11 @@ export default function MyLearningPage() {
           <div className="panel p-5 space-y-4">
             <h2 className="type-md flex items-center gap-2">
               <Bookmark className="w-5 h-5 text-[var(--color-saffron-500)]" />
-              Bookmarked Lessons & Courses
+              {t('myLearning.bookmarkedHeading', lang)}
             </h2>
             {bookmarkedLessons.length === 0 && bookmarkedCourses.length === 0 ? (
               <p className="text-sm text-[var(--color-ink-mute)]">
-                No bookmarks yet. Tap the bookmark icon on any course card or inside the Course Player.
+                {t('myLearning.noBookmarks', lang)}
               </p>
             ) : (
               <ul className="space-y-2.5">
@@ -405,7 +422,7 @@ export default function MyLearningPage() {
                     className="tonal p-3 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <span className="sticker mr-2">Course</span>
+                      <span className="sticker mr-2">{t('myLearning.courseTag', lang)}</span>
                       <Link to={`/courses/${c.slug}`} className="text-sm font-semibold hover:underline">
                         {c.title}
                       </Link>
@@ -413,10 +430,10 @@ export default function MyLearningPage() {
                     <button
                       type="button"
                       onClick={() => setProgress(toggleLessonBookmark(`course:${c.slug}`))}
-                      aria-label={`Remove bookmark ${c.title}`}
+                      aria-label={t('myLearning.removeBookmarkAria', lang, { title: c.title })}
                       className="btn-ghost py-1 px-2.5 text-xs"
                     >
-                      Remove
+                      {t('common.remove', lang)}
                     </button>
                   </li>
                 ))}
@@ -438,7 +455,7 @@ export default function MyLearningPage() {
                       onClick={() => setProgress(toggleLessonBookmark(id))}
                       className="btn-ghost py-1 px-2.5 text-xs shrink-0"
                     >
-                      Remove
+                      {t('common.remove', lang)}
                     </button>
                   </li>
                 ))}
@@ -450,11 +467,11 @@ export default function MyLearningPage() {
           <div className="panel p-5 space-y-4">
             <h2 className="type-md flex items-center gap-2">
               <FileText className="w-5 h-5 text-[var(--color-indigo)]" />
-              Saved Personal Lesson Notes
+              {t('myLearning.savedNotesHeading', lang)}
             </h2>
             {savedNotes.length === 0 ? (
               <p className="text-sm text-[var(--color-ink-mute)]">
-                No lesson notes saved yet. Write notes inside any lesson in the Course Player.
+                {t('myLearning.noNotes', lang)}
               </p>
             ) : (
               <ul className="space-y-3">
@@ -469,7 +486,7 @@ export default function MyLearningPage() {
                           to={`/learn/${info.courseSlug}?lesson=${encodeURIComponent(lessonId)}`}
                           className="btn-text text-xs py-0"
                         >
-                          Open lesson →
+                          {t('myLearning.openLessonArrow', lang)}
                         </Link>
                       )}
                     </div>
@@ -496,16 +513,17 @@ export default function MyLearningPage() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="type-md flex items-center gap-2">
                 <Award className="w-5 h-5 text-[var(--color-marigold)]" />
-                Earned Badges & Daily Streak
+                {t('myLearning.earnedBadges', lang)}
               </h2>
               <span className="chip-accent">
-                <Flame className="w-3.5 h-3.5" /> {progress.dailyStreak.count} day streak
+                <Flame className="w-3.5 h-3.5" />{' '}
+                {t('myLearning.dayStreakCount', lang, { count: progress.dailyStreak.count })}
               </span>
             </div>
 
             {progress.badges.length === 0 ? (
               <p className="text-sm text-[var(--color-ink-mute)]">
-                Start a course, complete lessons, or pass a Class 8–12 chapter quiz to earn your first badge!
+                {t('myLearning.noBadges', lang)}
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -526,16 +544,16 @@ export default function MyLearningPage() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="type-md flex items-center gap-2">
                 <GraduationCap className="w-5 h-5 text-[var(--color-saffron-500)]" />
-                Class 8–12 Chapter Quiz Scores
+                {t('myLearning.classScoresHeading', lang)}
               </h2>
               <Link to="/my-class" className="btn-text text-xs">
-                Open Class Portal →
+                {t('myLearning.openClassPortalArrow', lang)}
               </Link>
             </div>
 
             {chapterQuizEntries.length === 0 ? (
               <p className="text-sm text-[var(--color-ink-mute)]">
-                No Class 8–12 chapter quizzes attempted yet. Visit Class 8–12 Portal to test yourself!
+                {t('myLearning.noClassQuizzes', lang)}
               </p>
             ) : (
               <ul className="space-y-2.5">
@@ -547,22 +565,26 @@ export default function MyLearningPage() {
                       <div className="min-w-0">
                         <p className="text-sm font-semibold truncate">
                           {chapter
-                            ? `Class ${chapter.level} ${chapter.subject}: ${chapter.title}`
+                            ? `${t('common.classLabel', lang)} ${chapter.level} ${chapter.subject}: ${chapter.title}`
                             : chapterId}
                         </p>
                         <p className="text-xs text-[var(--color-ink-mute)]">
-                          Best score: {result.best}/{result.total} ({pct}%)
+                          {t('myLearning.bestScorePct', lang, {
+                            best: result.best,
+                            total: result.total,
+                            pct,
+                          })}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className={passed ? 'sticker' : 'chip'}>
-                          {passed ? 'Passed' : 'Practice'}
+                          {passed ? t('myLearning.passed', lang) : t('myLearning.practice', lang)}
                         </span>
                         <Link
                           to={`/sarthi?chapter=${encodeURIComponent(chapterId)}`}
                           className="btn-ghost py-1 px-2.5 text-xs"
                         >
-                          Ask Sarthi
+                          {t('common.askSarthi', lang)}
                         </Link>
                       </div>
                     </li>
@@ -594,7 +616,7 @@ export default function MyLearningPage() {
                     onClick={() => setActiveAssessment(null)}
                     className="btn-ghost py-1.5 px-3 text-xs"
                   >
-                    Exit Test
+                    {t('myLearning.exitTest', lang)}
                   </button>
                 </div>
               </div>
@@ -653,15 +675,17 @@ export default function MyLearningPage() {
               {!assessmentSubmitted ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                   <span className="text-xs text-[var(--color-ink-mute)]">
-                    Answered {Object.keys(assessmentAnswers).length} of{' '}
-                    {activeAssessment.questions.length} questions
+                    {t('myLearning.answeredProgress', lang, {
+                      answered: Object.keys(assessmentAnswers).length,
+                      total: activeAssessment.questions.length,
+                    })}
                   </span>
                   <button
                     type="button"
                     onClick={finalizeAssessment}
                     className="btn-primary"
                   >
-                    Submit Timed Assessment
+                    {t('myLearning.submitTimed', lang)}
                   </button>
                 </div>
               ) : (
@@ -676,11 +700,17 @@ export default function MyLearningPage() {
                     return (
                       <div>
                         <p className="text-base font-semibold">
-                          Score: {correctCount}/{total} ({pct}%) —{' '}
-                          {passed ? 'Passed!' : 'Keep Practising'}
+                          {t('myLearning.assessmentScore', lang, {
+                            score: correctCount,
+                            total,
+                            pct,
+                            status: passed
+                              ? t('myLearning.passedExcl', lang)
+                              : t('myLearning.keepPractising', lang),
+                          })}
                         </p>
                         <p className="text-xs text-[var(--color-ink-soft)]">
-                          Any wrong answers were automatically saved to your Mistakes Notebook.
+                          {t('myLearning.wrongSavedAuto', lang)}
                         </p>
                       </div>
                     );
@@ -691,7 +721,7 @@ export default function MyLearningPage() {
                       onClick={() => startAssessment(activeAssessment)}
                       className="btn-ghost py-2 px-3 text-xs"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" /> Retake
+                      <RotateCcw className="w-3.5 h-3.5" /> {t('myLearning.retake', lang)}
                     </button>
                     <button
                       type="button"
@@ -701,7 +731,7 @@ export default function MyLearningPage() {
                       }}
                       className="btn-primary py-2 px-3 text-xs"
                     >
-                      Open Mistakes Notebook →
+                      {t('myLearning.openMistakesArrow', lang)}
                     </button>
                   </div>
                 </div>
@@ -724,7 +754,11 @@ export default function MyLearningPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="chip-accent">{assess.category}</span>
                         <span className="chip">
-                          <Clock className="w-3 h-3" /> {assess.durationMinutes} min · {assess.questions.length} Qs
+                          <Clock className="w-3 h-3" />{' '}
+                          {t('myLearning.minQs', lang, {
+                            min: assess.durationMinutes,
+                            qs: assess.questions.length,
+                          })}
                         </span>
                       </div>
                       <h2 className="font-display text-xl font-semibold">{assess.title}</h2>
@@ -733,14 +767,21 @@ export default function MyLearningPage() {
 
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-ink-line)]">
                       <span className="text-xs text-[var(--color-ink-mute)]">
-                        {attempts.length > 0 ? `Best: ${best}% (${attempts.length} attempt${attempts.length > 1 ? 's' : ''})` : `Pass mark: ${ASSESSMENT_PASS_PERCENT}%`}
+                        {attempts.length > 0
+                          ? attempts.length === 1
+                            ? t('myLearning.bestAttemptsSingular', lang, { best })
+                            : t('myLearning.bestAttemptsPlural', lang, {
+                                best,
+                                count: attempts.length,
+                              })
+                          : t('myLearning.passMark', lang, { pct: ASSESSMENT_PASS_PERCENT })}
                       </span>
                       <button
                         type="button"
                         onClick={() => startAssessment(assess)}
                         className="btn-primary py-2 px-4 text-xs"
                       >
-                        Start Timed Test
+                        {t('myLearning.startTimedTest', lang)}
                       </button>
                     </div>
                   </article>
@@ -762,13 +803,15 @@ export default function MyLearningPage() {
                   type="button"
                   onClick={() => setMistakeStatusFilter(status)}
                   aria-pressed={mistakeStatusFilter === status}
-                  className="filter-pill capitalize"
+                  className="filter-pill"
                 >
                   {status === 'all'
-                    ? `All (${progress.mistakes.length})`
+                    ? t('myLearning.mistakesAll', lang, { count: progress.mistakes.length })
                     : status === 'due'
-                      ? `Due (${dueMistakesCount})`
-                      : `Reviewed (${progress.mistakes.length - dueMistakesCount})`}
+                      ? t('myLearning.mistakesDue', lang, { count: dueMistakesCount })
+                      : t('myLearning.mistakesReviewed', lang, {
+                          count: progress.mistakes.length - dueMistakesCount,
+                        })}
                 </button>
               ))}
             </div>
@@ -776,30 +819,30 @@ export default function MyLearningPage() {
             <select
               value={mistakeSourceFilter}
               onChange={(e) => setMistakeSourceFilter(e.target.value as typeof mistakeSourceFilter)}
-              aria-label="Filter mistakes by source"
+              aria-label={t('myLearning.filterSourceAria', lang)}
               className="input w-auto py-1.5 text-xs"
             >
-              <option value="all">All Sources</option>
-              <option value="assessment">Skill Assessments</option>
-              <option value="chapter-quiz">Class 8–12 Quizzes</option>
-              <option value="daily-question">Daily Questions</option>
-              <option value="practice">Practice</option>
+              <option value="all">{t('myLearning.source.all', lang)}</option>
+              <option value="assessment">{t('myLearning.source.assessment', lang)}</option>
+              <option value="chapter-quiz">{t('myLearning.source.chapterQuiz', lang)}</option>
+              <option value="daily-question">{t('myLearning.source.dailyQuestion', lang)}</option>
+              <option value="practice">{t('myLearning.source.practice', lang)}</option>
             </select>
           </div>
 
           {filteredMistakes.length === 0 ? (
             <div className="panel p-8 text-center space-y-3">
               <Sparkles className="w-8 h-8 mx-auto text-[var(--color-emeraldx-500)]" />
-              <h2 className="type-md">Your Mistakes Notebook is clear</h2>
+              <h2 className="type-md">{t('myLearning.noMistakesTitle', lang)}</h2>
               <p className="text-sm text-[var(--color-ink-mute)]">
-                Wrong answers from Timed Skill Assessments, Class 8–12 chapter quizzes, and Daily Questions appear here automatically with spaced-repetition intervals.
+                {t('myLearning.noMistakesDesc', lang)}
               </p>
               <button
                 type="button"
                 onClick={() => switchTab('assessments')}
                 className="btn-primary"
               >
-                Try a Skill Assessment
+                {t('myLearning.tryAssessment', lang)}
               </button>
             </div>
           ) : (
@@ -809,7 +852,7 @@ export default function MyLearningPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="chip-accent">{m.topic}</span>
-                      <span className="chip">{getSpacedRepetitionLabel(m)}</span>
+                      <span className="chip">{getSpacedRepetitionLabel(m, lang)}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -818,12 +861,14 @@ export default function MyLearningPage() {
                         className={m.reviewed ? 'btn-dark py-1.5 px-3 text-xs' : 'btn-primary py-1.5 px-3 text-xs'}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {m.reviewed ? 'Reviewed' : 'Mark Reviewed'}
+                        {m.reviewed
+                          ? t('myLearning.reviewed', lang)
+                          : t('myLearning.markReviewed', lang)}
                       </button>
                       <button
                         type="button"
                         onClick={() => setProgress(deleteMistake(m.id))}
-                        aria-label="Delete mistake"
+                        aria-label={t('myLearning.deleteMistakeAria', lang)}
                         className="btn-ghost py-1.5 px-2.5 text-xs"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -836,13 +881,13 @@ export default function MyLearningPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-lg bg-[var(--color-saffron-50)] border border-[var(--color-saffron-200)]">
                       <span className="font-semibold block text-[var(--color-saffron-700)]">
-                        Your Answer:
+                        {t('myLearning.yourAnswer', lang)}
                       </span>
                       {m.chosenAnswer}
                     </div>
                     <div className="p-2.5 rounded-lg bg-[var(--color-emeraldx-500)]/10 border border-[var(--color-emeraldx-500)]/40">
                       <span className="font-semibold block text-[var(--color-emeraldx-500)]">
-                        Correct Answer:
+                        {t('myLearning.correctAnswer', lang)}
                       </span>
                       {m.correctAnswer}
                     </div>
@@ -851,7 +896,7 @@ export default function MyLearningPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)]">
                     <span>{m.explanation}</span>
                     <Link to="/sarthi" className="btn-text text-xs py-0 shrink-0">
-                      Ask Sarthi about this →
+                      {t('myLearning.askSarthiThis', lang)}
                     </Link>
                   </div>
                 </article>

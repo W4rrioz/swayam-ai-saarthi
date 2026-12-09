@@ -37,6 +37,7 @@ import {
   hasConfiguredAiKey,
   isAiError,
 } from '../lib/ai';
+import { t } from '../lib/i18n';
 import {
   enrollCourse,
   loadPreferences,
@@ -57,6 +58,7 @@ import type {
   Course,
   CourseLesson,
   CourseModule,
+  LanguageCode,
   LearningProgress,
   SarthiChatMessage,
 } from '../types/app';
@@ -112,20 +114,28 @@ function renderFormattedText(text: string) {
   );
 }
 
-function buildLessonCheck(course: Course, mod: CourseModule, lesson: CourseLesson) {
+function buildLessonCheck(
+  course: Course,
+  mod: CourseModule,
+  lesson: CourseLesson,
+  lang: LanguageCode
+) {
   const outcome = course.outcomes[mod.lessons.indexOf(lesson) % Math.max(1, course.outcomes.length)] ?? course.outcomes[0];
   return {
-    question: `Which takeaway best reflects "${lesson.title}" in ${mod.title}?`,
+    question: t('learn.check.question', lang, { lesson: lesson.title, module: mod.title }),
     options: [
       outcome
-        ? `Applying core principles of ${lesson.title} toward: ${outcome}`
-        : `Understanding and practising the core workflow of ${lesson.title}`,
-      'Skipping hands-on exercises and relying only on memorizing titles',
-      'Ignoring edge cases, verification, and structured steps',
-      'Studying unrelated topics outside the module scope',
+        ? t('learn.check.opt1WithOutcome', lang, { lesson: lesson.title, outcome })
+        : t('learn.check.opt1Fallback', lang, { lesson: lesson.title }),
+      t('learn.check.opt2', lang),
+      t('learn.check.opt3', lang),
+      t('learn.check.opt4', lang),
     ],
     correctIndex: 0,
-    explanation: `${lesson.summary} Mastering this step directly supports: ${outcome ?? course.title}.`,
+    explanation: t('learn.check.explanation', lang, {
+      summary: lesson.summary,
+      target: outcome ?? course.title,
+    }),
   };
 }
 
@@ -242,12 +252,12 @@ export default function LearnPage() {
     return (
       <div className="container-x py-12">
         <div className="panel p-8 text-center space-y-4 max-w-xl mx-auto">
-          <h1 className="type-lg">Course player unavailable</h1>
+          <h1 className="type-lg">{t('learn.unavailableTitle', language)}</h1>
           <p className="text-sm text-[var(--color-ink-mute)]">
-            This course could not be found in the catalog.
+            {t('learn.unavailableDesc', language)}
           </p>
           <Link to="/courses" className="btn-primary">
-            <ArrowLeft className="w-4 h-4" /> Browse Courses
+            <ArrowLeft className="w-4 h-4" /> {t('myLearning.browseCourses', language)}
           </Link>
         </div>
       </div>
@@ -268,7 +278,7 @@ export default function LearnPage() {
       ? flatLessons[activeEntry.flatIndex + 1]
       : undefined;
 
-  const checkData = buildLessonCheck(course, activeEntry.module, activeLesson);
+  const checkData = buildLessonCheck(course, activeEntry.module, activeLesson, language);
 
   const selectLesson = (lessonId: string) => {
     setSearchParams({ lesson: lessonId });
@@ -423,9 +433,9 @@ export default function LearnPage() {
       return;
     }
     const boardSpeech = turn.board
-      ? `${turn.board.formula ? `Formula: ${turn.board.formula}. ` : ''}${turn.board.steps
+      ? `${turn.board.formula ? `${t('chalkboard.formulaPrefix', language)} ${turn.board.formula}. ` : ''}${turn.board.steps
           .map((s) => s.say || s.board)
-          .join('. ')}. Answer: ${turn.board.answer}`
+          .join('. ')}. ${t('chalkboard.answerPrefix', language)} ${turn.board.answer}`
       : '';
     const fullText = [turn.text, boardSpeech].filter(Boolean).join('. ');
     if (!fullText) return;
@@ -439,12 +449,12 @@ export default function LearnPage() {
     <div className="space-y-4">
       <div className="space-y-2">
         <Link to={`/courses/${course.slug}`} className="btn-text text-xs">
-          <ArrowLeft className="w-3.5 h-3.5" /> Course Overview
+          <ArrowLeft className="w-3.5 h-3.5" /> {t('learn.courseOverview', language)}
         </Link>
         <h2 className="font-display text-lg font-semibold leading-snug">{course.title}</h2>
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--color-ink-mute)]">
-            <span>Course Progress</span>
+            <span>{t('learn.courseProgress', language)}</span>
             <span className="text-[var(--color-ink)] font-semibold">
               {completedInCourse}/{flatLessons.length} ({progressPct}%)
             </span>
@@ -468,7 +478,7 @@ export default function LearnPage() {
         {course.modules.map((mod, mIdx) => (
           <div key={mod.id} className="border border-[var(--color-ink-line)] rounded-xl overflow-hidden">
             <div className="px-3 py-2 bg-[var(--color-paper-dim)] text-xs font-semibold">
-              Module {mIdx + 1}: {mod.title}
+              {t('learn.modulePrefix', language, { num: mIdx + 1, title: mod.title })}
             </div>
             <ul className="divide-y divide-[var(--color-ink-line)]">
               {mod.lessons.map((lesson) => {
@@ -491,7 +501,11 @@ export default function LearnPage() {
                           const next = toggleLessonComplete(lesson.id);
                           setProgress(next);
                         }}
-                        aria-label={done ? `Mark ${lesson.title} incomplete` : `Mark ${lesson.title} complete`}
+                        aria-label={
+                          done
+                            ? t('mentorDetail.markIncompleteAria', language, { title: lesson.title })
+                            : t('mentorDetail.markCompleteAria', language, { title: lesson.title })
+                        }
                         className="mt-0.5 shrink-0 text-[var(--color-emeraldx-500)]"
                       >
                         {done ? (
@@ -535,10 +549,13 @@ export default function LearnPage() {
           className="btn-ghost py-1.5 px-3 text-xs"
         >
           {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-          Syllabus ({completedInCourse}/{flatLessons.length})
+          {t('learn.syllabusCount', language, {
+            done: completedInCourse,
+            total: flatLessons.length,
+          })}
         </button>
         <span className="text-xs font-semibold text-[var(--color-emeraldx-500)]">
-          {progressPct}% complete
+          {t('learn.pctComplete', language, { pct: progressPct })}
         </span>
       </div>
 
@@ -560,7 +577,10 @@ export default function LearnPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="kicker">
-                    Module {activeEntry.moduleIndex + 1} · {activeEntry.module.title}
+                    {t('learn.moduleTag', language, {
+                      num: activeEntry.moduleIndex + 1,
+                      title: activeEntry.module.title,
+                    })}
                   </span>
                   <span className="chip capitalize">{activeLesson.type}</span>
                   <span className="chip">{activeLesson.duration}</span>
@@ -576,7 +596,7 @@ export default function LearnPage() {
                     className="btn-primary py-1.5 px-3.5 text-xs"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    {aiOpen ? 'Hide Ask AI' : 'Ask AI'}
+                    {aiOpen ? t('myClass.hideAskAi', language) : t('myClass.askAi', language)}
                   </button>
                   <button
                     type="button"
@@ -584,7 +604,7 @@ export default function LearnPage() {
                     className="btn-ghost py-1.5 px-3 text-xs"
                   >
                     {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                    {speaking ? 'Stop' : 'Listen'}
+                    {speaking ? t('common.stop', language) : t('common.speak', language)}
                   </button>
                   <button
                     type="button"
@@ -594,11 +614,12 @@ export default function LearnPage() {
                   >
                     {isBookmarked ? (
                       <>
-                        <BookmarkCheck className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" /> Bookmarked
+                        <BookmarkCheck className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />{' '}
+                        {t('courses.bookmarked', language)}
                       </>
                     ) : (
                       <>
-                        <Bookmark className="w-3.5 h-3.5" /> Bookmark
+                        <Bookmark className="w-3.5 h-3.5" /> {t('courseDetail.bookmark', language)}
                       </>
                     )}
                   </button>
@@ -608,7 +629,7 @@ export default function LearnPage() {
                     className={isCompleted ? 'btn-dark py-1.5 px-3.5 text-xs' : 'btn-ghost py-1.5 px-3.5 text-xs'}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {isCompleted ? 'Completed' : 'Mark Complete'}
+                    {isCompleted ? t('mentorDetail.completed', language) : t('learn.markComplete', language)}
                   </button>
                 </div>
               </div>
@@ -618,7 +639,7 @@ export default function LearnPage() {
                 {course.outcomes.length > 0 && (
                   <div className="tonal p-3.5 rounded-xl space-y-1.5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-mute)]">
-                      Core Outcomes · {course.level} · {course.mode}
+                      {t('learn.coreOutcomes', language, { level: course.level, mode: course.mode })}
                     </p>
                     <ul className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-xs text-[var(--color-ink-soft)]">
                       {course.outcomes.map((outcome) => (
@@ -649,15 +670,15 @@ export default function LearnPage() {
                 <div className="flex items-start gap-3">
                   <PlayCircle className="w-8 h-8 shrink-0 text-[var(--color-saffron-500)] mt-0.5" />
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold">Interactive Guided Lesson Mode</p>
+                    <p className="text-sm font-semibold">{t('learn.guidedModeTitle', language)}</p>
                     <p className="text-xs text-[var(--color-ink-soft)]">
-                      This lesson runs directly offline without needing heavy video bandwidth. Use Listen for voice narration, read the notes below, or ask AI any doubt.
+                      {t('learn.guidedModeDesc', language)}
                     </p>
                   </div>
                 </div>
                 <button type="button" onClick={handleToggleSpeak} className="btn-primary py-2 px-4 text-xs shrink-0">
                   <Volume2 className="w-3.5 h-3.5" />
-                  {speaking ? 'Stop Audio' : 'Play Audio Guide'}
+                  {speaking ? t('learn.stopAudio', language) : t('learn.playAudioGuide', language)}
                 </button>
               </div>
             ) : null}
@@ -672,10 +693,10 @@ export default function LearnPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Bot className="w-5 h-5 text-[var(--color-saffron-500)]" />
                     <h2 className="font-display text-base font-semibold">
-                      Ask AI · {activeLesson.title}
+                      {t('learn.askAiTitle', language, { title: activeLesson.title })}
                     </h2>
                     <span className={aiReady ? 'chip-accent text-[11px]' : 'chip text-[11px]'}>
-                      {aiReady ? 'Gemini AI Ready' : 'Offline Guide Mode'}
+                      {aiReady ? t('myClass.geminiReady', language) : t('myClass.offlineGuideMode', language)}
                     </span>
                   </div>
 
@@ -691,17 +712,17 @@ export default function LearnPage() {
                           setAiTurns([]);
                         }}
                         className="btn-ghost py-1 px-2.5 text-xs"
-                        aria-label="Clear AI chat"
+                        aria-label={t('myClass.clearChatAria', language)}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        Clear
+                        {t('common.clear', language)}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => setAiOpen(false)}
                       className="btn-ghost py-1 px-2 text-xs"
-                      aria-label="Close Ask AI panel"
+                      aria-label={t('myClass.closeAiAria', language)}
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -713,19 +734,19 @@ export default function LearnPage() {
                   <button
                     type="button"
                     disabled={aiLoading}
-                    onClick={() => askInlineAi('Explain this lecture')}
+                    onClick={() => askInlineAi(t('learn.quickExplain', language))}
                     className="chip hover:border-[var(--color-saffron-400)] cursor-pointer transition"
                   >
                     <Sparkles className="w-3 h-3 text-[var(--color-saffron-500)]" />
-                    Explain this lecture
+                    {t('learn.quickExplain', language)}
                   </button>
                   <button
                     type="button"
                     disabled={aiLoading}
-                    onClick={() => askInlineAi('Give a real-world example')}
+                    onClick={() => askInlineAi(t('learn.quickExample', language))}
                     className="chip hover:border-[var(--color-saffron-400)] cursor-pointer transition"
                   >
-                    Give a real-world example
+                    {t('learn.quickExample', language)}
                   </button>
                 </div>
 
@@ -733,8 +754,10 @@ export default function LearnPage() {
                 <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
                   {aiTurns.length === 0 && !aiLoading ? (
                     <div className="tonal p-3.5 text-xs sm:text-sm text-[var(--color-ink-soft)]">
-                      Ask Gemini anything about <strong>{activeLesson.title}</strong> in{' '}
-                      <em>{activeEntry.module.title}</em>, or tap a quick prompt above.
+                      {t('learn.emptyAiPart1', language)}{' '}
+                      <strong>{activeLesson.title}</strong> {t('learn.emptyAiIn', language)}{' '}
+                      <em>{activeEntry.module.title}</em>
+                      {t('learn.emptyAiPart2', language)}
                     </div>
                   ) : (
                     aiTurns.map((turn) => (
@@ -756,7 +779,9 @@ export default function LearnPage() {
                               }
                             >
                               <Sparkles className="w-3 h-3" />
-                              {turn.usedFallback ? 'Offline Study Guide' : 'Gemini AI'}
+                              {turn.usedFallback
+                                ? t('myClass.offlineStudyGuide', language)
+                                : t('myClass.geminiAi', language)}
                             </span>
                             {isTtsSupported() && (
                               <button
@@ -766,11 +791,11 @@ export default function LearnPage() {
                               >
                                 {aiSpeakingId === turn.id ? (
                                   <>
-                                    <VolumeX className="w-3 h-3" /> Stop
+                                    <VolumeX className="w-3 h-3" /> {t('common.stop', language)}
                                   </>
                                 ) : (
                                   <>
-                                    <Volume2 className="w-3 h-3" /> Read aloud
+                                    <Volume2 className="w-3 h-3" /> {t('myClass.readAloud', language)}
                                   </>
                                 )}
                               </button>
@@ -787,13 +812,13 @@ export default function LearnPage() {
                               <SarthiChalkboard
                                 solution={turn.board}
                                 language={language}
-                                title={`Chalkboard · ${activeLesson.title}`}
+                                title={t('learn.chalkboardTitle', language, { title: activeLesson.title })}
                               />
                             )}
                             {turn.usedFallback && (
                               <div className="mt-2 pt-2 border-t border-[var(--color-ink-line)]">
                                 <Link to="/my-class" className="btn-text !py-0 !text-xs">
-                                  Browse Class 8–12 Notes in My Class →
+                                  {t('myClass.browseNotesLink', language)}
                                 </Link>
                               </div>
                             )}
@@ -807,14 +832,14 @@ export default function LearnPage() {
                     <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)] p-2">
                       <div className="flex items-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
-                        <span>Gemini is thinking...</span>
+                        <span>{t('myClass.loadingThink', language)}</span>
                       </div>
                       <button
                         type="button"
                         onClick={handleCancelAi}
                         className="btn-ghost py-1 px-2.5 text-[11px]"
                       >
-                        Cancel
+                        {t('common.cancel', language)}
                       </button>
                     </div>
                   )}
@@ -838,14 +863,18 @@ export default function LearnPage() {
                     type="text"
                     value={aiInput}
                     onChange={(e) => setAiInput(e.target.value)}
-                    placeholder={`Ask a doubt about ${activeLesson.title}...`}
+                    placeholder={t('learn.doubtPlaceholder', language, { title: activeLesson.title })}
                     className="input flex-1 text-sm"
                   />
                   {isSttSupported() && (
                     <button
                       type="button"
                       onClick={handleToggleAiMic}
-                      aria-label={aiListening ? 'Stop voice input' : 'Ask with voice'}
+                      aria-label={
+                        aiListening
+                          ? t('myClass.stopVoiceAria', language)
+                          : t('myClass.askVoiceAria', language)
+                      }
                       className={aiListening ? 'btn-primary py-2.5 px-3' : 'btn-ghost py-2.5 px-3'}
                     >
                       {aiListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -857,7 +886,7 @@ export default function LearnPage() {
                     className="btn-primary py-2.5 px-4 text-xs"
                   >
                     <Send className="w-4 h-4" />
-                    Send
+                    {t('common.send', language)}
                   </button>
                 </form>
                 <AiDisclaimer language={language} />
@@ -869,7 +898,7 @@ export default function LearnPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="type-md flex items-center gap-2">
                   <BookOpen className="w-5 h-5 text-[var(--color-saffron-500)]" />
-                  Lesson Notes & Key Takeaways
+                  {t('learn.notesTakeaways', language)}
                 </h2>
                 <button
                   type="button"
@@ -877,7 +906,7 @@ export default function LearnPage() {
                   className="btn-ghost py-1.5 px-3 text-xs"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />
-                  Ask AI to explain notes
+                  {t('myClass.askExplainNotes', language)}
                 </button>
               </div>
               <p className="text-sm sm:text-base text-[var(--color-ink-soft)] leading-relaxed">
@@ -885,16 +914,21 @@ export default function LearnPage() {
               </p>
               <div className="tonal p-4 space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)]">
-                  Practical Checklist for This Lesson
+                  {t('learn.practicalChecklist', language)}
                 </h3>
                 <ul className="space-y-1.5 text-sm text-[var(--color-ink-soft)]">
                   <li>
-                    • Focus on how <strong>{activeLesson.title}</strong> connects to{' '}
+                    {t('learn.focusConnectPart1', language)}{' '}
+                    <strong>{activeLesson.title}</strong> {t('learn.focusConnectPart2', language)}{' '}
                     <em>{activeEntry.module.title}</em>.
                   </li>
-                  {course.outcomes[0] && <li>• Core goal: {course.outcomes[0]}.</li>}
+                  {course.outcomes[0] && (
+                    <li>{t('learn.coreGoalBullet', language, { goal: course.outcomes[0] })}</li>
+                  )}
                   {meta?.projects?.[0] && (
-                    <li>• Try applying this concept to a mini project like: {meta.projects[0]}.</li>
+                    <li>
+                      {t('learn.miniProjectBullet', language, { project: meta.projects[0] })}
+                    </li>
                   )}
                 </ul>
               </div>
@@ -906,19 +940,23 @@ export default function LearnPage() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <ClipboardCheck className="w-4 h-4 text-[var(--color-peacock)]" />
-                    <h2 className="font-display text-base font-semibold">Quick Practice Check</h2>
+                    <h2 className="font-display text-base font-semibold">
+                      {t('learn.quickPracticeCheck', language)}
+                    </h2>
                     {selectedCheckOption !== null && (
                       <span
                         className={
                           selectedCheckOption === checkData.correctIndex ? 'chip-accent' : 'chip'
                         }
                       >
-                        {selectedCheckOption === checkData.correctIndex ? 'Answered Correctly' : 'Reviewed'}
+                        {selectedCheckOption === checkData.correctIndex
+                          ? t('learn.answeredCorrectly', language)
+                          : t('myLearning.reviewed', language)}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-[var(--color-ink-mute)]">
-                    Test your understanding of {activeLesson.title} when you are ready.
+                    {t('learn.testUnderstanding', language, { title: activeLesson.title })}
                   </p>
                 </div>
 
@@ -929,7 +967,7 @@ export default function LearnPage() {
                   className="btn-primary py-2 px-4 text-xs"
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
-                  {quizOpen ? 'Hide Lesson Quiz' : 'Take Lesson Quiz'}
+                  {quizOpen ? t('learn.hideQuiz', language) : t('learn.takeQuiz', language)}
                 </button>
               </div>
 
@@ -965,8 +1003,8 @@ export default function LearnPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-semibold">
                           {selectedCheckOption === checkData.correctIndex
-                            ? 'Correct! Well done.'
-                            : 'Not quite — review the explanation below:'}
+                            ? t('learn.correctWellDone', language)
+                            : t('learn.notQuite', language)}
                         </p>
                         <button
                           type="button"
@@ -982,7 +1020,7 @@ export default function LearnPage() {
                           className="btn-text text-xs py-0"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          Ask AI to explain
+                          {t('myClass.askExplainQuestion', language)}
                         </button>
                       </div>
                       <p className="text-[var(--color-ink-soft)]">{checkData.explanation}</p>
@@ -997,30 +1035,30 @@ export default function LearnPage() {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="type-md flex items-center gap-2">
                   <FileText className="w-5 h-5 text-[var(--color-indigo)]" />
-                  My Personal Lesson Notes
+                  {t('learn.personalNotesTitle', language)}
                 </h2>
                 {noteSavedToast && (
                   <span className="text-xs font-semibold text-[var(--color-emeraldx-500)]">
-                    Saved to device!
+                    {t('learn.savedToast', language)}
                   </span>
                 )}
               </div>
               <p className="text-xs text-[var(--color-ink-mute)]">
-                Write your summary, formulas, or questions. Saved automatically in your browser and viewable in My Learning.
+                {t('learn.notesHelperDesc', language)}
               </p>
               <textarea
                 rows={4}
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="Write your notes for this lesson..."
+                placeholder={t('learn.notesPlaceholder', language)}
                 className="input"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link to="/my-learning" className="btn-text text-xs">
-                  View all notes in My Learning
+                  {t('learn.viewAllNotes', language)}
                 </Link>
                 <button type="button" onClick={handleSaveNote} className="btn-primary py-2 px-4 text-xs">
-                  <Save className="w-3.5 h-3.5" /> Save Note
+                  <Save className="w-3.5 h-3.5" /> {t('learn.saveNote', language)}
                 </button>
               </div>
             </div>
@@ -1052,7 +1090,7 @@ export default function LearnPage() {
               </button>
             ) : (
               <Link to="/my-learning" className="btn-primary">
-                Finish & View My Learning <ArrowRight className="w-4 h-4" />
+                {t('learn.finishViewLearning', language)} <ArrowRight className="w-4 h-4" />
               </Link>
             )}
           </div>

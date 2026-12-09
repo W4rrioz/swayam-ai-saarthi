@@ -17,16 +17,19 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
+import { t } from '../lib/i18n';
 import {
   enrollCourse,
   loadProgress,
   toggleLessonBookmark,
 } from '../lib/storage';
+import { useAppLanguage } from '../lib/useLanguage';
 import type { LearningProgress } from '../types/app';
 
 export default function CourseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const lang = useAppLanguage();
   const course = getCourseBySlug(id ?? '');
   const meta = course ? getCourseMeta(course.slug) : undefined;
 
@@ -46,12 +49,12 @@ export default function CourseDetailPage() {
     return (
       <div className="container-x py-12">
         <div className="panel p-8 text-center space-y-4 max-w-xl mx-auto">
-          <h1 className="type-lg">Course not found</h1>
+          <h1 className="type-lg">{t('courseDetail.notFoundTitle', lang)}</h1>
           <p className="text-sm text-[var(--color-ink-mute)]">
-            We could not find a course matching &ldquo;{id}&rdquo;. Explore all 40 courses in the catalog.
+            {t('courseDetail.notFoundDesc', lang, { id: id ?? '' })}
           </p>
           <Link to="/courses" className="btn-primary">
-            <ArrowLeft className="w-4 h-4" /> Back to Courses
+            <ArrowLeft className="w-4 h-4" /> {t('courseDetail.backCourses', lang)}
           </Link>
         </div>
       </div>
@@ -82,7 +85,7 @@ export default function CourseDetailPage() {
     <div className="container-x py-8 space-y-8">
       <div>
         <Link to="/courses" className="btn-text">
-          <ArrowLeft className="w-4 h-4" /> All Courses
+          <ArrowLeft className="w-4 h-4" /> {t('courseDetail.allCourses', lang)}
         </Link>
       </div>
 
@@ -93,7 +96,9 @@ export default function CourseDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               {meta?.group && <span className="kicker">{meta.group}</span>}
               <span className="chip-accent">{course.category}</span>
-              <span className="sticker">{course.isFree ? 'Free Catalog Course' : course.priceLabel}</span>
+              <span className="sticker">
+                {course.isFree ? t('courseDetail.freeCourse', lang) : course.priceLabel}
+              </span>
             </div>
 
             <h1 className="type-xl">{course.title}</h1>
@@ -121,9 +126,13 @@ export default function CourseDetailPage() {
             {isEnrolled && (
               <div className="tonal p-3.5 space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>Your Progress on This Device</span>
+                  <span>{t('courseDetail.yourProgress', lang)}</span>
                   <span>
-                    {completedCount}/{allLessons.length} lessons ({progressPct}%)
+                    {t('courseDetail.lessonsPct', lang, {
+                      done: completedCount,
+                      total: allLessons.length,
+                      pct: progressPct,
+                    })}
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-[var(--color-paper-deep)] overflow-hidden">
@@ -138,17 +147,20 @@ export default function CourseDetailPage() {
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button type="button" onClick={handleStartOrContinue} className="btn-primary">
                 <PlayCircle className="w-4 h-4" />
-                {isEnrolled ? 'Continue Course' : 'Start Course Now'}
+                {isEnrolled
+                  ? t('courseDetail.continueCourse', lang)
+                  : t('courseDetail.startCourseNow', lang)}
               </button>
 
               <button type="button" onClick={handleToggleBookmark} className="btn-ghost">
                 {isBookmarked ? (
                   <>
-                    <BookmarkCheck className="w-4 h-4 text-[var(--color-saffron-500)]" /> Bookmarked
+                    <BookmarkCheck className="w-4 h-4 text-[var(--color-saffron-500)]" />{' '}
+                    {t('courses.bookmarked', lang)}
                   </>
                 ) : (
                   <>
-                    <Bookmark className="w-4 h-4" /> Bookmark
+                    <Bookmark className="w-4 h-4" /> {t('courseDetail.bookmark', lang)}
                   </>
                 )}
               </button>
@@ -157,7 +169,7 @@ export default function CourseDetailPage() {
                 to={`/courses/compare?ids=${encodeURIComponent(course.slug)}`}
                 className="btn-ghost"
               >
-                <GitCompare className="w-4 h-4" /> Compare
+                <GitCompare className="w-4 h-4" /> {t('courses.compare', lang)}
               </Link>
             </div>
           </div>
@@ -167,7 +179,7 @@ export default function CourseDetailPage() {
             {previewYoutubeId ? (
               <div className="aspect-video w-full bg-black">
                 <iframe
-                  title={`${course.title} preview`}
+                  title={t('courseDetail.previewAria', lang, { title: course.title })}
                   src={`https://www.youtube-nocookie.com/embed/${previewYoutubeId}`}
                   className="w-full h-full"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -185,17 +197,21 @@ export default function CourseDetailPage() {
             <div className="p-5 space-y-2 text-sm">
               <div className="flex items-center gap-2 font-semibold">
                 <Award className="w-4 h-4 text-[var(--color-saffron-500)]" />
-                <span>{meta?.certification ?? 'स्वYAM Skill Completion'}</span>
+                <span>{meta?.certification ?? t('courseDetail.completionCert', lang)}</span>
               </div>
               {meta?.trainerName && (
                 <p className="text-xs text-[var(--color-ink-soft)]">
-                  <strong>Instructor:</strong> {meta.trainerName} — {meta.trainerBio}
+                  <strong>{t('courseDetail.instructor', lang)}</strong> {meta.trainerName} —{' '}
+                  {meta.trainerBio}
                 </p>
               )}
               {firstVideoLesson && !previewYoutubeId && (
                 <p className="text-xs text-[var(--color-ink-mute)] flex items-center gap-1.5">
                   <PlayCircle className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />
-                  First video lesson: &ldquo;{firstVideoLesson.title}&rdquo; ({firstVideoLesson.duration}) inside player
+                  {t('courseDetail.firstVideoNote', lang, {
+                    title: firstVideoLesson.title,
+                    duration: firstVideoLesson.duration,
+                  })}
                 </p>
               )}
             </div>
@@ -208,7 +224,7 @@ export default function CourseDetailPage() {
         <section className="panel p-6 space-y-3">
           <h2 className="type-md flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--color-saffron-500)]" />
-            What You Will Learn
+            {t('courseDetail.whatLearn', lang)}
           </h2>
           <ul className="space-y-2.5 text-sm text-[var(--color-ink-soft)]">
             {course.outcomes.map((outcome) => (
@@ -223,20 +239,23 @@ export default function CourseDetailPage() {
         <section className="panel p-6 space-y-3">
           <h2 className="type-md flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-[var(--color-peacock)]" />
-            Hands-on Projects & Syllabus Overview
+            {t('courseDetail.projectsOverview', lang)}
           </h2>
           {meta?.projects && meta.projects.length > 0 ? (
             <ul className="space-y-2 text-sm text-[var(--color-ink-soft)]">
               {meta.projects.map((proj) => (
                 <li key={proj} className="flex items-start gap-2.5">
-                  <span className="sticker mt-0.5">Project</span>
+                  <span className="sticker mt-0.5">{t('courseDetail.projectBadge', lang)}</span>
                   <span>{proj}</span>
                 </li>
               ))}
             </ul>
           ) : (
             <p className="text-sm text-[var(--color-ink-soft)]">
-              Includes {course.modules.length} structured modules and {allLessons.length} interactive lessons.
+              {t('courseDetail.includesOverview', lang, {
+                modules: course.modules.length,
+                lessons: allLessons.length,
+              })}
             </p>
           )}
         </section>
@@ -246,13 +265,16 @@ export default function CourseDetailPage() {
       <section className="panel p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="type-md">Full Course Syllabus</h2>
+            <h2 className="type-md">{t('courseDetail.fullSyllabus', lang)}</h2>
             <p className="text-xs text-[var(--color-ink-mute)]">
-              {course.modules.length} modules · {allLessons.length} lessons · Click any lesson to jump straight into the player
+              {t('courseDetail.syllabusSub', lang, {
+                modules: course.modules.length,
+                lessons: allLessons.length,
+              })}
             </p>
           </div>
           <button type="button" onClick={handleStartOrContinue} className="btn-primary py-2 text-xs">
-            Open Course Player
+            {t('courseDetail.openPlayer', lang)}
           </button>
         </div>
 
@@ -261,10 +283,10 @@ export default function CourseDetailPage() {
             <div key={mod.id} className="border border-[var(--color-ink-line)] rounded-xl overflow-hidden">
               <div className="px-4 py-3 bg-[var(--color-paper-dim)] flex items-center justify-between gap-2">
                 <h3 className="font-display text-lg font-semibold">
-                  Module {mIdx + 1}: {mod.title}
+                  {t('courseDetail.moduleHeading', lang, { num: mIdx + 1, title: mod.title })}
                 </h3>
                 <span className="text-xs text-[var(--color-ink-mute)]">
-                  {mod.lessons.length} lessons
+                  {t('courseDetail.lessonsCount', lang, { count: mod.lessons.length })}
                 </span>
               </div>
               <ul className="divide-y divide-[var(--color-ink-line)]">

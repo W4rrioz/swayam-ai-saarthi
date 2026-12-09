@@ -34,7 +34,7 @@ import {
   hasConfiguredAiKey,
   isAiError,
 } from '../lib/ai';
-import { SUPPORTED_LANGUAGES } from '../lib/i18n';
+import { SUPPORTED_LANGUAGES, t, type UiStringKey } from '../lib/i18n';
 import {
   addPlannerTask,
   loadCoachPlan,
@@ -78,28 +78,28 @@ function recordMarksheetOcrConsent(): void {
 
 type CoachTabId = 'overview' | 'subjects' | 'study-plan' | 'practice' | 'courses' | 'career';
 
-const TABS: Array<{ id: CoachTabId; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'subjects', label: 'Subjects' },
-  { id: 'study-plan', label: 'Study Plan' },
-  { id: 'practice', label: 'Practice' },
-  { id: 'courses', label: 'Courses' },
-  { id: 'career', label: 'Career Roadmap' },
+const TABS: Array<{ id: CoachTabId; labelKey: UiStringKey }> = [
+  { id: 'overview', labelKey: 'coach.tab.overview' },
+  { id: 'subjects', labelKey: 'coach.tab.subjects' },
+  { id: 'study-plan', labelKey: 'coach.tab.studyPlan' },
+  { id: 'practice', labelKey: 'coach.tab.practice' },
+  { id: 'courses', labelKey: 'coach.tab.courses' },
+  { id: 'career', labelKey: 'coach.tab.career' },
 ];
 
 const STAGE_OPTIONS: Array<{
   id: string;
-  label: string;
+  labelKey: UiStringKey;
   mode: CoachProfile['mode'];
   level: string;
 }> = [
-  { id: 'c8', label: 'Class 8', mode: 'school', level: 'Class 8' },
-  { id: 'c9', label: 'Class 9', mode: 'school', level: 'Class 9' },
-  { id: 'c10', label: 'Class 10 (Board)', mode: 'school', level: 'Class 10' },
-  { id: 'c11', label: 'Class 11', mode: 'school', level: 'Class 11' },
-  { id: 'c12', label: 'Class 12 (Board)', mode: 'school', level: 'Class 12' },
-  { id: 'college', label: 'College Student', mode: 'college', level: 'College' },
-  { id: 'career', label: 'Skill & Career Learner', mode: 'skill', level: 'Career Learner' },
+  { id: 'c8', labelKey: 'coach.stage.c8', mode: 'school', level: 'Class 8' },
+  { id: 'c9', labelKey: 'coach.stage.c9', mode: 'school', level: 'Class 9' },
+  { id: 'c10', labelKey: 'coach.stage.c10', mode: 'school', level: 'Class 10' },
+  { id: 'c11', labelKey: 'coach.stage.c11', mode: 'school', level: 'Class 11' },
+  { id: 'c12', labelKey: 'coach.stage.c12', mode: 'school', level: 'Class 12' },
+  { id: 'college', labelKey: 'coach.stage.college', mode: 'college', level: 'College' },
+  { id: 'career', labelKey: 'coach.stage.career', mode: 'skill', level: 'Career Learner' },
 ];
 
 const SUGGESTED_TOPICS = [
@@ -205,9 +205,14 @@ export function CoachPage() {
       setOcrConsentGiven(hasMarksheetOcrConsent());
       setShowOcrConsentModal(false);
     };
+    const syncLang = () => setLanguage(loadPreferences().language);
+    window.addEventListener('swayam:storage-updated', syncLang);
     window.addEventListener('swayam:session-reset', syncConsent);
+    window.addEventListener('swayam:session-reset', syncLang);
     return () => {
+      window.removeEventListener('swayam:storage-updated', syncLang);
       window.removeEventListener('swayam:session-reset', syncConsent);
+      window.removeEventListener('swayam:session-reset', syncLang);
       extractAbortRef.current?.abort();
       planAbortRef.current?.abort();
       stopSpeaking();
@@ -267,13 +272,9 @@ export function CoachPage() {
         setExtractError(res.error);
       }
       if (!res.usedFallback) {
-        setExtractNote(
-          `Extracted ${res.marks.length} subjects from your marksheet! Review or tweak any row below.`
-        );
+        setExtractNote(t('coach.extractSuccess', language, { count: res.marks.length }));
       } else {
-        setExtractNote(
-          'Marksheet OCR is unavailable right now. Your marks table was kept unchanged — please enter or adjust your marks manually below.'
-        );
+        setExtractNote(t('coach.extractUnavailable', language));
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -408,7 +409,7 @@ export function CoachPage() {
         notes: 'Added from AI Coach weekly schedule',
       });
     });
-    setPlannerAddedNotice('Weekly tasks added to your Study Planner!');
+    setPlannerAddedNotice(t('coach.plannerAdded', language));
     setTimeout(() => setPlannerAddedNotice(null), 4000);
   };
 
@@ -483,18 +484,17 @@ export function CoachPage() {
       {/* Header */}
       <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
-          <span className="kicker">Zero Login · Saved Locally</span>
-          <h1 className="type-xl">AI Student Study &amp; Career Coach</h1>
-          <p className="type-lede max-w-2xl">
-            Build a personalized weekly timetable, diagnose strong vs focus subjects from your
-            marksheet or manual scores, and map an educational roadmap.
-          </p>
+          <span className="kicker">{t('coach.kicker', language)}</span>
+          <h1 className="type-xl">{t('coach.title', language)}</h1>
+          <p className="type-lede max-w-2xl">{t('coach.subtitle', language)}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className={hasConfiguredAiKey() ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {hasConfiguredAiKey() ? 'Gemini Vision + Coach Ready' : 'Offline Template Mode'}
+            {hasConfiguredAiKey()
+              ? t('coach.visionReady', language)
+              : t('coach.offlineTemplateChip', language)}
           </span>
 
           {plan && (
@@ -507,7 +507,7 @@ export function CoachPage() {
               className="btn-ghost !py-2 !px-4 !text-xs"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {showWizard ? 'Back to My Plan' : 'Update Profile / Retake Wizard'}
+              {showWizard ? t('coach.backToPlan', language) : t('coach.updateProfile', language)}
             </button>
           )}
         </div>
@@ -515,13 +515,13 @@ export function CoachPage() {
 
       {/* 3-Step Guided Wizard */}
       {showWizard && (
-        <section className="panel p-5 sm:p-7 space-y-6" aria-label="Coach setup wizard">
+        <section className="panel p-5 sm:p-7 space-y-6" aria-label={t('coach.wizardAria', language)}>
           {/* Stepper Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--color-ink-line)]">
             {[
-              { step: 1 as const, label: '1. Class & Goal' },
-              { step: 2 as const, label: '2. Marksheet / Scores' },
-              { step: 3 as const, label: '3. Language & Weak Topics' },
+              { step: 1 as const, label: t('coach.step1Label', language) },
+              { step: 2 as const, label: t('coach.step2Label', language) },
+              { step: 3 as const, label: t('coach.step3Label', language) },
             ].map((item) => (
               <button
                 key={item.step}
@@ -541,14 +541,14 @@ export function CoachPage() {
           {wizardStep === 1 && (
             <div className="space-y-5">
               <div>
-                <h2 className="type-md">Who are we planning for?</h2>
+                <h2 className="type-md">{t('coach.step1Title', language)}</h2>
                 <p className="text-sm text-[var(--color-ink-soft)] mt-1">
-                  Select your current class or learning stage, target goal, and daily study time.
+                  {t('coach.step1Desc', language)}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <span className="datum">Class / Stage</span>
+                <span className="datum">{t('coach.classStage', language)}</span>
                 <div className="flex flex-wrap gap-2">
                   {STAGE_OPTIONS.map((opt) => (
                     <button
@@ -558,7 +558,7 @@ export function CoachPage() {
                       aria-pressed={level === opt.level && mode === opt.mode}
                       onClick={() => handleStageSelect(opt)}
                     >
-                      {opt.label}
+                      {t(opt.labelKey, language)}
                     </button>
                   ))}
                 </div>
@@ -570,13 +570,13 @@ export function CoachPage() {
                     htmlFor="coach-stream"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                   >
-                    Stream / Track (optional)
+                    {t('coach.streamLabel', language)}
                   </label>
                   <input
                     id="coach-stream"
                     type="text"
                     className="input"
-                    placeholder="e.g. Science (PCM/PCB), Commerce, Arts, Tech"
+                    placeholder={t('coach.streamPlaceholder', language)}
                     value={stream}
                     onChange={(e) => setStream(e.target.value)}
                   />
@@ -587,7 +587,7 @@ export function CoachPage() {
                     htmlFor="coach-hours"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                   >
-                    Daily Study Hours Available: {dailyHours} hrs/day
+                    {t('coach.dailyHours', language, { hours: dailyHours })}
                   </label>
                   <input
                     id="coach-hours"
@@ -607,13 +607,13 @@ export function CoachPage() {
                   htmlFor="coach-goal"
                   className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                 >
-                  Target Goal or Exam
+                  {t('coach.goalLabel', language)}
                 </label>
                 <input
                   id="coach-goal"
                   type="text"
                   className="input"
-                  placeholder="e.g. Score 90% in Class 10 Boards, learn Python + Maths"
+                  placeholder={t('coach.goalPlaceholder', language)}
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
                 />
@@ -625,7 +625,7 @@ export function CoachPage() {
                   onClick={() => setWizardStep(2)}
                   className="btn-primary"
                 >
-                  Next: Subject Marks
+                  {t('coach.nextMarks', language)}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -636,10 +636,9 @@ export function CoachPage() {
           {wizardStep === 2 && (
             <div className="space-y-5">
               <div>
-                <h2 className="type-md">Upload Marksheet or Enter Subject Scores</h2>
+                <h2 className="type-md">{t('coach.step2Title', language)}</h2>
                 <p className="text-sm text-[var(--color-ink-soft)] mt-1">
-                  Upload a photo of your report card for AI extraction (Gemini Vision when
-                  configured), or edit/add your subject marks directly.
+                  {t('coach.step2Desc', language)}
                 </p>
               </div>
 
@@ -648,14 +647,14 @@ export function CoachPage() {
                   <FileImage className="h-5 w-5 text-[var(--color-saffron-500)] shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-[var(--color-ink)]">
-                      Marksheet Photo Scan (Sent to Gemini only · Image never stored)
+                      {t('coach.ocrCardTitle', language)}
                     </p>
                     <p className="text-xs text-[var(--color-ink-soft)]">
-                      Supports JPG, PNG, WebP. Populates the editable marks table below; only extracted marks can be saved.
+                      {t('coach.ocrCardDesc', language)}
                     </p>
                     {ocrConsentGiven && (
                       <p className="text-[11px] text-[var(--color-ink-mute)] mt-0.5">
-                        Session upload consent recorded · Photos are discarded immediately after extraction.
+                        {t('coach.ocrConsentRecorded', language)}
                       </p>
                     )}
                   </div>
@@ -681,7 +680,7 @@ export function CoachPage() {
                     className="btn-ghost !py-2 !px-4 !text-xs cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5" />
-                    {extracting ? 'Scanning…' : 'Upload Marksheet'}
+                    {extracting ? t('coach.scanning', language) : t('coach.uploadMarksheet', language)}
                   </button>
                   {extracting && (
                     <button
@@ -689,7 +688,7 @@ export function CoachPage() {
                       onClick={handleCancelExtract}
                       className="btn-ghost !py-2 !px-3 !text-xs"
                     >
-                      Cancel
+                      {t('common.cancel', language)}
                     </button>
                   )}
                 </div>
@@ -698,34 +697,33 @@ export function CoachPage() {
               {showOcrConsentModal && !ocrConsentGiven && (
                 <div
                   role="region"
-                  aria-label="Marksheet photo scan consent"
+                  aria-label={t('coach.ocrConsentAria', language)}
                   className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)]/70 p-4 space-y-3 text-xs text-[var(--color-ink)]"
                 >
                   <div className="flex items-start gap-2.5">
                     <ShieldCheck className="h-4 w-4 text-[var(--color-saffron-600)] shrink-0 mt-0.5" />
                     <div className="space-y-1.5">
                       <p className="text-sm font-semibold">
-                        Permission needed before uploading your marksheet photo
+                        {t('coach.ocrConsentHeading', language)}
                       </p>
                       <ul className="list-disc pl-4 space-y-1 text-[var(--color-ink-soft)]">
                         <li>
-                          <strong>What is sent:</strong> The resized photo you choose, solely to
-                          read your subject names and marks.
+                          <strong>{t('coach.ocrWhatLabel', language)}</strong>{' '}
+                          {t('coach.ocrWhatText', language)}
                         </li>
                         <li>
-                          <strong>Where it goes:</strong> Sent to Google Gemini through our{' '}
-                          <code>/api/gemini</code> server (or directly if you saved your own API key
-                          in Settings).
+                          <strong>{t('coach.ocrWhereLabel', language)}</strong>{' '}
+                          {t('coach.ocrWherePart1', language)} <code>/api/gemini</code>{' '}
+                          {t('coach.ocrWherePart2', language)}
                         </li>
                         <li>
-                          <strong>We do not store the image:</strong> Neither our server nor this
-                          browser saves the image (not in state or <code>localStorage</code>). Only
-                          the extracted marks table may be saved with your plan.
+                          <strong>{t('coach.ocrNoStoreLabel', language)}</strong>{' '}
+                          {t('coach.ocrNoStorePart1', language)} <code>localStorage</code>
+                          {t('coach.ocrNoStorePart2', language)}
                         </li>
                       </ul>
                       <p className="text-[11px] text-[var(--color-ink-mute)]">
-                        Asked once per browser session. You can also type marks manually below without
-                        uploading any photo.
+                        {t('coach.ocrSessionNote', language)}
                       </p>
                     </div>
                   </div>
@@ -735,14 +733,14 @@ export function CoachPage() {
                       onClick={handleAcceptOcrConsent}
                       className="btn-primary !py-1.5 !px-3.5 !text-xs"
                     >
-                      I Understand — Choose Photo
+                      {t('coach.ocrAcceptBtn', language)}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowOcrConsentModal(false)}
                       className="btn-ghost !py-1.5 !px-3 !text-xs"
                     >
-                      Cancel — Enter Manually
+                      {t('coach.ocrDeclineBtn', language)}
                     </button>
                   </div>
                 </div>
@@ -758,25 +756,25 @@ export function CoachPage() {
 
               <div className="space-y-2.5">
                 <div className="grid grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] px-1">
-                  <span className="col-span-6">Subject</span>
-                  <span className="col-span-2">Scored</span>
-                  <span className="col-span-2">Max</span>
-                  <span className="col-span-2 text-right">Remove</span>
+                  <span className="col-span-6">{t('coach.colSubject', language)}</span>
+                  <span className="col-span-2">{t('coach.colScored', language)}</span>
+                  <span className="col-span-2">{t('coach.colMax', language)}</span>
+                  <span className="col-span-2 text-right">{t('common.remove', language)}</span>
                 </div>
 
                 {marks.map((m, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                     <input
                       type="text"
-                      aria-label={`Subject ${idx + 1}`}
+                      aria-label={t('coach.subjectNAria', language, { n: idx + 1 })}
                       className="input col-span-6 !py-2 !text-sm"
-                      placeholder="Subject name"
+                      placeholder={t('coach.subjectPlaceholder', language)}
                       value={m.subject}
                       onChange={(e) => handleUpdateMark(idx, 'subject', e.target.value)}
                     />
                     <input
                       type="number"
-                      aria-label={`Scored marks ${idx + 1}`}
+                      aria-label={t('coach.scoredNAria', language, { n: idx + 1 })}
                       className="input col-span-2 !py-2 !text-sm"
                       min={0}
                       max={m.max}
@@ -785,7 +783,7 @@ export function CoachPage() {
                     />
                     <input
                       type="number"
-                      aria-label={`Max marks ${idx + 1}`}
+                      aria-label={t('coach.maxNAria', language, { n: idx + 1 })}
                       className="input col-span-2 !py-2 !text-sm"
                       min={1}
                       value={m.max}
@@ -796,7 +794,9 @@ export function CoachPage() {
                         type="button"
                         onClick={() => handleRemoveMarkRow(idx)}
                         className="nav-icon"
-                        aria-label={`Remove ${m.subject || 'subject'}`}
+                        aria-label={t('coach.removeSubjectAria', language, {
+                          subject: m.subject || t('common.subject', language),
+                        })}
                       >
                         <Trash2 className="h-4 w-4 text-[var(--color-danger)]" />
                       </button>
@@ -810,7 +810,7 @@ export function CoachPage() {
                   className="btn-text !text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Add another subject
+                  {t('coach.addSubject', language)}
                 </button>
               </div>
 
@@ -821,14 +821,14 @@ export function CoachPage() {
                   className="btn-ghost"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Back
+                  {t('common.back', language)}
                 </button>
                 <button
                   type="button"
                   onClick={() => setWizardStep(3)}
                   className="btn-primary"
                 >
-                  Next: Language &amp; Topics
+                  {t('coach.nextLanguageTopics', language)}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -839,10 +839,9 @@ export function CoachPage() {
           {wizardStep === 3 && (
             <div className="space-y-5">
               <div>
-                <h2 className="type-md">Language &amp; Focus Topics</h2>
+                <h2 className="type-md">{t('coach.step3Title', language)}</h2>
                 <p className="text-sm text-[var(--color-ink-soft)] mt-1">
-                  Pick the language you want your coach plan in and select topics that need extra
-                  attention.
+                  {t('coach.step3Desc', language)}
                 </p>
               </div>
 
@@ -852,7 +851,7 @@ export function CoachPage() {
                     htmlFor="coach-lang"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                   >
-                    Preferred Language
+                    {t('coach.preferredLanguage', language)}
                   </label>
                   <select
                     id="coach-lang"
@@ -873,7 +872,7 @@ export function CoachPage() {
                     htmlFor="coach-mode"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                   >
-                    Course Mode
+                    {t('coach.courseMode', language)}
                   </label>
                   <select
                     id="coach-mode"
@@ -883,10 +882,10 @@ export function CoachPage() {
                       setLearningMode(e.target.value as CoachProfile['learningMode'])
                     }
                   >
-                    <option value="online">Online Self-Paced</option>
-                    <option value="hybrid">Hybrid</option>
-                    <option value="offline">Offline / Classroom</option>
-                    <option value="any">Any Mode</option>
+                    <option value="online">{t('coach.modeOnline', language)}</option>
+                    <option value="hybrid">{t('coach.modeHybrid', language)}</option>
+                    <option value="offline">{t('coach.modeOffline', language)}</option>
+                    <option value="any">{t('coach.modeAny', language)}</option>
                   </select>
                 </div>
 
@@ -895,7 +894,7 @@ export function CoachPage() {
                     htmlFor="coach-budget"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5"
                   >
-                    Course Filter
+                    {t('coach.courseFilter', language)}
                   </label>
                   <select
                     id="coach-budget"
@@ -903,14 +902,14 @@ export function CoachPage() {
                     value={budget}
                     onChange={(e) => setBudget(e.target.value as CoachProfile['budget'])}
                   >
-                    <option value="free">100% Free Courses Only</option>
-                    <option value="any">Show All Courses</option>
+                    <option value="free">{t('coach.budgetFree', language)}</option>
+                    <option value="any">{t('coach.budgetAny', language)}</option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-2.5">
-                <span className="datum">Weak Topics / Skill Interests</span>
+                <span className="datum">{t('coach.weakTopicsLabel', language)}</span>
                 <div className="flex flex-wrap gap-2">
                   {SUGGESTED_TOPICS.map((topic) => (
                     <button
@@ -942,7 +941,7 @@ export function CoachPage() {
                   <input
                     type="text"
                     className="input !py-2 !text-sm"
-                    placeholder="Add another weak topic or interest…"
+                    placeholder={t('coach.customTopicPlaceholder', language)}
                     value={customTopic}
                     onChange={(e) => setCustomTopic(e.target.value)}
                     onKeyDown={(e) => {
@@ -957,7 +956,7 @@ export function CoachPage() {
                     onClick={handleAddCustomTopic}
                     className="btn-ghost !py-2 !px-4 !text-xs shrink-0"
                   >
-                    Add
+                    {t('common.add', language)}
                   </button>
                 </div>
               </div>
@@ -971,7 +970,7 @@ export function CoachPage() {
                   className="btn-ghost"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Back
+                  {t('common.back', language)}
                 </button>
                 <div className="flex items-center gap-2">
                   {generating && (
@@ -980,7 +979,7 @@ export function CoachPage() {
                       onClick={handleCancelGeneratePlan}
                       className="btn-ghost"
                     >
-                      Cancel
+                      {t('common.cancel', language)}
                     </button>
                   )}
                   <button
@@ -990,7 +989,7 @@ export function CoachPage() {
                     className="btn-primary"
                   >
                     <Sparkles className="h-4 w-4" />
-                    {generating ? 'Building Your Plan…' : 'Generate AI Coach Plan'}
+                    {generating ? t('coach.buildingPlan', language) : t('coach.generatePlan', language)}
                   </button>
                 </div>
               </div>
@@ -1007,21 +1006,18 @@ export function CoachPage() {
             <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="chip !text-[11px] font-semibold">
-                  Offline template, not personalized by AI
+                  {t('coach.offlineTemplateBannerTitle', language)}
                 </span>
-                <span>
-                  Calculated from your entered marks using a standard study template. Add a Gemini
-                  API key in Settings for a personalized AI plan.
-                </span>
+                <span>{t('coach.offlineTemplateBannerDesc', language)}</span>
               </div>
               <Link to="/settings" className="btn-text !py-0 !text-xs">
-                Open Settings →
+                {t('coach.openSettingsLink', language)}
               </Link>
             </div>
           )}
 
           {/* Tab Navigation */}
-          <nav className="flex flex-wrap gap-2" aria-label="Coach workspace sections">
+          <nav className="flex flex-wrap gap-2" aria-label={t('coach.sectionsAria', language)}>
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -1030,7 +1026,7 @@ export function CoachPage() {
                 aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
               >
-                {tab.label}
+                {t(tab.labelKey, language)}
                 {tab.id === 'study-plan' && (
                   <span className="ml-1 text-[11px] opacity-75">
                     ({weeklyCompletedCount}/{plan.weeklySchedule.length})
@@ -1047,8 +1043,8 @@ export function CoachPage() {
                 <div className="panel p-5 lg:col-span-2 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <span className="datum">Coach Snapshot · {level}</span>
-                      <h2 className="type-md mt-1">Your Personalized Study Blueprint</h2>
+                      <span className="datum">{t('coach.snapshotLabel', language, { level })}</span>
+                      <h2 className="type-md mt-1">{t('coach.blueprintHeading', language)}</h2>
                     </div>
                     {isTtsSupported() && (
                       <button
@@ -1058,11 +1054,11 @@ export function CoachPage() {
                       >
                         {isSpeaking ? (
                           <>
-                            <Square className="h-3.5 w-3.5" /> Stop
+                            <Square className="h-3.5 w-3.5" /> {t('common.stop', language)}
                           </>
                         ) : (
                           <>
-                            <Volume2 className="h-3.5 w-3.5" /> Listen
+                            <Volume2 className="h-3.5 w-3.5" /> {t('common.speak', language)}
                           </>
                         )}
                       </button>
@@ -1082,19 +1078,19 @@ export function CoachPage() {
 
                 <div className="panel p-5 flex flex-col justify-between gap-4">
                   <div>
-                    <span className="datum">Academic Score</span>
+                    <span className="datum">{t('coach.academicScore', language)}</span>
                     <div className="stat-figure mt-2">
                       {plan.snapshot.overallPercent !== null
                         ? `${plan.snapshot.overallPercent}%`
-                        : 'Skill Track'}
+                        : t('coach.skillTrack', language)}
                     </div>
                     <p className="text-xs text-[var(--color-ink-mute)] mt-1">
-                      Across {plan.subjects.length} evaluated subjects
+                      {t('coach.acrossSubjects', language, { count: plan.subjects.length })}
                     </p>
                   </div>
 
                   <div className="space-y-1.5">
-                    <span className="datum">Top Strengths</span>
+                    <span className="datum">{t('coach.topStrengths', language)}</span>
                     <div className="flex flex-wrap gap-1.5">
                       {plan.strengths.map((st, idx) => (
                         <span key={idx} className="chip-accent">
@@ -1110,7 +1106,7 @@ export function CoachPage() {
                 <div className="panel p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <Target className="h-4 w-4 text-[var(--color-saffron-500)]" />
-                    <h3 className="text-base font-semibold">Priority Next Actions</h3>
+                    <h3 className="text-base font-semibold">{t('coach.priorityActions', language)}</h3>
                   </div>
                   <ul className="space-y-2.5 text-sm text-[var(--color-ink-soft)]">
                     {plan.nextActions.map((act, i) => (
@@ -1127,7 +1123,7 @@ export function CoachPage() {
                 <div className="panel p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <CalendarCheck className="h-4 w-4 text-[var(--color-peacock)]" />
-                    <h3 className="text-base font-semibold">Time Management Habits</h3>
+                    <h3 className="text-base font-semibold">{t('coach.timeManagement', language)}</h3>
                   </div>
                   <ul className="space-y-2 text-sm text-[var(--color-ink-soft)] list-disc pl-5">
                     {plan.timeManagement.map((tip, i) => (
@@ -1146,10 +1142,10 @@ export function CoachPage() {
                 {plan.subjects.map((sub) => {
                   const bandLabel =
                     sub.band === 'strong'
-                      ? 'Strong'
+                      ? t('coach.bandStrong', language)
                       : sub.band === 'steady'
-                        ? 'Steady'
-                        : 'Focus Needed';
+                        ? t('coach.bandSteady', language)
+                        : t('coach.bandFocus', language);
                   const barColor =
                     sub.band === 'strong'
                       ? 'bg-[var(--color-emeraldx-500)]'
@@ -1179,10 +1175,10 @@ export function CoachPage() {
 
                       <div className="flex items-center justify-between text-xs text-[var(--color-ink-mute)]">
                         <span>
-                          Score: {sub.scored} / {sub.max}
+                          {t('coach.scoreLine', language, { scored: sub.scored, max: sub.max })}
                         </span>
                         <Link to="/sarthi" className="btn-text !py-0 !text-xs">
-                          Ask Sarthi →
+                          {t('coach.askSarthiArrow', language)}
                         </Link>
                       </div>
 
@@ -1196,7 +1192,7 @@ export function CoachPage() {
                 <div className="panel p-5 space-y-4">
                   <div className="flex items-center gap-2">
                     <BarChart3 className="h-4 w-4 text-[var(--color-saffron-500)]" />
-                    <h3 className="text-base font-semibold">Priority Focus Areas</h3>
+                    <h3 className="text-base font-semibold">{t('coach.priorityFocusAreas', language)}</h3>
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-2">
@@ -1207,7 +1203,7 @@ export function CoachPage() {
                         </h4>
                         <p className="text-xs text-[var(--color-ink-soft)]">{area.why}</p>
                         <p className="text-xs font-medium text-[var(--color-saffron-700)]">
-                          First step: {area.firstStep}
+                          {t('coach.firstStep', language)} {area.firstStep}
                         </p>
                       </div>
                     ))}
@@ -1222,9 +1218,12 @@ export function CoachPage() {
             <div className="panel p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="datum">Weekly Routine · Saved on Device</span>
+                  <span className="datum">{t('coach.weeklyRoutineEyebrow', language)}</span>
                   <h2 className="type-md mt-0.5">
-                    7-Day Study Checklist ({weeklyCompletedCount}/{plan.weeklySchedule.length} done)
+                    {t('coach.weeklyChecklistHeading', language, {
+                      done: weeklyCompletedCount,
+                      total: plan.weeklySchedule.length,
+                    })}
                   </h2>
                 </div>
 
@@ -1234,7 +1233,7 @@ export function CoachPage() {
                   className="btn-ghost !py-2 !px-4 !text-xs"
                 >
                   <CalendarCheck className="h-3.5 w-3.5" />
-                  Add Week to Exam Planner
+                  {t('coach.addWeekPlanner', language)}
                 </button>
               </div>
 
@@ -1242,7 +1241,7 @@ export function CoachPage() {
                 <div className="rounded-lg border border-[var(--color-emeraldx-500)] bg-[var(--color-emeraldx-500)]/10 px-3 py-2 text-xs font-medium text-[var(--color-ink)] flex items-center justify-between">
                   <span>{plannerAddedNotice}</span>
                   <Link to="/planner" className="btn-text !py-0 !text-xs">
-                    Open Planner →
+                    {t('coach.openPlannerLink', language)}
                   </Link>
                 </div>
               )}
@@ -1261,7 +1260,9 @@ export function CoachPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="datum">{slot.day}</span>
-                        <span className="chip !text-[11px]">{slot.minutes} min</span>
+                        <span className="chip !text-[11px]">
+                          {slot.minutes} {t('common.min', language)}
+                        </span>
                       </div>
 
                       <div className="flex items-start gap-2.5">
@@ -1296,11 +1297,13 @@ export function CoachPage() {
               <div className="lg:col-span-7 panel p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <span className="datum">Class {recommendedChapters.clsLevel} Chapters</span>
-                    <h2 className="type-md mt-0.5">Recommended Chapters to Practise</h2>
+                    <span className="datum">
+                      {t('coach.classChaptersKicker', language, { level: recommendedChapters.clsLevel })}
+                    </span>
+                    <h2 className="type-md mt-0.5">{t('coach.recommendedChapters', language)}</h2>
                   </div>
                   <Link to="/my-class" className="btn-text !text-xs">
-                    All Chapters →
+                    {t('coach.allChaptersLink', language)}
                   </Link>
                 </div>
 
@@ -1308,23 +1311,23 @@ export function CoachPage() {
                   {recommendedChapters.chapters.map((ch) => (
                     <div key={ch.id} className="card-flat p-3.5 space-y-2">
                       <span className="chip !text-[11px]">
-                        Class {ch.level} · {ch.subject}
+                        {t('common.classLabel', language)} {ch.level} · {ch.subject}
                       </span>
                       <h3 className="text-sm font-semibold">
-                        Ch {ch.number}: {ch.title}
+                        {t('common.chapterShort', language)} {ch.number}: {ch.title}
                       </h3>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <Link
                           to={`/sarthi?chapter=${encodeURIComponent(ch.id)}`}
                           className="btn-primary !py-1.5 !px-3 !text-xs"
                         >
-                          Tutor &amp; Quiz
+                          {t('coach.tutorAndQuiz', language)}
                         </Link>
                         <Link
                           to={`/my-class?chapter=${encodeURIComponent(ch.id)}`}
                           className="btn-ghost !py-1.5 !px-3 !text-xs"
                         >
-                          Notes &amp; Video
+                          {t('coach.notesAndVideo', language)}
                         </Link>
                       </div>
                     </div>
@@ -1334,8 +1337,8 @@ export function CoachPage() {
 
               <div className="lg:col-span-5 panel p-5 space-y-4">
                 <div>
-                  <span className="datum">Quick Study Drill</span>
-                  <h2 className="type-md mt-0.5">Coach Check-In Quiz</h2>
+                  <span className="datum">{t('coach.quickStudyDrill', language)}</span>
+                  <h2 className="type-md mt-0.5">{t('coach.checkInQuiz', language)}</h2>
                 </div>
 
                 <div className="space-y-4">
@@ -1397,11 +1400,11 @@ export function CoachPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="datum">Matched From स्वYAM Catalog</span>
-                  <h2 className="type-md mt-0.5">Courses Aligned With Your Plan</h2>
+                  <span className="datum">{t('coach.matchedCatalog', language)}</span>
+                  <h2 className="type-md mt-0.5">{t('coach.alignedCourses', language)}</h2>
                 </div>
                 <Link to="/courses" className="btn-text !text-xs">
-                  Browse all 40 courses →
+                  {t('coach.browseAll40', language)}
                 </Link>
               </div>
 
@@ -1434,13 +1437,13 @@ export function CoachPage() {
                             to={`/courses/${course.slug}`}
                             className="btn-ghost !py-1.5 !px-3 !text-xs"
                           >
-                            Syllabus
+                            {t('coach.syllabus', language)}
                           </Link>
                           <Link
                             to={`/learn/${course.slug}`}
                             className="btn-primary !py-1.5 !px-3 !text-xs"
                           >
-                            Start
+                            {t('coach.start', language)}
                           </Link>
                         </div>
                       </div>
@@ -1457,11 +1460,10 @@ export function CoachPage() {
               <div className="panel p-5 space-y-2">
                 <div className="flex items-center gap-2">
                   <Compass className="h-5 w-5 text-[var(--color-saffron-500)]" />
-                  <h2 className="type-md">Educational &amp; Skill Trajectory</h2>
+                  <h2 className="type-md">{t('coach.trajectoryHeading', language)}</h2>
                 </div>
                 <p className="text-sm text-[var(--color-ink-soft)]">
-                  Explore long-term learning tracks that match your current strengths and goals.
-                  Pick one track to start a self-paced skill roadmap with Skill Mentor.
+                  {t('coach.trajectoryDesc', language)}
                 </p>
               </div>
 
@@ -1478,7 +1480,7 @@ export function CoachPage() {
                     </div>
 
                     <div className="tonal p-3 space-y-2">
-                      <span className="datum">Next Learning Milestone</span>
+                      <span className="datum">{t('coach.nextMilestone', language)}</span>
                       <p className="text-xs font-medium text-[var(--color-ink)]">
                         {path.nextStep}
                       </p>
@@ -1492,17 +1494,17 @@ export function CoachPage() {
                   <Layers className="h-5 w-5 text-[var(--color-peacock)] shrink-0 mt-0.5" />
                   <div>
                     <h3 className="text-base font-semibold">
-                      Ready to practise a skill module-by-module?
+                      {t('coach.mentorPromptHeading', language)}
                     </h3>
                     <p className="text-xs text-[var(--color-ink-soft)]">
-                      Open Self-Paced Skill Mentor for 22 guided roadmaps or enter any custom skill.
+                      {t('coach.mentorPromptDesc', language)}
                     </p>
                   </div>
                 </div>
                 <div className="flex gap-2">
                   <Link to="/mentor" className="btn-primary !py-2 !px-4 !text-xs">
                     <BookOpen className="h-3.5 w-3.5" />
-                    Open Skill Mentor
+                    {t('coach.openSkillMentor', language)}
                   </Link>
                 </div>
               </div>
