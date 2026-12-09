@@ -487,16 +487,60 @@ export default function SettingsPage() {
         )}
       </section>
 
-      {/* Reset All Learning Progress */}
-      <section className="card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Device Storage & Privacy */}
+      <section className="card p-6 space-y-5">
+        <div>
+          <p className="datum">Device Storage &amp; Privacy</p>
+          <h2 className="type-md mt-0.5">How Your Study Data &amp; AI Requests Work</h2>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              Sent to AI (Google Gemini)
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              Only the question you type (plus up to 6 recent chat turns), selected chapter/skill
+              context, Coach marks/goals when generating a plan, or a marksheet photo after your
+              session consent. Requests go via <code>/api/gemini</code> to Google Gemini with no
+              login or account. Marksheet photos are <strong>never stored</strong> on our server or
+              in this browser.
+            </p>
+          </div>
+
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              Stored Locally on This Device
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              Saved in browser <code>localStorage</code>: enrolled courses, completed lessons,
+              notes, bookmarks, quiz scores, cached chapter packs, Mistakes Notebook, Coach
+              profile/plan, Skill Mentor plans, Planner tasks, Sarthi chat history, Helper count,
+              and theme/language/accessibility settings. Marksheet upload consent lives in{' '}
+              <code>sessionStorage</code> for the current tab only.
+            </p>
+          </div>
+
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              Personal BYO API Key
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              If you add your own Gemini API key above, it is stored{' '}
+              <strong>in this browser only</strong> inside <code>swayam-preferences</code> and is
+              never sent to our server. Requests then go directly from your browser to Google
+              Gemini. Avoid saving a personal key on shared or cyber-café computers.
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--color-ink-line)] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="datum">Device Storage &amp; Privacy</p>
-            <h2 className="type-md mt-0.5">Reset All Learning Progress</h2>
+            <h3 className="type-md">Reset All Learning Progress</h3>
             <p className="text-xs text-[var(--color-ink-soft)] mt-1">
               Currently storing {countLearnerSessionKeys()} local records ({progress.enrolledCourseSlugs.length}{' '}
               courses, {progress.completedLessonIds.length} completed lessons,{' '}
-              {progress.badges.length} badges). Theme and language stay saved.
+              {progress.badges.length} badges). Theme, language, and BYO API key stay untouched unless cleared above.
             </p>
           </div>
 

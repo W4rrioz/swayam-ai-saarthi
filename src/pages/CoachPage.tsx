@@ -13,6 +13,7 @@ import {
   Layers,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Square,
   Target,
@@ -21,6 +22,7 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
@@ -51,6 +53,28 @@ import type {
 } from '../types/app';
 
 const COACH_CHECKLIST_KEY = 'swayam-coach-weekly-done';
+const MARKSHEET_OCR_CONSENT_KEY = 'swayam-marksheet-ocr-consent';
+
+function hasMarksheetOcrConsent(): boolean {
+  try {
+    return (
+      typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem(MARKSHEET_OCR_CONSENT_KEY) === 'granted'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function recordMarksheetOcrConsent(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(MARKSHEET_OCR_CONSENT_KEY, 'granted');
+    }
+  } catch {
+    // ignore storage errors cleanly
+  }
+}
 
 type CoachTabId = 'overview' | 'subjects' | 'study-plan' | 'practice' | 'courses' | 'career';
 
@@ -139,6 +163,11 @@ export function CoachPage() {
   const [extracting, setExtracting] = useState<boolean>(false);
   const [extractNote, setExtractNote] = useState<string | null>(null);
   const [extractError, setExtractError] = useState<AiError | null>(null);
+  const [ocrConsentGiven, setOcrConsentGiven] = useState<boolean>(() =>
+    hasMarksheetOcrConsent()
+  );
+  const [showOcrConsentModal, setShowOcrConsentModal] = useState<boolean>(false);
+  const marksheetInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step 3 state
   const [language, setLanguage] = useState<LanguageCode>(
@@ -172,7 +201,13 @@ export function CoachPage() {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
   useEffect(() => {
+    const syncConsent = () => {
+      setOcrConsentGiven(hasMarksheetOcrConsent());
+      setShowOcrConsentModal(false);
+    };
+    window.addEventListener('swayam:session-reset', syncConsent);
     return () => {
+      window.removeEventListener('swayam:session-reset', syncConsent);
       extractAbortRef.current?.abort();
       planAbortRef.current?.abort();
       stopSpeaking();
@@ -190,8 +225,29 @@ export function CoachPage() {
     setExtracting(false);
   };
 
+  const handleRequestMarksheetUpload = () => {
+    if (extracting) return;
+    if (hasMarksheetOcrConsent()) {
+      setOcrConsentGiven(true);
+      marksheetInputRef.current?.click();
+      return;
+    }
+    setShowOcrConsentModal(true);
+  };
+
+  const handleAcceptOcrConsent = () => {
+    recordMarksheetOcrConsent();
+    setOcrConsentGiven(true);
+    setShowOcrConsentModal(false);
+    marksheetInputRef.current?.click();
+  };
+
   const handleUploadMarksheet = async (file: File | undefined) => {
     if (!file || extracting) return;
+    if (!hasMarksheetOcrConsent()) {
+      setShowOcrConsentModal(true);
+      return;
+    }
     extractAbortRef.current?.abort();
     const controller = new AbortController();
     extractAbortRef.current = controller;
@@ -592,30 +648,41 @@ export function CoachPage() {
                   <FileImage className="h-5 w-5 text-[var(--color-saffron-500)] shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-[var(--color-ink)]">
-                      Marksheet Photo Scan (Private on your device)
+                      Marksheet Photo Scan (Sent to Gemini only · Image never stored)
                     </p>
                     <p className="text-xs text-[var(--color-ink-soft)]">
-                      Supports JPG, PNG, WebP. Populates the editable table below.
+                      Supports JPG, PNG, WebP. Populates the editable marks table below; only extracted marks can be saved.
                     </p>
+                    {ocrConsentGiven && (
+                      <p className="text-[11px] text-[var(--color-ink-mute)] mt-0.5">
+                        Session upload consent recorded · Photos are discarded immediately after extraction.
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <label className="btn-ghost !py-2 !px-4 !text-xs cursor-pointer">
+                  <input
+                    ref={marksheetInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    disabled={extracting}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadMarksheet(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRequestMarksheetUpload}
+                    disabled={extracting}
+                    className="btn-ghost !py-2 !px-4 !text-xs cursor-pointer"
+                  >
                     <Upload className="h-3.5 w-3.5" />
                     {extracting ? 'Scanning…' : 'Upload Marksheet'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="sr-only"
-                      disabled={extracting}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        void handleUploadMarksheet(file);
-                      }}
-                    />
-                  </label>
+                  </button>
                   {extracting && (
                     <button
                       type="button"
@@ -627,6 +694,59 @@ export function CoachPage() {
                   )}
                 </div>
               </div>
+
+              {showOcrConsentModal && !ocrConsentGiven && (
+                <div
+                  role="region"
+                  aria-label="Marksheet photo scan consent"
+                  className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)]/70 p-4 space-y-3 text-xs text-[var(--color-ink)]"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck className="h-4 w-4 text-[var(--color-saffron-600)] shrink-0 mt-0.5" />
+                    <div className="space-y-1.5">
+                      <p className="text-sm font-semibold">
+                        Permission needed before uploading your marksheet photo
+                      </p>
+                      <ul className="list-disc pl-4 space-y-1 text-[var(--color-ink-soft)]">
+                        <li>
+                          <strong>What is sent:</strong> The resized photo you choose, solely to
+                          read your subject names and marks.
+                        </li>
+                        <li>
+                          <strong>Where it goes:</strong> Sent to Google Gemini through our{' '}
+                          <code>/api/gemini</code> server (or directly if you saved your own API key
+                          in Settings).
+                        </li>
+                        <li>
+                          <strong>We do not store the image:</strong> Neither our server nor this
+                          browser saves the image (not in state or <code>localStorage</code>). Only
+                          the extracted marks table may be saved with your plan.
+                        </li>
+                      </ul>
+                      <p className="text-[11px] text-[var(--color-ink-mute)]">
+                        Asked once per browser session. You can also type marks manually below without
+                        uploading any photo.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAcceptOcrConsent}
+                      className="btn-primary !py-1.5 !px-3.5 !text-xs"
+                    >
+                      I Understand — Choose Photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowOcrConsentModal(false)}
+                      className="btn-ghost !py-1.5 !px-3 !text-xs"
+                    >
+                      Cancel — Enter Manually
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <AiErrorBanner error={extractError} onDismiss={() => setExtractError(null)} />
 
@@ -1388,6 +1508,11 @@ export function CoachPage() {
               </div>
             </div>
           )}
+
+          <AiDisclaimer
+            language={language}
+            className="pt-3 border-t border-[var(--color-ink-line)]"
+          />
         </div>
       )}
     </div>

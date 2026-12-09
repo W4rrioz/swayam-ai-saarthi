@@ -340,6 +340,24 @@ export const UI_STRINGS = {
     bn: 'লগইন ছাড়াই · আপনার ডিভাইসে সংরক্ষিত',
     mr: 'लॉगिन नाही · डेटा फक्त तुमच्या डिव्हाइसवर',
   },
+  // AI Safety & Accuracy
+  // English and Hindi verified; other 11 languages intentionally fall back to English
+  // pending native-speaker review.
+  'ai.disclaimer': {
+    en: 'AI can make mistakes. Check with your textbook or teacher.',
+    hi: 'AI से गलतियाँ हो सकती हैं। अपनी पाठ्यपुस्तक या शिक्षक से जाँच करें।',
+    bn: 'AI can make mistakes. Check with your textbook or teacher.',
+    mr: 'AI can make mistakes. Check with your textbook or teacher.',
+    te: 'AI can make mistakes. Check with your textbook or teacher.',
+    ta: 'AI can make mistakes. Check with your textbook or teacher.',
+    gu: 'AI can make mistakes. Check with your textbook or teacher.',
+    kn: 'AI can make mistakes. Check with your textbook or teacher.',
+    ml: 'AI can make mistakes. Check with your textbook or teacher.',
+    pa: 'AI can make mistakes. Check with your textbook or teacher.',
+    or: 'AI can make mistakes. Check with your textbook or teacher.',
+    as: 'AI can make mistakes. Check with your textbook or teacher.',
+    ur: 'AI can make mistakes. Check with your textbook or teacher.',
+  },
 } as const;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

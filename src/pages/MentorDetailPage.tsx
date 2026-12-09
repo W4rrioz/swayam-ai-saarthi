@@ -30,6 +30,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import { COURSES } from '../data/courses';
 import {
@@ -948,7 +949,7 @@ export function MentorDetailPage() {
 
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
 
-          {(planFallback || !plan?.isAiCustom) && (
+              {(planFallback || !plan?.isAiCustom) && (
             <div className="tonal px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
               <span>
                 <strong className="text-[var(--color-ink)]">
@@ -962,6 +963,9 @@ export function MentorDetailPage() {
                 .
               </span>
             </div>
+          )}
+          {plan?.isAiCustom && !planFallback && (
+            <AiDisclaimer language={language} />
           )}
         </form>
       </header>
@@ -1644,6 +1648,7 @@ export function MentorDetailPage() {
               </form>
 
               {voiceError && <p className="text-xs text-[var(--color-danger)]">{voiceError}</p>}
+              <AiDisclaimer language={language} />
             </div>
 
             {/* Matching Courses from Catalog */}

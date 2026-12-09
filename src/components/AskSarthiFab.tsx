@@ -16,6 +16,7 @@ import {
   Calendar,
   Bot,
 } from 'lucide-react';
+import AiDisclaimer from './AiDisclaimer';
 import AiErrorBanner from './AiErrorBanner';
 import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
 import { AiError, askSarthiChat, getFriendlyAiErrorMessage, isAiError } from '../lib/ai';
@@ -575,6 +576,7 @@ export default function AskSarthiFab() {
                   <Send className="h-4 w-4" />
                 </button>
               </div>
+              <AiDisclaimer language={language} className="text-center" />
             </form>
           </div>
         </div>

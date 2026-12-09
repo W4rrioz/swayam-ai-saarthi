@@ -25,6 +25,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
@@ -859,6 +860,7 @@ export default function LearnPage() {
                     Send
                   </button>
                 </form>
+                <AiDisclaimer language={language} />
               </div>
             )}
 

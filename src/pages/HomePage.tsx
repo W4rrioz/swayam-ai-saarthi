@@ -31,6 +31,7 @@ import {
   getSubjectsForLevel,
 } from '../data/classData';
 import { COURSES, getCourseMeta } from '../data/courses';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
@@ -810,6 +811,7 @@ export default function HomePage() {
                 Ask / Explain
               </button>
             </div>
+            <AiDisclaimer language={lang} />
           </form>
         </div>
       </section>

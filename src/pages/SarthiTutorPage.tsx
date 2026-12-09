@@ -15,6 +15,7 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
@@ -845,6 +846,7 @@ export function SarthiTutorPage() {
               {voiceError && (
                 <p className="text-xs text-[var(--color-danger)]">{voiceError}</p>
               )}
+              <AiDisclaimer language={language} />
             </form>
           </div>
         </section>
@@ -1066,6 +1068,7 @@ export function SarthiTutorPage() {
                     </>
                   )}
                 </div>
+                <AiDisclaimer language={language} className="pt-2 border-t border-[var(--color-ink-line)]" />
               </>
             )}
           </div>

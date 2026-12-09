@@ -14,6 +14,7 @@ import type {
 import { buildStarterSkillPlan } from '../data/skills';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  GEMINI_SAFETY_SETTINGS,
   MAX_HISTORY_ITEM_LENGTH,
   MAX_HISTORY_ITEMS,
   MAX_IMAGE_BASE64_LENGTH,
@@ -358,6 +359,7 @@ async function executeGeminiOnce(
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: built.systemPrompt }] },
           contents: [{ role: 'user', parts }],
+          safetySettings: GEMINI_SAFETY_SETTINGS,
           generationConfig,
         }),
         signal: attemptSignal,

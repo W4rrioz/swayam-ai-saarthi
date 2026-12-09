@@ -23,6 +23,7 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
@@ -1181,6 +1182,7 @@ export default function MyClassPage() {
                       Send
                     </button>
                   </form>
+                  <AiDisclaimer language={language} />
                 </div>
               )}
 
@@ -1261,6 +1263,7 @@ export default function MyClassPage() {
                         </div>
                       ))}
                     </div>
+                    <AiDisclaimer language={language} />
                   </div>
                 ) : (
                   <div className="tonal p-4 space-y-2 text-xs text-[var(--color-ink-soft)]">

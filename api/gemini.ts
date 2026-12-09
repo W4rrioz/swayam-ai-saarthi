@@ -1,6 +1,7 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import {
+  GEMINI_SAFETY_SETTINGS,
   MAX_REQUEST_BODY_BYTES,
   PromptValidationError,
   buildPrompt,
@@ -288,6 +289,7 @@ export async function handleGeminiRequest(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: built.systemPrompt }] },
         contents: [{ role: 'user', parts }],
+        safetySettings: GEMINI_SAFETY_SETTINGS,
         generationConfig,
       }),
       signal: upstreamController.signal,
