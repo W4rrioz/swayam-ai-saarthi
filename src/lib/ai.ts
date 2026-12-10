@@ -29,6 +29,7 @@ import {
   detectCrisis,
   detectPayloadCrisis,
 } from '../../shared/safety';
+import { getAccessTokenForApi } from './auth';
 import { hasValidAiConsent } from './consent';
 import { loadCachedChapterPack } from './storage';
 
@@ -356,11 +357,17 @@ async function executeGeminiOnce(
     });
   }
 
+  const accessToken = await getAccessTokenForApi();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+
   let res: Response;
   try {
     res = await fetch('/api/gemini', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ action, payload }),
       signal: attemptSignal,
     });

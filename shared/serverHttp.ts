@@ -37,6 +37,7 @@ const DEFAULT_AI_DAILY_REQUEST_CAP = 3000;
 // Schools, cyber cafés, and mobile carriers share public IPs across many students,
 // so the owner may need to raise AI_DAILY_PER_IP_CAP in production.
 const DEFAULT_AI_DAILY_PER_IP_CAP = 400;
+const DEFAULT_AI_DAILY_PER_USER_CAP = 100;
 const DAILY_KEY_TTL_SECONDS = 90_000; // ~25 hours so UTC-day counters outlive the full day safely
 
 const utf8Encoder = new TextEncoder();
@@ -268,7 +269,7 @@ export async function enforceRateLimit(
   req: VercelRequestLike,
   res: VercelResponseLike,
   limiter: RateLimiter,
-  options?: { requireDistributedInProd?: boolean }
+  options?: { requireDistributedInProd?: boolean; identifierOverride?: string }
 ): Promise<boolean> {
   if (
     options?.requireDistributedInProd &&
@@ -283,9 +284,9 @@ export async function enforceRateLimit(
     return false;
   }
 
-  const clientIp = getClientIp(req);
-  const hashedIp = await hashClientIp(clientIp);
-  const rate = await limiter.checkRateLimit(hashedIp);
+  const identifier =
+    options?.identifierOverride ?? (await hashClientIp(getClientIp(req)));
+  const rate = await limiter.checkRateLimit(identifier);
   if (rate.success) return true;
 
   const retryAfterSeconds = Math.max(1, Math.ceil((rate.reset - Date.now()) / 1000));
@@ -299,6 +300,7 @@ export async function enforceRateLimit(
 
 const memoryDailyCounters = new Map<string, number>();
 const memoryPerIpDailyCounters = new Map<string, number>();
+const memoryPerUserDailyCounters = new Map<string, number>();
 
 export function secondsUntilNextUtcMidnight(nowMs = Date.now()): number {
   const now = new Date(nowMs);
@@ -344,17 +346,26 @@ async function incrementDailyCounter(
 }
 
 /**
- * Enforces first a per-client UTC-day ceiling (`AI_DAILY_PER_IP_CAP`, default 400, keyed by salted
- * IP hash + UTC date), and only if that passes, increments and enforces the global UTC-day
- * ceiling (`AI_DAILY_REQUEST_CAP`, default 3000).
+ * Enforces UTC-day AI ceilings before calling the upstream provider:
+ * - For verified active signed-in users: enforces per-user daily cap (`AI_DAILY_PER_USER_CAP`, default 100)
+ *   plus a looser shared-IP backstop so schools/labs sharing an IP are not blocked.
+ * - For guests (unauthenticated, invalid/expired token, unverified email, or pending_guardian):
+ *   enforces the per-IP daily cap (`AI_DAILY_PER_IP_CAP`, default 400).
+ * - Finally increments and enforces the global UTC-day cap (`AI_DAILY_REQUEST_CAP`, default 3000).
  */
 export async function enforceDailyAiCap(
   res: VercelResponseLike,
-  req?: VercelRequestLike
+  req?: VercelRequestLike,
+  options?: { verifiedActiveUserId?: string }
 ): Promise<boolean> {
   const perIpCap = resolvePositiveIntEnv(
     process.env.AI_DAILY_PER_IP_CAP,
     DEFAULT_AI_DAILY_PER_IP_CAP,
+    0
+  );
+  const perUserCap = resolvePositiveIntEnv(
+    process.env.AI_DAILY_PER_USER_CAP,
+    DEFAULT_AI_DAILY_PER_USER_CAP,
     0
   );
   const globalCap = resolvePositiveIntEnv(
@@ -364,18 +375,57 @@ export async function enforceDailyAiCap(
   );
   const utcDay = new Date().toISOString().slice(0, 10);
   const clientHash = await hashClientIp(getClientIp(req ?? {}));
-  const perIpKey = `swayam:ai:daily:ip:${clientHash}:${utcDay}`;
 
-  const ipCount = await incrementDailyCounter(perIpKey, memoryPerIpDailyCounters, utcDay);
-  if (ipCount > perIpCap) {
-    const retryAfter = secondsUntilNextUtcMidnight();
-    res.setHeader('Retry-After', String(retryAfter));
-    res.status(429).json({
-      error:
-        "Your network has used today's shared AI question limit. Offline chapter notes and quizzes still work — please try again tomorrow.",
-      code: 'RATE_LIMITED',
-    });
-    return false;
+  if (options?.verifiedActiveUserId) {
+    const userHash = await hmacServerIdentifier('user', options.verifiedActiveUserId, 24);
+    const perUserKey = `swayam:ai:daily:user:${userHash}:${utcDay}`;
+    const userCount = await incrementDailyCounter(
+      perUserKey,
+      memoryPerUserDailyCounters,
+      utcDay
+    );
+    if (userCount > perUserCap) {
+      const retryAfter = secondsUntilNextUtcMidnight();
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error:
+          "You have reached today's personal AI question limit. Offline chapter notes and quizzes still work — please try again tomorrow.",
+        code: 'RATE_LIMITED',
+      });
+      return false;
+    }
+
+    // Looser shared-IP backstop (5x guest IP cap or min 2000) for schools/cyber cafés.
+    const looserIpDailyCap = Math.max(perIpCap * 5, 2000);
+    const looserIpKey = `swayam:ai:daily:schoolip:${clientHash}:${utcDay}`;
+    const looserIpCount = await incrementDailyCounter(
+      looserIpKey,
+      memoryPerIpDailyCounters,
+      utcDay
+    );
+    if (looserIpCount > looserIpDailyCap) {
+      const retryAfter = secondsUntilNextUtcMidnight();
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error:
+          "Your network has used today's shared AI question limit. Offline chapter notes and quizzes still work — please try again tomorrow.",
+        code: 'RATE_LIMITED',
+      });
+      return false;
+    }
+  } else {
+    const perIpKey = `swayam:ai:daily:ip:${clientHash}:${utcDay}`;
+    const ipCount = await incrementDailyCounter(perIpKey, memoryPerIpDailyCounters, utcDay);
+    if (ipCount > perIpCap) {
+      const retryAfter = secondsUntilNextUtcMidnight();
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error:
+          "Your network has used today's shared AI question limit. Offline chapter notes and quizzes still work — please try again tomorrow.",
+        code: 'RATE_LIMITED',
+      });
+      return false;
+    }
   }
 
   const globalKey = `swayam:ai:daily:${utcDay}`;

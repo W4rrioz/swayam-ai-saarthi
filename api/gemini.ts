@@ -15,12 +15,14 @@ import {
   createRateLimiter,
   enforceDailyAiCap,
   enforceRateLimit,
+  hmacServerIdentifier,
   parseJsonRequestBody,
   requireJsonContentType,
   resolvePositiveIntEnv,
   type VercelRequestLike,
   type VercelResponseLike,
 } from '../shared/serverHttp';
+import { verifySupabaseUserFromRequest } from '../shared/supabaseServer';
 
 export type { VercelRequestLike, VercelResponseLike };
 
@@ -38,6 +40,24 @@ const DEFAULT_AI_RATE_LIMIT_PER_MIN = 20;
 const geminiRateLimiter = createRateLimiter({
   prefix: 'swayam:ratelimit:gemini',
   maxRequests: () => resolvePositiveIntEnv(process.env.AI_RATE_LIMIT_PER_MIN, DEFAULT_AI_RATE_LIMIT_PER_MIN),
+  windowMs: 60_000,
+  windowStr: '1 m',
+});
+
+const geminiUserRateLimiter = createRateLimiter({
+  prefix: 'swayam:ratelimit:gemini:user',
+  maxRequests: () => resolvePositiveIntEnv(process.env.AI_RATE_LIMIT_PER_MIN, DEFAULT_AI_RATE_LIMIT_PER_MIN),
+  windowMs: 60_000,
+  windowStr: '1 m',
+});
+
+const geminiSchoolIpBackstopLimiter = createRateLimiter({
+  prefix: 'swayam:ratelimit:gemini:schoolip',
+  maxRequests: () =>
+    Math.max(
+      resolvePositiveIntEnv(process.env.AI_RATE_LIMIT_PER_MIN, DEFAULT_AI_RATE_LIMIT_PER_MIN) * 5,
+      100
+    ),
   windowMs: 60_000,
   windowStr: '1 m',
 });
@@ -82,10 +102,32 @@ export async function handleGeminiRequest(
 
   if (!requireJsonContentType(req, res)) return;
 
-  const allowed = await enforceRateLimit(req, res, geminiRateLimiter, {
-    requireDistributedInProd: true,
-  });
-  if (!allowed) return;
+  // Verify Supabase bearer token if present. Invalid, expired, unverified, or pending_guardian
+  // accounts fall back transparently to guest IP rate limits without failing auth.
+  const verifiedUser = await verifySupabaseUserFromRequest(req);
+  const activeUserId =
+    verifiedUser && verifiedUser.emailVerified && verifiedUser.accountStatus === 'active'
+      ? verifiedUser.userId
+      : undefined;
+
+  if (activeUserId) {
+    const hashedUserId = await hmacServerIdentifier('user', activeUserId, 24);
+    const userAllowed = await enforceRateLimit(req, res, geminiUserRateLimiter, {
+      requireDistributedInProd: true,
+      identifierOverride: hashedUserId,
+    });
+    if (!userAllowed) return;
+
+    const ipBackstopAllowed = await enforceRateLimit(req, res, geminiSchoolIpBackstopLimiter, {
+      requireDistributedInProd: true,
+    });
+    if (!ipBackstopAllowed) return;
+  } else {
+    const allowed = await enforceRateLimit(req, res, geminiRateLimiter, {
+      requireDistributedInProd: true,
+    });
+    if (!allowed) return;
+  }
 
   const parsedBody = parseJsonRequestBody(req, res, MAX_REQUEST_BODY_BYTES);
   if (!parsedBody) return;
@@ -137,9 +179,11 @@ export async function handleGeminiRequest(
     return;
   }
 
-  // Enforce per-IP and global daily caps only after validation & crisis short-circuit,
+  // Enforce per-user / per-IP and global daily caps only after validation & crisis short-circuit,
   // right before invoking the upstream AI provider.
-  const underDailyCap = await enforceDailyAiCap(res, req);
+  const underDailyCap = await enforceDailyAiCap(res, req, {
+    ...(activeUserId ? { verifiedActiveUserId: activeUserId } : {}),
+  });
   if (!underDailyCap) return;
 
   try {
