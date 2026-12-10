@@ -140,6 +140,7 @@ export default function AskSarthiFab() {
   const [loading, setLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [showConsentGate, setShowConsentGate] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -205,6 +206,7 @@ export default function AskSarthiFab() {
     setVoiceError(null);
     setAiError(null);
     setSupportText(null);
+    setSupportHint(false);
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -228,6 +230,9 @@ export default function AskSarthiFab() {
       if (res.support) {
         setSupportText(res.text);
         return;
+      }
+      if (res.supportHint) {
+        setSupportHint(true);
       }
       if (res.error) {
         setAiError(res.error);
@@ -310,6 +315,7 @@ export default function AskSarthiFab() {
     setSpeakingId(null);
     setAiError(null);
     setSupportText(null);
+    setSupportHint(false);
     setMessages([]);
     clearSarthiChat();
   };
@@ -577,6 +583,9 @@ export default function AskSarthiFab() {
                   }}
                   onDeclineOffline={() => {
                     setShowConsentGate(false);
+                    if (pendingQuestion && detectCrisis(pendingQuestion) === 'moderate') {
+                      setSupportHint(true);
+                    }
                     setPendingQuestion(null);
                   }}
                 />
@@ -586,6 +595,13 @@ export default function AskSarthiFab() {
                   language={language}
                   customText={supportText}
                   compact
+                  onNavigate={() => setOpen(false)}
+                />
+              )}
+              {supportHint && !supportText && (
+                <SupportCard
+                  variant="hint"
+                  language={language}
                   onNavigate={() => setOpen(false)}
                 />
               )}

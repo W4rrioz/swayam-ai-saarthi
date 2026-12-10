@@ -8,6 +8,7 @@ export interface SupportCardProps {
   language?: LanguageCode;
   customText?: string;
   compact?: boolean;
+  variant?: 'full' | 'hint';
   className?: string;
   onNavigate?: () => void;
 }
@@ -16,10 +17,46 @@ export default function SupportCard({
   language = 'en',
   customText,
   compact = false,
+  variant = 'full',
   className = '',
   onNavigate,
 }: SupportCardProps) {
   const isHi = language === 'hi';
+
+  if (variant === 'hint') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="crisis-support-hint"
+        className={`rounded-xl border border-[var(--color-peacock)]/40 bg-[var(--color-paper-light)] px-3 py-2 text-xs text-[var(--color-ink-soft)] flex flex-wrap items-center justify-between gap-2 ${className}`.trim()}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <HeartHandshake
+            className="h-4 w-4 shrink-0 text-[var(--color-peacock)]"
+            aria-hidden="true"
+          />
+          <span>{t('support.hintText', language)}</span>
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {HELPLINES.map((line) => (
+              <a
+                key={line.id}
+                href={line.telHref}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)] hover:border-[var(--color-peacock)]"
+              >
+                <PhoneCall className="h-2.5 w-2.5 text-[var(--color-peacock)]" aria-hidden="true" />
+                {line.number}
+              </a>
+            ))}
+          </span>
+        </div>
+        <Link to="/help" onClick={onNavigate} className="btn-text !py-0 !text-xs shrink-0">
+          {t('support.hintHelplinesLink', language)}
+        </Link>
+      </div>
+    );
+  }
+
   const message = customText?.trim() || buildSupportMessage(language);
   const paragraphs = message
     .split('\n')

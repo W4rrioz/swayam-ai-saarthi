@@ -2417,6 +2417,14 @@ export const UI_STRINGS = {
     en: 'More support options →',
     hi: 'अधिक सहायता विकल्प →',
   },
+  'support.hintText': {
+    en: 'If things feel heavy or stressful, talking to a trusted adult helps. Free confidential support:',
+    hi: 'यदि आप दबाव या परेशानी महसूस कर रहे हैं, तो किसी भरोसेमंद वयस्क से बात करना मदद करता है। निःशुल्क सहायता:',
+  },
+  'support.hintHelplinesLink': {
+    en: 'Support & Helplines →',
+    hi: 'सहायता और हेल्पलाइन →',
+  },
   'help.kicker': {
     en: 'Student Wellbeing & Support',
     hi: 'छात्र सहायता और देखभाल',

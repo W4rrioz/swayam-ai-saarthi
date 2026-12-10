@@ -402,6 +402,36 @@ describe('api/gemini handleGeminiRequest', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('calls provider normally and returns supportHint: true for moderate distress inputs', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Let us take one small topic at a time.' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const modMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'chat',
+          payload: { question: 'i want to disappear after exams', language: 'en' },
+        },
+      }),
+      modMock.res,
+      'test-key'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(modMock.statusCode).toBe(200);
+    expect(modMock.body).toEqual({
+      text: 'Let us take one small topic at a time.',
+      supportHint: true,
+    });
+  });
+
   it('rejects spoofed image magic bytes with 400 and invalid JSON model output with 502 BAD_RESPONSE', async () => {
     const spoofMock = createMockRes();
     await handleGeminiRequest(

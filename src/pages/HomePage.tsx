@@ -181,6 +181,7 @@ export default function HomePage() {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [showConsentGate, setShowConsentGate] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
@@ -277,6 +278,7 @@ export default function HomePage() {
 
     try {
       setSupportText(null);
+      setSupportHint(false);
       const res = await askSarthiChat({
         question: trimmed,
         language: lang,
@@ -287,6 +289,9 @@ export default function HomePage() {
       if (res.support) {
         setSupportText(res.text);
         return;
+      }
+      if (res.supportHint) {
+        setSupportHint(true);
       }
       if (res.error) {
         setChatError(res.error);
@@ -771,11 +776,15 @@ export default function HomePage() {
                 }}
                 onDeclineOffline={() => {
                   setShowConsentGate(false);
+                  if (pendingQuestion && detectCrisis(pendingQuestion) === 'moderate') {
+                    setSupportHint(true);
+                  }
                   setPendingQuestion(null);
                 }}
               />
             )}
             {supportText && <SupportCard language={lang} customText={supportText} compact />}
+            {supportHint && !supportText && <SupportCard variant="hint" language={lang} />}
             <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} language={lang} />
           </div>
 

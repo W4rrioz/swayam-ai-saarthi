@@ -40,7 +40,7 @@ import {
   isAiError,
   isLiveAiAvailable,
 } from '../lib/ai';
-import { detectPayloadCrisis } from '../../shared/safety';
+import { buildSupportMessage, detectPayloadCrisis } from '../../shared/safety';
 import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t, type UiStringKey } from '../lib/i18n';
 import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
@@ -178,6 +178,7 @@ export function CoachPage() {
   const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [planError, setPlanError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
   const [pendingConsentAction, setPendingConsentAction] = useState<'plan' | 'ocr' | null>(null);
   const [activeTab, setActiveTab] = useState<CoachTabId>('overview');
@@ -339,6 +340,7 @@ export function CoachPage() {
     setGenerating(true);
     setPlanError(null);
     setSupportText(null);
+    setSupportHint(false);
     const cleanedMarks = marks
       .filter((m) => m.subject.trim().length > 0 && m.max > 0)
       .map((m) => ({
@@ -377,6 +379,9 @@ export function CoachPage() {
       if (result.support && result.supportText) {
         setSupportText(result.supportText);
         return;
+      }
+      if (result.supportHint) {
+        setSupportHint(true);
       }
       if (result.error) {
         setPlanError(result.error);
@@ -969,6 +974,14 @@ export function CoachPage() {
                     setPendingConsentAction(null);
                     const offlineProfile = loadCoachProfile();
                     if (offlineProfile) {
+                      const offlineCrisis = detectPayloadCrisis('coach-plan', offlineProfile);
+                      if (offlineCrisis === 'high') {
+                        setSupportText(buildSupportMessage(language));
+                        return;
+                      }
+                      if (offlineCrisis === 'moderate') {
+                        setSupportHint(true);
+                      }
                       const offlinePlan = buildFallbackCoachPlan(offlineProfile);
                       saveCoachPlan(offlinePlan);
                       setPlan(offlinePlan);
@@ -981,6 +994,7 @@ export function CoachPage() {
                 />
               )}
               {supportText && <SupportCard language={language} customText={supportText} />}
+              {supportHint && !supportText && <SupportCard variant="hint" language={language} />}
               <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 
               <div className="flex items-center justify-between pt-2">
@@ -1022,6 +1036,7 @@ export function CoachPage() {
       {plan && !showWizard && (
         <div className="space-y-6">
           {supportText && <SupportCard language={language} customText={supportText} />}
+          {supportHint && !supportText && <SupportCard variant="hint" language={language} />}
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
           {(usedFallback || plan.isOfflineTemplate) && (
             <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">

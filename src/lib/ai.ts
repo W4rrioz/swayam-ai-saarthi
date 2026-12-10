@@ -324,6 +324,7 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 interface GeminiEndpointResult {
   text: string;
   support?: boolean;
+  supportHint?: boolean;
   helplines?: readonly HelplineInfo[];
 }
 
@@ -376,6 +377,7 @@ async function executeGeminiOnce(
   const json = (await res.json().catch(() => null)) as {
     text?: string;
     support?: boolean;
+    supportHint?: boolean;
     helplines?: unknown;
     error?: string;
     code?: string;
@@ -410,7 +412,10 @@ async function executeGeminiOnce(
     });
   }
 
-  return { text: json.text };
+  return {
+    text: json.text,
+    ...(json.supportHint === true ? { supportHint: true } : {}),
+  };
 }
 
 async function requestGeminiDetailed(
@@ -496,23 +501,27 @@ async function tryCallGemini(
 ): Promise<{
   text: string | null;
   support?: boolean;
+  supportHint?: boolean;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
-  if (detectPayloadCrisis(action, payload) === 'high') {
+  const localCrisis = detectPayloadCrisis(action, payload);
+  if (localCrisis === 'high') {
     return {
       text: buildSupportMessage(resolvePayloadLanguage(payload)),
       support: true,
       helplines: HELPLINES,
     };
   }
+  const hasModerateHint = localCrisis === 'moderate';
 
   try {
     const result = await requestGeminiDetailed(action, payload, { signal });
     return {
       text: result.text,
       support: result.support,
+      supportHint: Boolean(result.supportHint) || hasModerateHint,
       helplines: result.helplines,
     };
   } catch (err) {
@@ -520,11 +529,16 @@ async function tryCallGemini(
       return { text: null, cancelled: true };
     }
     if (isAiError(err)) {
-      return { text: null, error: err };
+      return {
+        text: null,
+        error: err,
+        ...(hasModerateHint ? { supportHint: true } : {}),
+      };
     }
     return {
       text: null,
       error: new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK')),
+      ...(hasModerateHint ? { supportHint: true } : {}),
     };
   }
 }
@@ -570,6 +584,7 @@ export interface ChatResponse {
   board?: BlackboardSolution;
   usedFallback: boolean;
   support?: boolean;
+  supportHint?: boolean;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
@@ -595,7 +610,8 @@ export async function askSarthiChat(params: {
   history?: SarthiChatMessage[];
   signal?: AbortSignal;
 }): Promise<ChatResponse> {
-  if (detectCrisis(params.question) === 'high') {
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
     return {
       text: buildSupportMessage(params.language),
       usedFallback: false,
@@ -603,6 +619,7 @@ export async function askSarthiChat(params: {
       helplines: HELPLINES,
     };
   }
+  const hasModerate = localCrisis === 'moderate';
 
   const sanitizedHistory = (params.history ?? [])
     .slice(-Math.min(6, MAX_HISTORY_ITEMS))
@@ -648,6 +665,7 @@ export async function askSarthiChat(params: {
               : 'Here is the step-by-step solution on the chalkboard:',
           board: parsed,
           usedFallback: false,
+          ...(hasModerate || boardRes.supportHint ? { supportHint: true } : {}),
         };
       }
       lastError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
@@ -655,6 +673,7 @@ export async function askSarthiChat(params: {
       return {
         ...buildFallbackChat(params.language),
         error: boardRes.error,
+        ...(hasModerate || boardRes.supportHint ? { supportHint: true } : {}),
       };
     }
   }
@@ -683,12 +702,17 @@ export async function askSarthiChat(params: {
   }
 
   if (textRes.text) {
-    return { text: plainMaths(textRes.text), usedFallback: false };
+    return {
+      text: plainMaths(textRes.text),
+      usedFallback: false,
+      ...(hasModerate || textRes.supportHint ? { supportHint: true } : {}),
+    };
   }
 
   return {
     ...buildFallbackChat(params.language),
     error: textRes.error ?? lastError,
+    ...(hasModerate || textRes.supportHint ? { supportHint: true } : {}),
   };
 }
 
@@ -708,11 +732,13 @@ export async function askClassTutor(params: {
   board?: BlackboardSolution;
   usedFallback: boolean;
   support?: boolean;
+  supportHint?: boolean;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
-  if (detectCrisis(params.question) === 'high') {
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
     return {
       answer: buildSupportMessage(params.language),
       usedFallback: false,
@@ -720,6 +746,7 @@ export async function askClassTutor(params: {
       helplines: HELPLINES,
     };
   }
+  const hasModerate = localCrisis === 'moderate';
 
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
@@ -776,13 +803,20 @@ export async function askClassTutor(params: {
     let parseError: AiError | undefined;
     if (res.text) {
       const board = cleanBoard(extractJsonObject(res.text));
-      if (board) return { board, usedFallback: false };
+      if (board) {
+        return {
+          board,
+          usedFallback: false,
+          ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+        };
+      }
       parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
     }
 
     return {
       answer: buildAiUnavailableMessage(params.language, contextLabel),
       usedFallback: true,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
       error: res.error ?? parseError,
     };
   }
@@ -821,12 +855,17 @@ export async function askClassTutor(params: {
   }
 
   if (res.text) {
-    return { answer: plainMaths(res.text), usedFallback: false };
+    return {
+      answer: plainMaths(res.text),
+      usedFallback: false,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    };
   }
 
   return {
     answer: buildAiUnavailableMessage(params.language, contextLabel),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
     error: res.error,
   };
 }
@@ -1263,28 +1302,38 @@ export async function buildCoachPlan(
   plan: CoachPlan;
   usedFallback: boolean;
   support?: boolean;
+  supportHint?: boolean;
   supportText?: string;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
-  const res = await tryCallGemini(
-    'coach-plan',
-    {
-      ...profile,
-      level: profile.level.slice(0, 80),
-      stream: profile.stream?.slice(0, 120),
-      marks: profile.marks.slice(0, 30).map((m) => ({
-        subject: m.subject.slice(0, 100),
-        scored: m.scored,
-        max: m.max,
-      })),
-      interests: profile.interests.slice(0, 25).map((s) => s.slice(0, 150)),
-      goal: profile.goal.slice(0, 500),
-      city: profile.city.slice(0, 100),
-    },
-    options?.signal
-  );
+  const coachPayload = {
+    ...profile,
+    level: profile.level.slice(0, 80),
+    stream: profile.stream?.slice(0, 120),
+    marks: profile.marks.slice(0, 30).map((m) => ({
+      subject: m.subject.slice(0, 100),
+      scored: m.scored,
+      max: m.max,
+    })),
+    interests: profile.interests.slice(0, 25).map((s) => s.slice(0, 150)),
+    goal: profile.goal.slice(0, 500),
+    city: profile.city.slice(0, 100),
+  };
+  const localCrisis = detectPayloadCrisis('coach-plan', coachPayload);
+  if (localCrisis === 'high') {
+    return {
+      plan: buildFallbackCoachPlan(profile),
+      usedFallback: true,
+      support: true,
+      supportText: buildSupportMessage(profile.language === 'hi' ? 'hi' : 'en'),
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
+
+  const res = await tryCallGemini('coach-plan', coachPayload, options?.signal);
 
   if (res.cancelled) {
     return { plan: buildFallbackCoachPlan(profile), usedFallback: true, cancelled: true };
@@ -1317,6 +1366,7 @@ export async function buildCoachPlan(
           generatedAt: parsed.generatedAt || new Date().toISOString(),
         },
         usedFallback: false,
+        ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
       };
     }
     parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
@@ -1325,6 +1375,7 @@ export async function buildCoachPlan(
   return {
     plan: buildFallbackCoachPlan(profile),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
     error: res.error ?? parseError,
   };
 }
@@ -1366,12 +1417,14 @@ export async function buildSkillMentorPlan(params: {
   plan: SkillPlan;
   usedFallback: boolean;
   support?: boolean;
+  supportHint?: boolean;
   supportText?: string;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
-  if (detectCrisis(params.goal ?? '') === 'high') {
+  const localCrisis = detectCrisis(params.goal ?? '');
+  if (localCrisis === 'high') {
     return {
       plan: await buildStarterMentorFallback(params),
       usedFallback: true,
@@ -1380,6 +1433,7 @@ export async function buildSkillMentorPlan(params: {
       helplines: HELPLINES,
     };
   }
+  const hasModerate = localCrisis === 'moderate';
 
   if (!isLiveAiAvailable()) {
     const serverReady = await checkServerAiAvailable();
@@ -1387,6 +1441,7 @@ export async function buildSkillMentorPlan(params: {
       return {
         plan: await buildStarterMentorFallback(params),
         usedFallback: true,
+        ...(hasModerate ? { supportHint: true } : {}),
         error: new AiError('AI_DISABLED', getFriendlyAiErrorMessage('AI_DISABLED'), { status: 503 }),
       };
     }
@@ -1502,6 +1557,7 @@ export async function buildSkillMentorPlan(params: {
           createdAt: new Date().toISOString(),
         },
         usedFallback: false,
+        ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
       };
     }
     parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
@@ -1510,6 +1566,7 @@ export async function buildSkillMentorPlan(params: {
   return {
     plan: await buildStarterMentorFallback(params),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
     error: res.error ?? parseError,
   };
 }
@@ -1527,10 +1584,22 @@ export async function askSkillMentorGuide(params: {
   answer: string;
   usedFallback: boolean;
   support?: boolean;
+  supportHint?: boolean;
   helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
+    return {
+      answer: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
+
   const res = await tryCallGemini(
     'mentor-guide',
     {
@@ -1559,12 +1628,17 @@ export async function askSkillMentorGuide(params: {
   }
 
   if (res.text) {
-    return { answer: plainMaths(res.text), usedFallback: false };
+    return {
+      answer: plainMaths(res.text),
+      usedFallback: false,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    };
   }
 
   return {
     answer: buildAiUnavailableMessage(params.language, `${params.skill} — ${params.moduleTitle}`),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
     error: res.error,
   };
 }

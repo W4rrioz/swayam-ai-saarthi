@@ -29,6 +29,7 @@ import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import {
@@ -39,6 +40,7 @@ import {
   isAiError,
   isLiveAiAvailable,
 } from '../lib/ai';
+import { buildSupportMessage, detectCrisis } from '../../shared/safety';
 import { t } from '../lib/i18n';
 import { getYoutubeEmbedUrl, isYoutubeIdBlocked } from '../lib/youtube';
 import {
@@ -196,6 +198,8 @@ export default function LearnPage() {
   const [aiTurns, setAiTurns] = useState<LessonAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
@@ -236,6 +240,8 @@ export default function LearnPage() {
     aiAbortRef.current = null;
     setAiLoading(false);
     setAiError(null);
+    setSupportText(null);
+    setSupportHint(false);
     setNoteDraft(progress.lessonNotes[activeLesson.id] ?? '');
     setNoteSavedToast(false);
     setQuizOpen(false);
@@ -338,6 +344,13 @@ export default function LearnPage() {
     setAiOpen(true);
     setAiVoiceError(null);
     setAiError(null);
+    setSupportText(null);
+    setSupportHint(false);
+    const localCrisis = detectCrisis(trimmed);
+    if (localCrisis === 'high') {
+      setSupportText(buildSupportMessage(language));
+      return;
+    }
     const now = new Date().toISOString();
 
     const userTurn: LessonAiTurn = {
@@ -379,6 +392,13 @@ export default function LearnPage() {
       });
 
       if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
+      if (res.supportHint || localCrisis === 'moderate') {
+        setSupportHint(true);
+      }
       if (res.error) {
         setAiError(res.error);
       }
@@ -863,6 +883,8 @@ export default function LearnPage() {
                   )}
                 </div>
 
+                {supportText && <SupportCard language={language} customText={supportText} compact />}
+                {supportHint && !supportText && <SupportCard variant="hint" language={language} />}
                 <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
 
                 {aiVoiceError && (

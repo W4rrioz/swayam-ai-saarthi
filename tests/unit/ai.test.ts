@@ -359,6 +359,12 @@ describe('live AI availability and kill switch handling', () => {
           status: 503,
           headers: { 'Content-Type': 'application/json' },
         })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ available: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
       );
     vi.stubGlobal('fetch', fetchMock);
 
@@ -525,6 +531,66 @@ describe('live AI availability and kill switch handling', () => {
     expect(mentorGuideSupport.support).toBe(true);
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns supportHint: true without blocking answer or offline fallback on moderate distress phrasing', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ text: 'Take a deep breath; here is a gentle start.', supportHint: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ available: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const liveChat = await askSarthiChat({
+      question: 'i want to disappear today',
+      language: 'en',
+    });
+    expect(liveChat.usedFallback).toBe(false);
+    expect(liveChat.support).toBeUndefined();
+    expect(liveChat.supportHint).toBe(true);
+    expect(liveChat.text).toContain('Take a deep breath');
+
+    const offlineCoach = await buildCoachPlan({
+      mode: 'school',
+      level: 'Class 10',
+      marks: [{ subject: 'Maths', scored: 60, max: 100 }],
+      interests: ['I cannot take the pressure anymore'],
+      goal: 'Stay steady',
+      city: 'Pune',
+      language: 'en',
+      budget: 'free',
+      learningMode: 'online',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(offlineCoach.usedFallback).toBe(true);
+    expect(offlineCoach.support).toBeUndefined();
+    expect(offlineCoach.supportHint).toBe(true);
+
+    const offlineMentor = await buildSkillMentorPlan({
+      slug: 'python',
+      skill: 'Python',
+      level: 'beginner',
+      goal: 'kya hoga agar main mar jaun',
+      language: 'en',
+    });
+    expect(offlineMentor.usedFallback).toBe(true);
+    expect(offlineMentor.support).toBeUndefined();
+    expect(offlineMentor.supportHint).toBe(true);
   });
 
   it('never calls /api/gemini when AI consent has not been granted or was withdrawn', async () => {

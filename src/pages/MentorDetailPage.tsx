@@ -273,6 +273,7 @@ export function MentorDetailPage() {
   const [generatingPlan, setGeneratingPlan] = useState<boolean>(false);
   const [planError, setPlanError] = useState<AiError | null>(null);
   const [planSupportText, setPlanSupportText] = useState<string | null>(null);
+  const [planSupportHint, setPlanSupportHint] = useState<boolean>(false);
   const [planFallback, setPlanFallback] = useState<boolean>(false);
   const [aiCustomizedSlug, setAiCustomizedSlug] = useState<string | null>(null);
 
@@ -282,6 +283,7 @@ export function MentorDetailPage() {
   const [askingMentor, setAskingMentor] = useState<boolean>(false);
   const [mentorError, setMentorError] = useState<AiError | null>(null);
   const [mentorSupportText, setMentorSupportText] = useState<string | null>(null);
+  const [mentorSupportHint, setMentorSupportHint] = useState<boolean>(false);
   const [showPlanConsentGate, setShowPlanConsentGate] = useState<boolean>(false);
   const [showMentorConsentGate, setShowMentorConsentGate] = useState<boolean>(false);
   const [pendingMentorQuestion, setPendingMentorQuestion] = useState<string | null>(null);
@@ -419,7 +421,10 @@ export function MentorDetailPage() {
       setHighlightedTopic(null);
     }
 
-    if (autoFetchedCustomSlugsRef.current.has(slug) || (!hasValidAiConsent() && detectCrisis(targetGoal ?? '') !== 'high')) {
+    const initialGoalCrisis = detectCrisis(targetGoal ?? '');
+    setPlanSupportHint(initialGoalCrisis === 'moderate');
+
+    if (autoFetchedCustomSlugsRef.current.has(slug) || (!hasValidAiConsent() && initialGoalCrisis !== 'high')) {
       saveMentorPlan(slug, starter);
       setGeneratingPlan(false);
       return;
@@ -437,11 +442,14 @@ export function MentorDetailPage() {
       language: initLanguage,
       signal: controller.signal,
     })
-      .then(({ plan: generated, usedFallback, support, supportText, error, cancelled }) => {
+      .then(({ plan: generated, usedFallback, support, supportHint, supportText, error, cancelled }) => {
         if (controller.signal.aborted || cancelled) return;
         if (support && supportText) {
           setPlanSupportText(supportText);
           return;
+        }
+        if (supportHint) {
+          setPlanSupportHint(true);
         }
         autoFetchedCustomSlugsRef.current.add(slug);
         const chosen = usedFallback ? starter : generated;
@@ -561,8 +569,9 @@ export function MentorDetailPage() {
     setGeneratingPlan(true);
     setPlanError(null);
     setPlanSupportText(null);
+    setPlanSupportHint(false);
     try {
-      const { plan: nextPlan, usedFallback, support, supportText, error, cancelled } =
+      const { plan: nextPlan, usedFallback, support, supportHint, supportText, error, cancelled } =
         await buildSkillMentorPlan({
           slug,
           skill: skillDisplayName,
@@ -575,6 +584,9 @@ export function MentorDetailPage() {
       if (support && supportText) {
         setPlanSupportText(supportText);
         return;
+      }
+      if (supportHint) {
+        setPlanSupportHint(true);
       }
       saveMentorPlan(slug, nextPlan);
       setPlan(nextPlan);
@@ -695,6 +707,7 @@ export function MentorDetailPage() {
       setVoiceError(null);
       setMentorError(null);
       setMentorSupportText(null);
+      setMentorSupportHint(false);
 
       const userMsg: MentorMessage = {
         id: `u-${Date.now()}`,
@@ -723,6 +736,9 @@ export function MentorDetailPage() {
         if (res.support && res.answer) {
           setMentorSupportText(res.answer);
           return;
+        }
+        if (res.supportHint) {
+          setMentorSupportHint(true);
         }
         if (res.error) {
           setMentorError(res.error);
@@ -1002,10 +1018,18 @@ export function MentorDetailPage() {
                 setShowPlanConsentGate(false);
                 void handleGenerateCustomRoadmap();
               }}
-              onDeclineOffline={() => setShowPlanConsentGate(false)}
+              onDeclineOffline={() => {
+                setShowPlanConsentGate(false);
+                if (detectCrisis(goal) === 'moderate') {
+                  setPlanSupportHint(true);
+                }
+              }}
             />
           )}
           {planSupportText && <SupportCard language={language} customText={planSupportText} compact />}
+          {planSupportHint && !planSupportText && (
+            <SupportCard variant="hint" language={language} />
+          )}
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 
           {(planFallback || !plan?.isAiCustom) && (
@@ -1737,11 +1761,17 @@ export function MentorDetailPage() {
                   }}
                   onDeclineOffline={() => {
                     setShowMentorConsentGate(false);
+                    if (pendingMentorQuestion && detectCrisis(pendingMentorQuestion) === 'moderate') {
+                      setMentorSupportHint(true);
+                    }
                     setPendingMentorQuestion(null);
                   }}
                 />
               )}
               {mentorSupportText && <SupportCard language={language} customText={mentorSupportText} compact />}
+              {mentorSupportHint && !mentorSupportText && (
+                <SupportCard variant="hint" language={language} />
+              )}
               <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} language={language} />
 
               <form

@@ -123,6 +123,7 @@ export function SarthiTutorPage() {
   const [isAsking, setIsAsking] = useState<boolean>(false);
   const [askError, setAskError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
   const [pendingAsk, setPendingAsk] = useState<{ text: string; forceBoard?: boolean } | null>(null);
 
@@ -384,6 +385,7 @@ export function SarthiTutorPage() {
       setVoiceError(null);
       setAskError(null);
       setSupportText(null);
+      setSupportHint(false);
 
       const userTurn: TutorTurn = {
         id: `u-${Date.now()}`,
@@ -415,6 +417,9 @@ export function SarthiTutorPage() {
         if (res.support && res.answer) {
           setSupportText(res.answer);
           return;
+        }
+        if (res.supportHint) {
+          setSupportHint(true);
         }
         if (res.error) {
           setAskError(res.error);
@@ -967,11 +972,15 @@ export function SarthiTutorPage() {
                 }}
                 onDeclineOffline={() => {
                   setShowConsentGate(false);
+                  if (pendingAsk && detectCrisis(pendingAsk.text) === 'moderate') {
+                    setSupportHint(true);
+                  }
                   setPendingAsk(null);
                 }}
               />
             )}
             {supportText && <SupportCard language={language} customText={supportText} />}
+            {supportHint && !supportText && <SupportCard variant="hint" language={language} />}
 
             <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} language={language} />
 

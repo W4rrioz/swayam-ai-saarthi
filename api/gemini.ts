@@ -114,7 +114,8 @@ export async function handleGeminiRequest(
     return;
   }
 
-  if (detectPayloadCrisis(body.action, body.payload) === 'high') {
+  const crisisLevel = detectPayloadCrisis(body.action, body.payload);
+  if (crisisLevel === 'high') {
     const payloadObj =
       body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
         ? (body.payload as { language?: unknown })
@@ -161,7 +162,10 @@ export async function handleGeminiRequest(
         return;
       }
     }
-    res.status(200).json({ text: result.text });
+    res.status(200).json({
+      text: result.text,
+      ...(crisisLevel === 'moderate' ? { supportHint: true } : {}),
+    });
   } catch (err) {
     if (err instanceof AiProviderError) {
       if (err.retryAfterSeconds !== undefined) {

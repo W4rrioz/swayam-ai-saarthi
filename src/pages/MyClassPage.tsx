@@ -242,6 +242,7 @@ export default function MyClassPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
   const [showConsentGate, setShowConsentGate] = useState(false);
   const [pendingInlineAsk, setPendingInlineAsk] = useState<{ text: string; forceBoard?: boolean } | null>(
     null
@@ -539,6 +540,7 @@ export default function MyClassPage() {
         .map((t) => ({ role: t.role, text: t.text ?? '' }));
 
       setSupportText(null);
+      setSupportHint(false);
       const res = await askClassTutor({
         level: classLevel,
         chapter: activeChapter,
@@ -554,6 +556,9 @@ export default function MyClassPage() {
       if (res.support && res.answer) {
         setSupportText(res.answer);
         return;
+      }
+      if (res.supportHint) {
+        setSupportHint(true);
       }
       if (res.error) {
         setAiError(res.error);
@@ -1240,11 +1245,17 @@ export default function MyClassPage() {
                       }}
                       onDeclineOffline={() => {
                         setShowConsentGate(false);
+                        if (pendingInlineAsk && detectCrisis(pendingInlineAsk.text) === 'moderate') {
+                          setSupportHint(true);
+                        }
                         setPendingInlineAsk(null);
                       }}
                     />
                   )}
                   {supportText && <SupportCard language={language} customText={supportText} compact />}
+                  {supportHint && !supportText && (
+                    <SupportCard variant="hint" language={language} />
+                  )}
                   <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} language={language} />
 
                   {aiVoiceError && (
