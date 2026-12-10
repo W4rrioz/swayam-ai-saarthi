@@ -406,6 +406,17 @@ export const UI_STRINGS = {
   'common.min': { en: 'min', hi: 'मिनट' },
   'common.all': { en: 'All', hi: 'सभी' },
   'a11y.skipToMain': { en: 'Skip to main content', hi: 'मुख्य सामग्री पर जाएँ' },
+  'courses.sampleNotice': {
+    en: 'Sample course listings for demonstration. Providers, trainers, places, prices and certificates shown here are illustrative, not real offers. Do not pay or travel because of them.',
+    hi: 'ये केवल प्रदर्शन के लिए नमूना कोर्स सूचियाँ हैं। यहाँ दिखाए गए प्रदाता, प्रशिक्षक, स्थान, शुल्क और प्रमाणपत्र उदाहरण मात्र हैं, वास्तविक प्रस्ताव नहीं। इनके आधार पर भुगतान या यात्रा न करें।',
+  },
+  'courses.sampleBadge': { en: 'Sample', hi: 'नमूना' },
+  'courses.saveToLearning': { en: 'Save to my learning', hi: 'मेरे अध्ययन में सहेजें' },
+  'courses.savedBadge': { en: 'Saved', hi: 'सहेजा गया' },
+  'courses.illustrativeFigures': {
+    en: 'Illustrative figures, not verified. Check current job listings and official sources.',
+    hi: 'ये अनुमानित उदाहरण हैं, सत्यापित नहीं। वर्तमान नौकरी सूचियाँ और आधिकारिक स्रोत जाँचें।',
+  },
 
   // Settings Page
   'settings.eyebrow': {
@@ -563,7 +574,7 @@ export const UI_STRINGS = {
   },
   'settings.storedLocallyPart1': { en: 'Saved in browser', hi: 'ब्राउज़र के' },
   'settings.storedLocallyPart2': {
-    en: ': enrolled courses, completed lessons, notes, bookmarks, quiz scores, cached chapter packs, Mistakes Notebook, Coach profile/plan, Skill Mentor plans, Planner tasks, Sarthi chat history, Helper count, and theme/language/accessibility settings. Marksheet upload consent lives in',
+    en: ': saved courses, completed lessons, notes, bookmarks, quiz scores, cached chapter packs, Mistakes Notebook, Coach profile/plan, Skill Mentor plans, Planner tasks, Sarthi chat history, Helper count, and theme/language/accessibility settings. Marksheet upload consent lives in',
     hi: ' में सहेजा जाता है: चुने गए कोर्स, पूरे किए गए पाठ, नोट्स, बुकमार्क, क्विज़ स्कोर, कैश किए गए अध्याय पैक, मिस्टेक्स नोटबुक, कोच प्रोफ़ाइल/योजना, स्किल मेंटर योजनाएँ, प्लानर कार्य, सारथी चैट इतिहास, हेल्पर गिनती, और थीम/भाषा/सुगम्यता सेटिंग्स। मार्कशीट अपलोड सहमति केवल वर्तमान टैब के लिए',
   },
   'settings.storedLocallyPart3': { en: 'for the current tab only.', hi: 'में रहती है।' },
@@ -595,7 +606,7 @@ export const UI_STRINGS = {
     hi: 'क्या आप वाकई सारी अध्ययन प्रगति हटाना चाहते हैं?',
   },
   'settings.resetConfirmDesc': {
-    en: 'This removes enrolled courses, lesson notes, quiz scores, coach plans, mentor progress, planner tasks, and Sarthi chat history from this device.',
+    en: 'This removes saved courses, lesson notes, quiz scores, coach plans, mentor progress, planner tasks, and Sarthi chat history from this device.',
     hi: 'इससे इस डिवाइस से कोर्स प्रगति, पाठ नोट्स, क्विज़ स्कोर, कोच योजनाएँ, मेंटर प्रगति, प्लानर कार्य और सारथी चैट इतिहास हट जाएगा।',
   },
   'settings.resetConfirmBtn': { en: 'Yes, Reset Progress', hi: 'हाँ, प्रगति रीसेट करें' },
@@ -1813,7 +1824,7 @@ export const UI_STRINGS = {
   },
   'myLearning.title': { en: 'My Learning Hub', hi: 'मेरा अध्ययन केंद्र' },
   'myLearning.subtitle': {
-    en: 'Track enrolled courses, personal notes, Class 8–12 badges, timed skill assessments, and your spaced-repetition Mistakes Notebook.',
+    en: 'Track saved courses, personal notes, Class 8–12 badges, timed skill assessments, and your spaced-repetition Mistakes Notebook.',
     hi: 'अपने कोर्स, व्यक्तिगत नोट्स, कक्षा 8–12 बैज, समयबद्ध कौशल परीक्षण और स्पेस्ड-रिपीटिशन मिस्टेक्स नोटबुक ट्रैक करें।',
   },
   'myLearning.browseCourses': { en: 'Browse Courses', hi: 'कोर्स देखें' },

@@ -84,7 +84,7 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
   if (pathname.startsWith('/my-learning')) {
     return {
       title: 'My Learning & Progress — स्वYAM',
-      announcement: 'My Learning tracker with enrolled courses, assessments, badges, and mistakes notebook.',
+      announcement: 'My Learning tracker with saved courses, assessments, badges, and mistakes notebook.',
     };
   }
   if (pathname.startsWith('/planner')) {

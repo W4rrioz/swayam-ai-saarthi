@@ -25,6 +25,7 @@ import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
 import {
@@ -1347,6 +1348,8 @@ export function CoachPage() {
                 </Link>
               </div>
 
+              <SampleListingsNotice language={language} />
+
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {matchedCourses.map((course) => {
                   const aiRec = plan.recommendedCourses.find(
@@ -1356,7 +1359,12 @@ export function CoachPage() {
                     <article key={course.slug} className="card p-5 flex flex-col justify-between gap-4">
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="chip">{course.category}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="chip">{course.category}</span>
+                            <span className="chip !py-0 !px-1.5 !text-[10px]">
+                              {t('courses.sampleBadge', language)}
+                            </span>
+                          </div>
                           <span className={course.isFree ? 'chip-accent' : 'chip'}>
                             {course.priceLabel}
                           </span>

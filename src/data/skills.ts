@@ -37,7 +37,7 @@ export const SKILL_CATEGORIES: SkillCategoryInfo[] = [
     "id": "ai",
     "name": "Artificial Intelligence",
     "short": "AI",
-    "tagline": "The fastest-growing hiring category in India — and the one where a strong portfolio outruns a degree.",
+    "tagline": "A fast-growing hiring category in India — where a strong portfolio can matter as much as a degree.",
     "skillSlugs": [
       "machine-learning",
       "deep-learning",
@@ -269,7 +269,7 @@ export const SKILL_TOPICS: SkillTopic[] = [
     "slug": "canva",
     "name": "Canva",
     "category": "Design",
-    "summary": "The fastest way to produce presentable marketing collateral without formal design training. Widely expected in small-business and social media roles.",
+    "summary": "A practical way to produce presentable marketing collateral without formal design training. Widely expected in small-business and social media roles.",
     "demandNote": "Demand: Steady · Indicative pay: ₹1.8 – 5.0 LPA · Beginner (3 weeks)",
     "estimatedHours": 24,
     "starterGoals": [

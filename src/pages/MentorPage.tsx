@@ -287,6 +287,9 @@ export function MentorPage() {
               <p className="text-xs text-[var(--color-ink-soft)]">
                 {SKILL_CATEGORIES.find((c) => c.name === selectedCategory)?.tagline}
               </p>
+              <p className="text-[11px] text-[var(--color-ink-mute)] mt-1">
+                {t('courses.illustrativeFigures', lang)}
+              </p>
             </div>
           </div>
         )}

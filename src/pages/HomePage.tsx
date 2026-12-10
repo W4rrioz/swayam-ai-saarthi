@@ -1078,7 +1078,12 @@ export default function HomePage() {
                     </div>
                     <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{course.group}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="course-ticket-group">{course.group}</span>
+                          <span className="chip !py-0 !px-1.5 !text-[10px]">
+                            {t('courses.sampleBadge', lang)}
+                          </span>
+                        </div>
                         <span className="chip text-[11px]">{course.priceLabel}</span>
                       </div>
                       <h3 className="text-base font-bold text-[var(--color-ink)] line-clamp-2">
