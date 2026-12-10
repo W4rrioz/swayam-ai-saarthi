@@ -89,6 +89,9 @@ test.describe('Content-Security-Policy and security headers on vite preview', ()
       '/planner',
       '/settings',
       '/help',
+      '/privacy',
+      '/terms',
+      '/about',
     ];
 
     for (const route of routes) {

@@ -2397,6 +2397,10 @@ export const UI_STRINGS = {
     en: 'Need support or someone to talk to?',
     hi: 'सहायता या किसी से बात करने की ज़रूरत है?',
   },
+  'ai.disclaimerTermsLink': {
+    en: 'Terms of use',
+    hi: 'उपयोग की शर्तें',
+  },
   'ai.error.blockedHelpLink': {
     en: 'View support & helplines',
     hi: 'सहायता और हेल्पलाइन देखें',
@@ -2533,6 +2537,96 @@ export const UI_STRINGS = {
     en: 'AI consent withdrawn and saved Sarthi chats cleared.',
     hi: 'AI अनुमति वापस ले ली गई है और सहेजी गई सारथी चैट मिटा दी गई हैं।',
   },
+  'footer.privacyLink': { en: 'Privacy', hi: 'गोपनीयता' },
+  'footer.termsLink': { en: 'Terms', hi: 'शर्तें' },
+  'footer.aboutLink': { en: 'About', hi: 'परिचय' },
+  'footer.affiliationNotice': {
+    en: 'स्वYAM is an independent project. It is not affiliated with, endorsed by or sponsored by NCERT, CBSE, SWAYAM (Government of India), YouTube or Google, or any channel, company or institute named in the app. All trademarks belong to their owners.',
+    hi: 'स्वYAM एक स्वतंत्र प्रोजेक्ट है। यह NCERT, CBSE, SWAYAM (भारत सरकार), YouTube, Google या ऐप में उल्लिखित किसी भी चैनल, कंपनी या संस्थान से संबद्ध, समर्थित या प्रायोजित नहीं है। सभी ट्रेडमार्क उनके संबंधित स्वामियों के हैं।',
+  },
+  'legal.lastUpdatedLabel': { en: 'Last updated:', hi: 'अंतिम अद्यतन:' },
+  'privacy.kicker': { en: 'Privacy & Data Practices', hi: 'गोपनीयता और डेटा जानकारी' },
+  'privacy.title': { en: 'Privacy Policy (Template)', hi: 'गोपनीयता नीति (टेम्पलेट)' },
+  'privacy.intro': {
+    en: 'This page explains in simple language how स्वYAM handles your information. There are no user accounts, no logins, no ads, no selling of data, and no behavioural profiling.',
+    hi: 'यह पृष्ठ सरल भाषा में बताता है कि स्वYAM आपकी जानकारी का उपयोग कैसे करता है। इसमें कोई अकाउंट, लॉगिन, विज्ञापन, डेटा बिक्री या व्यवहारगत प्रोफ़ाइलिंग नहीं है।',
+  },
+  'privacy.noAccountTitle': { en: '1. No Accounts or Personal Profiles', hi: '1. कोई अकाउंट या प्रोफ़ाइल नहीं' },
+  'privacy.noAccountBody': {
+    en: 'You do not register, enter an email address, or sign in to use स्वYAM. Your study progress and preferences remain on the browser you are using unless you export a backup file yourself.',
+    hi: 'स्वYAM उपयोग करने के लिए आपको रजिस्टर करने, ईमेल डालने या लॉगिन करने की आवश्यकता नहीं है। आपकी अध्ययन प्रगति और सेटिंग्स आपके ब्राउज़र पर ही रहती हैं।',
+  },
+  'privacy.storedTitle': { en: '2. What Is Stored on This Device', hi: '2. इस डिवाइस पर क्या सहेजा जाता है' },
+  'privacy.storedBody': {
+    en: 'If you choose “No, my own device”, study progress is kept in localStorage and AI chats/AI-generated packs expire automatically after 14 days. If you choose “Yes, shared computer”, AI chats and consent stay in sessionStorage only and disappear when the tab closes. Storage keys used in this app:',
+    hi: 'यदि आप "मेरा अपना डिवाइस" चुनते हैं, तो अध्ययन प्रगति localStorage में रहती है और AI चैट/योजनाएँ 14 दिनों में स्वतः हट जाती हैं। "साझा कंप्यूटर" चुनने पर AI चैट और सहमति केवल sessionStorage में रहती हैं और टैब बंद करते ही मिट जाती हैं। ऐप द्वारा उपयोग की जाने वाली स्टोरेज कुंजियाँ:',
+  },
+  'privacy.leavesTitle': { en: '3. What Leaves This Device', hi: '3. इस डिवाइस से बाहर क्या जाता है' },
+  'privacy.leavesBody': {
+    en: 'Nothing leaves your browser while you study offline chapters or saved courses. Only when you turn on Live AI and submit a question—or choose a marksheet/doubt photo—does that text or resized canvas-cleaned image go to our /api/gemini server and then to the configured AI provider (currently Google Gemini API). We do not save questions or uploaded photos on our server. Thumbs up/down ratings send only action, rating, language, optional class level (8–12), and timestamp to /api/feedback—never your question text.',
+    hi: 'ऑफ़लाइन अध्याय या कोर्स देखते समय कुछ भी ब्राउज़र से बाहर नहीं जाता। जब आप लाइव AI चालू करके प्रश्न पूछते हैं या फ़ोटो चुनते हैं, केवल तभी वह पाठ या रीसाइज़ की गई साफ़ फ़ोटो हमारे /api/gemini सर्वर और फिर AI प्रदाता (वर्तमान में Google Gemini API) को भेजी जाती है। हम सर्वर पर आपके प्रश्न या फ़ोटो सहेजते नहीं हैं। थम्स अप/डाउन फ़ीडबैक केवल क्रिया, रेटिंग, भाषा, कक्षा और समय भेजता है—कभी प्रश्न नहीं।',
+  },
+  'privacy.ipTitle': { en: '4. IP Addresses & Abuse Protection', hi: '4. IP पता और दुरुपयोग सुरक्षा' },
+  'privacy.ipBody': {
+    en: 'When a request reaches /api/gemini or /api/feedback, your IP address is read solely for rate-limiting and cost protection. Before hitting Upstash Redis, the server converts the IP into a short HMAC-SHA-256 hash using a secret server salt; plain IPs are not stored or logged, and rate-limit windows expire automatically.',
+    hi: '/api/gemini या /api/feedback अनुरोध आने पर IP पते का उपयोग केवल दर-सीमा (rate limiting) सुरक्षा के लिए होता है। Upstash Redis में भेजने से पहले सर्वर IP को गुप्त सॉल्ट के साथ HMAC-SHA-256 हैश में बदल देता है; सामान्य IP सहेजा या लॉग नहीं किया जाता।',
+  },
+  'privacy.thirdPartyTitle': { en: '5. Hosting, Embedded Video & Optional Analytics', hi: '5. होस्टिंग, वीडियो और वैकल्पिक एनालिटिक्स' },
+  'privacy.thirdPartyBody': {
+    en: 'The web app and serverless endpoints run on Vercel, with Upstash Redis for rate limiting and Google Gemini when Live AI is enabled. Embedded lesson videos use YouTube privacy-enhanced embeds (youtube-nocookie.com). Optional Plausible analytics is off by default and loads only if the site operator sets a domain and your browser Do Not Track / Global Privacy Control is turned off.',
+    hi: 'ऐप Vercel पर होस्ट है, दर-सीमा के लिए Upstash Redis और लाइव AI चालू होने पर Google Gemini का उपयोग करता है। पाठ वीडियो YouTube के youtube-nocookie.com एम्बेड का उपयोग करते हैं। वैकल्पिक Plausible एनालिटिक्स डिफ़ॉल्ट रूप से बंद है।',
+  },
+  'privacy.controlTitle': { en: '6. Deleting Data & Withdrawing AI Consent', hi: '6. डेटा हटाना और AI अनुमति वापस लेना' },
+  'privacy.controlBody': {
+    en: 'You can clear AI chat threads anytime using “Clear my chats”, withdraw AI consent in Settings (which also clears saved chats), or erase all learner data with “Clear everything on this device” in Settings or Cyber-Café Helper Mode.',
+    hi: 'आप चैट में "मेरी चैट मिटाएँ", सेटिंग्स में "AI अनुमति वापस लें" (जो चैट भी साफ़ करता है), या सेटिंग्स/हेल्पर मोड में "इस डिवाइस से सब कुछ साफ़ करें" से कभी भी अपना डेटा मिटा सकते हैं।',
+  },
+  'privacy.parentsTitle': { en: '7. Note for Parents & Guardians', hi: '7. माता-पिता और अभिभावकों के लिए सूचना' },
+  'privacy.parentsBody': {
+    en: 'Students under 18 should ask a parent, guardian, or teacher before enabling Live AI, and should avoid typing full names, phone numbers, school IDs, or uploading uncropped photos. Parents can inspect this browser’s stored keys in Settings or withdraw consent anytime.',
+    hi: '18 वर्ष से कम आयु के विद्यार्थियों को लाइव AI चालू करने से पहले माता-पिता, अभिभावक या शिक्षक से पूछना चाहिए और अपना नाम, फ़ोन नंबर या स्कूल ID नहीं लिखना चाहिए। अभिभावक सेटिंग्स में कभी भी डेटा देख या हटा सकते हैं।',
+  },
+  'privacy.grievanceTitle': { en: '8. Contact & Grievance Officer', hi: '8. संपर्क और शिकायत अधिकारी' },
+  'terms.kicker': { en: 'Terms of Use', hi: 'उपयोग की शर्तें' },
+  'terms.title': { en: 'Terms of Use (Template)', hi: 'उपयोग की शर्तें (टेम्पलेट)' },
+  'terms.intro': {
+    en: 'By using स्वYAM, students, parents, and teachers agree to these simple rules designed to keep studying honest and safe.',
+    hi: 'स्वYAM का उपयोग करके छात्र, अभिभावक और शिक्षक पढ़ाई को सुरक्षित और स्पष्ट रखने के इन नियमों से सहमत होते हैं।',
+  },
+  'terms.aiTitle': { en: '1. AI Mistakes & Study Verification', hi: '1. AI की सीमाएँ और पाठ्यपुस्तक से जाँच' },
+  'terms.aiBody': {
+    en: 'Sarthi uses AI models and offline heuristics that can get formulas, facts, translations, or steps wrong. It is not a substitute for your school teachers, NCERT textbooks, or official exam boards.',
+    hi: 'सारथी AI और ऑफ़लाइन नियमों का उपयोग करता है जो सूत्र, तथ्य या चरण गलत बता सकते हैं। यह आपके शिक्षकों, NCERT पाठ्यपुस्तकों या परीक्षा बोर्ड का विकल्प नहीं है।',
+  },
+  'terms.adviceTitle': { en: '2. Not Professional or Emergency Advice', hi: '2. चिकित्सा, कानूनी या मानसिक-स्वास्थ्य सलाह नहीं' },
+  'terms.adviceBody': {
+    en: 'Content here is for educational study practice only. It is not medical, legal, psychological, mental-health, financial, or career-guarantee advice. If you feel overwhelmed or unsafe, pause studying and visit the Support & Helplines page (/help) or speak with a trusted adult.',
+    hi: 'यहाँ दी गई सामग्री केवल शैक्षिक अभ्यास के लिए है—यह चिकित्सा, कानूनी या मानसिक-स्वास्थ्य सलाह नहीं है। यदि आप बहुत परेशान हैं, तो कृपया पढ़ाई रोककर सहायता पृष्ठ (/help) देखें या किसी भरोसेमंद वयस्क से बात करें।',
+  },
+  'terms.sampleTitle': { en: '3. Sample Listings & No Exam/Job Guarantees', hi: '3. नमूना विवरण और परिणाम की कोई गारंटी नहीं' },
+  'terms.sampleBody': {
+    en: 'Course cards, instructors, prices, durations, job-demand notes, and completion badges in स्वYAM are illustrative sample data only—never real admissions, verified job offers, or official NSDC/government certificates. We make no guarantee regarding exam marks, admissions, or employment.',
+    hi: 'ऐप में दिखाए गए कोर्स, प्रशिक्षक, शुल्क, नौकरी संबंधी नोट्स और बैज केवल उदाहरण (डेमो) हैं—ये वास्तविक ऑफर या आधिकारिक प्रमाणपत्र नहीं हैं। हम परीक्षा अंकों या रोजगार की कोई गारंटी नहीं देते।',
+  },
+  'terms.useTitle': { en: '4. Acceptable Use', hi: '4. उचित उपयोग' },
+  'terms.useBody': {
+    en: 'Use this app respectfully for personal learning and teaching support. Do not attempt to abuse API endpoints, bypass rate limits, inject malicious instructions, or submit personal information belonging to yourself or others.',
+    hi: 'इस ऐप का उपयोग केवल सीखने और पढ़ाने के लिए करें। सर्वर दर-सीमा को तोड़ने, हानिकारक निर्देश डालने या किसी की निजी जानकारी साझा करने का प्रयास न करें।',
+  },
+  'terms.lawTitle': { en: '5. Governing Law & Liability', hi: '5. लागू कानून और उत्तरदायित्व' },
+  'about.kicker': { en: 'About स्वYAM', hi: 'स्वYAM के बारे में' },
+  'about.title': { en: 'Independent Study Companion for Class 8–12', hi: 'कक्षा 8–12 के लिए स्वतंत्र अध्ययन साथी' },
+  'about.lead': {
+    en: 'स्वYAM helps school students across India revise Class 8–12 chapters, explore practical skill tracks, plan revision schedules, and optionally ask an AI tutor step-by-step doubts—even with limited connectivity.',
+    hi: 'स्वYAM भारत भर के विद्यार्थियों को कक्षा 8–12 के अध्याय दोहराने, व्यावहारिक कौशल सीखने, अध्ययन योजना बनाने और वैकल्पिक AI ट्यूटर से प्रश्न पूछने में मदद करता है।',
+  },
+  'about.privacyFirstTitle': { en: 'Built Around Device-Only Persistence', hi: 'डिवाइस-आधारित गोपनीयता' },
+  'about.privacyFirstBody': {
+    en: 'No account creation is required. Shared-computer controls keep temporary AI chats inside the current tab, and personal-device AI data expires automatically after 14 days.',
+    hi: 'कोई अकाउंट बनाने की आवश्यकता नहीं है। साझा कंप्यूटर विकल्प अस्थायी चैट को केवल उसी टैब तक सीमित रखता है और व्यक्तिगत डिवाइस पर AI डेटा 14 दिनों में स्वतः मिट जाता है।',
+  },
+  'about.independenceTitle': { en: 'Independent Status', hi: 'स्वतंत्र स्थिति' },
+  'about.linksHeading': { en: 'Transparency & Support Links', hi: 'पारदर्शिता और सहायता लिंक' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

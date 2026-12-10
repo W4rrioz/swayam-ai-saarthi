@@ -67,6 +67,15 @@ Available scripts:
 - `npm run build` — typecheck and build production assets + service worker into `dist/`.
 - `npm run preview` — preview production build locally.
 - `node scripts/check-youtube.mjs` — check unique YouTube IDs in `src/data/**` via oEmbed and write `reports/youtube-check.json` without editing data.
+- `npm run legal:check` — list remaining owner-action placeholders (pass `--strict` to exit non-zero until resolved).
+
+## Legal, Safety & Transparency Pages
+
+- `/privacy` — plain-language Privacy Policy template (all `STORAGE_KEYS`, server/AI data flow, IP hashing, parent/guardian notes, `{{OWNER: grievance officer name, email, response time}}`).
+- `/terms` — Terms of Use template (AI limits, non-professional advice disclaimer, sample data notice, `{{OWNER: governing law and liability wording, lawyer to draft}}`).
+- `/about` — independent-project statement and transparency links.
+- `/help` — student support and confidential India distress helpline directory (`Tele-MANAS 14416`, `Childline 1098`, `112`).
+- See [docs/OWNER_ACTIONS.md](docs/OWNER_ACTIONS.md) for required pre-launch legal, operational, and environment setup actions.
 
 ## Vercel Deployment
 
@@ -88,5 +97,5 @@ Available scripts:
 
 ## License & Ownership
 
-- TODO: Add project owner / maintainer details.
-- TODO: Choose and add an appropriate open-source `LICENSE` file and update this section.
+- **License:** No license has been chosen yet. All rights are reserved by the repository owner until an explicit `LICENSE` file is added.
+- **Owner:** {{OWNER: name}}
