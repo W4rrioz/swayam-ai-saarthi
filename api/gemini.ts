@@ -6,6 +6,11 @@ import {
 } from '../shared/prompts';
 import { AiProviderError, resolveAiProvider } from '../shared/provider';
 import {
+  HELPLINES,
+  buildSupportMessage,
+  detectPayloadCrisis,
+} from '../shared/safety';
+import {
   createRateLimiter,
   enforceRateLimit,
   parseJsonRequestBody,
@@ -92,6 +97,20 @@ export async function handleGeminiRequest(
       return;
     }
     res.status(400).json({ error: 'Invalid request payload.', code: 'INVALID_INPUT' });
+    return;
+  }
+
+  if (detectPayloadCrisis(body.action, body.payload) === 'high') {
+    const payloadObj =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as { language?: unknown })
+        : undefined;
+    const supportLang = payloadObj?.language === 'hi' ? 'hi' : 'en';
+    res.status(200).json({
+      support: true,
+      text: buildSupportMessage(supportLang),
+      helplines: HELPLINES,
+    });
     return;
   }
 

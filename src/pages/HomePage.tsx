@@ -35,6 +35,7 @@ import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import {
   AiError,
   askSarthiChat,
@@ -175,6 +176,7 @@ export default function HomePage() {
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
   const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -261,6 +263,7 @@ export default function HomePage() {
     setChatLoading(true);
 
     try {
+      setSupportText(null);
       const res = await askSarthiChat({
         question: trimmed,
         language: lang,
@@ -268,6 +271,10 @@ export default function HomePage() {
         signal: controller.signal,
       });
       if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
       if (res.error) {
         setChatError(res.error);
       }
@@ -736,7 +743,8 @@ export default function HomePage() {
                 </button>
               </div>
             )}
-            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} />
+            {supportText && <SupportCard language={lang} customText={supportText} compact />}
+            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} language={lang} />
           </div>
 
           {/* Input Composer */}

@@ -21,6 +21,7 @@ import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import {
   CLASS_LEVELS,
   CLASS_SUBJECTS_BY_LEVEL,
@@ -118,6 +119,7 @@ export function SarthiTutorPage() {
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [isAsking, setIsAsking] = useState<boolean>(false);
   const [askError, setAskError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
 
   // Photo-a-doubt states (no image binary or data URL persisted anywhere)
   const [photoConsentGiven, setPhotoConsentGiven] = useState<boolean>(() =>
@@ -358,6 +360,7 @@ export function SarthiTutorPage() {
       setQuestion('');
       setVoiceError(null);
       setAskError(null);
+      setSupportText(null);
 
       const userTurn: TutorTurn = {
         id: `u-${Date.now()}`,
@@ -386,6 +389,10 @@ export function SarthiTutorPage() {
         });
 
         if (res.cancelled) return;
+        if (res.support && res.answer) {
+          setSupportText(res.answer);
+          return;
+        }
         if (res.error) {
           setAskError(res.error);
         }
@@ -905,7 +912,9 @@ export function SarthiTutorPage() {
               </div>
             )}
 
-            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} />
+            {supportText && <SupportCard language={language} customText={supportText} />}
+
+            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} language={language} />
 
             {showPhotoConsent && !photoConsentGiven && (
               <ImageUploadConsentPanel

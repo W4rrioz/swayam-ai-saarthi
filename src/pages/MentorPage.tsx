@@ -16,6 +16,8 @@ import {
   SKILL_TOPICS,
   getSkillSyllabus,
 } from '../data/skills';
+import { buildSupportMessage, detectCrisis } from '../../shared/safety';
+import SupportCard from '../components/SupportCard';
 import { t } from '../lib/i18n';
 import { listAllMentorPlans } from '../lib/storage';
 import { useAppLanguage } from '../lib/useLanguage';
@@ -45,6 +47,7 @@ export function MentorPage() {
   const [customSkill, setCustomSkill] = useState<string>('');
   const [customLevel, setCustomLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
   const [customGoal, setCustomGoal] = useState<string>('');
+  const [supportText, setSupportText] = useState<string | null>(null);
 
   const [startedPlans, setStartedPlans] = useState(() => listAllMentorPlans());
 
@@ -95,6 +98,11 @@ export function MentorPage() {
     e.preventDefault();
     const cleaned = customSkill.trim();
     if (!cleaned) return;
+    if (detectCrisis(cleaned) === 'high' || detectCrisis(customGoal) === 'high') {
+      setSupportText(buildSupportMessage(lang));
+      return;
+    }
+    setSupportText(null);
     const slug = toSkillSlug(cleaned);
     const params = new URLSearchParams();
     params.set('skill', cleaned);
@@ -182,6 +190,7 @@ export function MentorPage() {
             </button>
           </div>
         </form>
+        {supportText && <SupportCard language={lang} customText={supportText} />}
       </section>
 
       {/* Previously Started Mentor Plans */}

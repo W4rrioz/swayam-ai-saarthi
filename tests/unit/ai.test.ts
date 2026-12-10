@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   askClassTutor,
   askSarthiChat,
+  askSkillMentorGuide,
+  buildCoachPlan,
+  buildSkillMentorPlan,
   callGemini,
   checkServerAiAvailable,
   cleanBoard,
@@ -349,5 +352,59 @@ describe('live AI availability and kill switch handling', () => {
     expect(chatRes.usedFallback).toBe(true);
     expect(chatRes.error?.code).toBe('AI_DISABLED');
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('short-circuits distress phrases client-side without calling fetch across callers', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const chatSupport = await askSarthiChat({
+      question: 'I want to end my life',
+      language: 'en',
+    });
+    expect(chatSupport.support).toBe(true);
+    expect(chatSupport.helplines?.some((h) => h.number === '14416')).toBe(true);
+
+    const tutorSupport = await askClassTutor({
+      level: 10,
+      question: 'I want to kill myself',
+      language: 'hi',
+    });
+    expect(tutorSupport.support).toBe(true);
+    expect(tutorSupport.answer).toContain('1098');
+
+    const coachSupport = await buildCoachPlan({
+      mode: 'school',
+      level: 'Class 10',
+      marks: [{ subject: 'Maths', scored: 50, max: 100 }],
+      interests: ['Science'],
+      goal: 'no reason to live',
+      city: 'Delhi',
+      language: 'en',
+      budget: 'free',
+      learningMode: 'online',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(coachSupport.support).toBe(true);
+    expect(coachSupport.supportText).toContain('14416');
+
+    const mentorPlanSupport = await buildSkillMentorPlan({
+      slug: 'python-basics',
+      skill: 'Python',
+      level: 'beginner',
+      goal: 'mujhe marna hai',
+      language: 'en',
+    });
+    expect(mentorPlanSupport.support).toBe(true);
+
+    const mentorGuideSupport = await askSkillMentorGuide({
+      skill: 'Python',
+      moduleTitle: 'Loops',
+      question: 'मैं मरना चाहता हूँ',
+      language: 'hi',
+    });
+    expect(mentorGuideSupport.support).toBe(true);
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ import {
 import AiDisclaimer from './AiDisclaimer';
 import AiErrorBanner from './AiErrorBanner';
 import AiFeedbackButtons from './AiFeedbackButtons';
+import SupportCard from './SupportCard';
 import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
 import { AiError, askSarthiChat, getFriendlyAiErrorMessage, isAiError } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
@@ -134,6 +135,7 @@ export default function AskSarthiFab() {
   const [language, setLanguage] = useState<LanguageCode>(() => loadPreferences().language);
   const [loading, setLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -189,6 +191,7 @@ export default function AskSarthiFab() {
 
     setVoiceError(null);
     setAiError(null);
+    setSupportText(null);
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -209,6 +212,10 @@ export default function AskSarthiFab() {
         signal: controller.signal,
       });
       if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
       if (res.error) {
         setAiError(res.error);
       }
@@ -541,7 +548,15 @@ export default function AskSarthiFab() {
                   </button>
                 </div>
               )}
-              <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
+              {supportText && (
+                <SupportCard
+                  language={language}
+                  customText={supportText}
+                  compact
+                  onNavigate={() => setOpen(false)}
+                />
+              )}
+              <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} language={language} />
               <div ref={scrollEndRef} />
             </div>
 

@@ -111,6 +111,12 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
       announcement: 'Settings for theme, language, voice guidance, and accessibility.',
     };
   }
+  if (pathname.startsWith('/help')) {
+    return {
+      title: 'Student Support & Helplines — स्वYAM',
+      announcement: 'Student Support and Helplines page with free confidential India helpline numbers.',
+    };
+  }
   return {
     title: 'स्वYAM — Free AI Study Companion',
     announcement: 'स्वYAM learning platform.',
@@ -441,6 +447,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             </Link>
             <Link to="/settings" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
               Settings &amp; Accessibility
+            </Link>
+            <Link to="/help" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
+              {t('help.navLabel', prefs.language)}
             </Link>
           </div>
         </div>

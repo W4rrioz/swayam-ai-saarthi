@@ -22,6 +22,13 @@ import {
   type AllowedImageMimeType,
   buildPrompt,
 } from '../../shared/prompts';
+import {
+  HELPLINES,
+  type HelplineInfo,
+  buildSupportMessage,
+  detectCrisis,
+  detectPayloadCrisis,
+} from '../../shared/safety';
 import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
@@ -249,7 +256,7 @@ export function getFriendlyAiErrorMessage(
     case 'UPSTREAM':
       return 'The AI service is temporarily unavailable right now. Please try again shortly.';
     case 'BLOCKED':
-      return 'This request could not be answered due to safety guidelines. Please rephrase your study question.';
+      return "Sarthi couldn't reply to that right now — try wording your study question another way. If you're going through a tough time, free support helplines are always here for you.";
     case 'BAD_RESPONSE':
       return typeof errorOrCode !== 'string' && errorOrCode.status === 400
         ? errorOrCode.message
@@ -310,12 +317,26 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+interface GeminiEndpointResult {
+  text: string;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
+}
+
+function resolvePayloadLanguage(payload: unknown): LanguageCode {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const lang = (payload as { language?: unknown }).language;
+    if (lang === 'hi') return 'hi';
+  }
+  return 'en';
+}
+
 async function executeGeminiOnce(
   action: AiAction,
   payload: unknown,
   attemptSignal: AbortSignal,
   wasTimedOut: () => boolean
-): Promise<string> {
+): Promise<GeminiEndpointResult> {
   try {
     buildPrompt(action, payload);
   } catch (err) {
@@ -344,6 +365,8 @@ async function executeGeminiOnce(
 
   const json = (await res.json().catch(() => null)) as {
     text?: string;
+    support?: boolean;
+    helplines?: unknown;
     error?: string;
     code?: string;
   } | null;
@@ -361,24 +384,30 @@ async function executeGeminiOnce(
     });
   }
 
+  if (json?.support === true && typeof json.text === 'string' && json.text.trim()) {
+    return {
+      text: json.text,
+      support: true,
+      helplines: Array.isArray(json.helplines)
+        ? (json.helplines as readonly HelplineInfo[])
+        : HELPLINES,
+    };
+  }
+
   if (!json || typeof json.text !== 'string' || !json.text.trim()) {
     throw new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'), {
       status: res.status,
     });
   }
 
-  return json.text;
+  return { text: json.text };
 }
 
-/**
- * Calls server `/api/gemini` with a 30s AbortController timeout and at most ONE retry
- * for NETWORK, TIMEOUT, or transient 5xx responses (never retries 4xx, 429, NO_KEY, or AI_DISABLED).
- */
-export async function callGemini(
+async function requestGeminiDetailed(
   action: AiAction,
   payload: unknown,
   options?: { signal?: AbortSignal; timeoutMs?: number }
-): Promise<string> {
+): Promise<GeminiEndpointResult> {
   const timeoutMs = options?.timeoutMs ?? AI_TIMEOUT_MS;
   const userSignal = options?.signal;
 
@@ -436,14 +465,45 @@ export async function callGemini(
   throw new AiError('UPSTREAM', getFriendlyAiErrorMessage('UPSTREAM'));
 }
 
+/**
+ * Calls server `/api/gemini` with a 30s AbortController timeout and at most ONE retry
+ * for NETWORK, TIMEOUT, or transient 5xx responses (never retries 4xx, 429, NO_KEY, or AI_DISABLED).
+ */
+export async function callGemini(
+  action: AiAction,
+  payload: unknown,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<string> {
+  const res = await requestGeminiDetailed(action, payload, options);
+  return res.text;
+}
+
 async function tryCallGemini(
   action: AiAction,
   payload: unknown,
   signal?: AbortSignal
-): Promise<{ text: string | null; error?: AiError; cancelled?: boolean }> {
+): Promise<{
+  text: string | null;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  if (detectPayloadCrisis(action, payload) === 'high') {
+    return {
+      text: buildSupportMessage(resolvePayloadLanguage(payload)),
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   try {
-    const text = await callGemini(action, payload, { signal });
-    return { text };
+    const result = await requestGeminiDetailed(action, payload, { signal });
+    return {
+      text: result.text,
+      support: result.support,
+      helplines: result.helplines,
+    };
   } catch (err) {
     if (isAbortError(err) || signal?.aborted) {
       return { text: null, cancelled: true };
@@ -498,6 +558,8 @@ export interface ChatResponse {
   text: string;
   board?: BlackboardSolution;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }
@@ -522,6 +584,15 @@ export async function askSarthiChat(params: {
   history?: SarthiChatMessage[];
   signal?: AbortSignal;
 }): Promise<ChatResponse> {
+  if (detectCrisis(params.question) === 'high') {
+    return {
+      text: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   const sanitizedHistory = (params.history ?? [])
     .slice(-Math.min(6, MAX_HISTORY_ITEMS))
     .map((m) => ({
@@ -545,6 +616,15 @@ export async function askSarthiChat(params: {
 
     if (boardRes.cancelled) {
       return { text: '', usedFallback: true, cancelled: true };
+    }
+
+    if (boardRes.support && boardRes.text) {
+      return {
+        text: boardRes.text,
+        usedFallback: false,
+        support: true,
+        helplines: boardRes.helplines ?? HELPLINES,
+      };
     }
 
     if (boardRes.text) {
@@ -582,6 +662,15 @@ export async function askSarthiChat(params: {
     return { text: '', usedFallback: true, cancelled: true };
   }
 
+  if (textRes.support && textRes.text) {
+    return {
+      text: textRes.text,
+      usedFallback: false,
+      support: true,
+      helplines: textRes.helplines ?? HELPLINES,
+    };
+  }
+
   if (textRes.text) {
     return { text: plainMaths(textRes.text), usedFallback: false };
   }
@@ -607,9 +696,20 @@ export async function askClassTutor(params: {
   answer?: string;
   board?: BlackboardSolution;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
+  if (detectCrisis(params.question) === 'high') {
+    return {
+      answer: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
     ? `Class ${params.level} ${params.chapter.subject} — Chapter ${params.chapter.number}: ${params.chapter.title}`
@@ -653,6 +753,15 @@ export async function askClassTutor(params: {
       return { usedFallback: true, cancelled: true };
     }
 
+    if (res.support && res.text) {
+      return {
+        answer: res.text,
+        usedFallback: false,
+        support: true,
+        helplines: res.helplines ?? HELPLINES,
+      };
+    }
+
     let parseError: AiError | undefined;
     if (res.text) {
       const board = cleanBoard(extractJsonObject(res.text));
@@ -689,6 +798,15 @@ export async function askClassTutor(params: {
 
   if (res.cancelled) {
     return { usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   if (res.text) {
@@ -1139,6 +1257,9 @@ export async function buildCoachPlan(
 ): Promise<{
   plan: CoachPlan;
   usedFallback: boolean;
+  support?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
@@ -1162,6 +1283,16 @@ export async function buildCoachPlan(
 
   if (res.cancelled) {
     return { plan: buildFallbackCoachPlan(profile), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: buildFallbackCoachPlan(profile),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   let parseError: AiError | undefined;
@@ -1229,9 +1360,22 @@ export async function buildSkillMentorPlan(params: {
 }): Promise<{
   plan: SkillPlan;
   usedFallback: boolean;
+  support?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
+  if (detectCrisis(params.goal ?? '') === 'high') {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: buildSupportMessage(params.language),
+      helplines: HELPLINES,
+    };
+  }
+
   if (!isLiveAiAvailable()) {
     const serverReady = await checkServerAiAvailable();
     if (!serverReady) {
@@ -1256,6 +1400,16 @@ export async function buildSkillMentorPlan(params: {
 
   if (res.cancelled) {
     return { plan: await buildStarterMentorFallback(params), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   let parseError: AiError | undefined;
@@ -1367,6 +1521,8 @@ export async function askSkillMentorGuide(params: {
 }): Promise<{
   answer: string;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
@@ -1386,6 +1542,15 @@ export async function askSkillMentorGuide(params: {
 
   if (res.cancelled) {
     return { answer: '', usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   if (res.text) {

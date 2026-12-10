@@ -1,19 +1,26 @@
 import { AlertCircle, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { getFriendlyAiErrorMessage, type AiError } from '../lib/ai';
+import { t } from '../lib/i18n';
+import { loadPreferences } from '../lib/storage';
+import type { LanguageCode } from '../types/app';
 
 interface AiErrorBannerProps {
   error: AiError | null;
   onDismiss?: () => void;
   className?: string;
+  language?: LanguageCode;
 }
 
 export default function AiErrorBanner({
   error,
   onDismiss,
   className = '',
+  language,
 }: AiErrorBannerProps) {
   if (!error) return null;
 
+  const lang = language ?? loadPreferences().language;
   const isInfo = error.code === 'NO_KEY' || error.code === 'AI_DISABLED';
   const message = getFriendlyAiErrorMessage(error);
 
@@ -34,6 +41,14 @@ export default function AiErrorBanner({
         />
         <div className="space-y-1 min-w-0">
           <p className="leading-relaxed">{message}</p>
+          {error.code === 'BLOCKED' && (
+            <Link
+              to="/help"
+              className="inline-block underline font-semibold text-[var(--color-peacock)] hover:opacity-85"
+            >
+              {t('ai.error.blockedHelpLink', lang)}
+            </Link>
+          )}
         </div>
       </div>
 

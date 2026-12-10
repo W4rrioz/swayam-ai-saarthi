@@ -2393,6 +2393,62 @@ export const UI_STRINGS = {
     en: 'Recent Subject Mock Scores',
     hi: 'हाल के विषय मॉक टेस्ट अंक',
   },
+  'ai.disclaimerHelpLink': {
+    en: 'Need support or someone to talk to?',
+    hi: 'सहायता या किसी से बात करने की ज़रूरत है?',
+  },
+  'ai.error.blockedHelpLink': {
+    en: 'View support & helplines',
+    hi: 'सहायता और हेल्पलाइन देखें',
+  },
+  'support.heading': {
+    en: 'Support is available right now',
+    hi: 'अभी सहायता उपलब्ध है',
+  },
+  'support.studyCanWait': {
+    en: 'Studying can wait — your safety comes first.',
+    hi: 'पढ़ाई इंतज़ार कर सकती है — आपकी सुरक्षा सबसे पहले है।',
+  },
+  'support.viewHelpPage': {
+    en: 'More support options →',
+    hi: 'अधिक सहायता विकल्प →',
+  },
+  'help.kicker': {
+    en: 'Student Wellbeing & Support',
+    hi: 'छात्र सहायता और देखभाल',
+  },
+  'help.navLabel': {
+    en: 'Support & Helplines',
+    hi: 'सहायता और हेल्पलाइन',
+  },
+  'help.title': {
+    en: 'Someone is ready to listen and help',
+    hi: 'कोई आपकी बात सुनने और मदद करने के लिए तैयार है',
+  },
+  'help.subtitle': {
+    en: 'If you are feeling overwhelmed, hopeless, scared, or thinking about hurting yourself, please pause studying and reach out right away.',
+    hi: 'यदि आप बहुत परेशान, निराश या डरे हुए महसूस कर रहे हैं, या खुद को नुकसान पहुँचाने का सोच रहे हैं, तो कृपया पढ़ाई रोककर तुरंत किसी से बात करें।',
+  },
+  'help.talkAdultTitle': {
+    en: 'Talk to a trusted adult near you',
+    hi: 'अपने पास किसी भरोसेमंद वयस्क से बात करें',
+  },
+  'help.talkAdultBody': {
+    en: 'Please tell a parent, guardian, elder sibling, teacher, or school counsellor how you are feeling right now. You do not have to carry heavy feelings alone.',
+    hi: 'कृपया अभी अपने माता-पिता, अभिभावक, बड़े भाई-बहन, शिक्षक या स्कूल काउंसलर को बताएँ कि आप कैसा महसूस कर रहे हैं। आपको यह सब अकेले सहने की ज़रूरत नहीं है।',
+  },
+  'help.helplinesHeading': {
+    en: 'Free Helplines in India',
+    hi: 'भारत में निःशुल्क हेल्पलाइन नंबर',
+  },
+  'help.callBtn': {
+    en: 'Call {number}',
+    hi: '{number} पर कॉल करें',
+  },
+  'help.disclaimerNote': {
+    en: 'स्वYAM is an educational study companion and is not an emergency medical or counselling service. Call 112 in immediate danger.',
+    hi: 'स्वYAM केवल एक पढ़ाई सहायक ऐप है और यह आपातकालीन चिकित्सा या काउंसलिंग सेवा नहीं है। तुरंत खतरे में 112 पर कॉल करें।',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

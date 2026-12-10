@@ -33,6 +33,7 @@ import {
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
+import SupportCard from '../components/SupportCard';
 import { COURSES } from '../data/courses';
 import {
   SKILL_DETAILS,
@@ -268,6 +269,7 @@ export function MentorDetailPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [generatingPlan, setGeneratingPlan] = useState<boolean>(false);
   const [planError, setPlanError] = useState<AiError | null>(null);
+  const [planSupportText, setPlanSupportText] = useState<string | null>(null);
   const [planFallback, setPlanFallback] = useState<boolean>(false);
   const [aiCustomizedSlug, setAiCustomizedSlug] = useState<string | null>(null);
 
@@ -276,6 +278,7 @@ export function MentorDetailPage() {
   const [question, setQuestion] = useState<string>('');
   const [askingMentor, setAskingMentor] = useState<boolean>(false);
   const [mentorError, setMentorError] = useState<AiError | null>(null);
+  const [mentorSupportText, setMentorSupportText] = useState<string | null>(null);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -428,8 +431,12 @@ export function MentorDetailPage() {
       language: initLanguage,
       signal: controller.signal,
     })
-      .then(({ plan: generated, usedFallback, error, cancelled }) => {
+      .then(({ plan: generated, usedFallback, support, supportText, error, cancelled }) => {
         if (controller.signal.aborted || cancelled) return;
+        if (support && supportText) {
+          setPlanSupportText(supportText);
+          return;
+        }
         autoFetchedCustomSlugsRef.current.add(slug);
         const chosen = usedFallback ? starter : generated;
         saveMentorPlan(slug, chosen);
@@ -542,16 +549,22 @@ export function MentorDetailPage() {
 
     setGeneratingPlan(true);
     setPlanError(null);
+    setPlanSupportText(null);
     try {
-      const { plan: nextPlan, usedFallback, error, cancelled } = await buildSkillMentorPlan({
-        slug,
-        skill: skillDisplayName,
-        level,
-        goal: goal.trim() || undefined,
-        language,
-        signal: controller.signal,
-      });
+      const { plan: nextPlan, usedFallback, support, supportText, error, cancelled } =
+        await buildSkillMentorPlan({
+          slug,
+          skill: skillDisplayName,
+          level,
+          goal: goal.trim() || undefined,
+          language,
+          signal: controller.signal,
+        });
       if (cancelled || controller.signal.aborted) return;
+      if (support && supportText) {
+        setPlanSupportText(supportText);
+        return;
+      }
       saveMentorPlan(slug, nextPlan);
       setPlan(nextPlan);
       setPlanFallback(usedFallback);
@@ -663,6 +676,7 @@ export function MentorDetailPage() {
       setQuestion('');
       setVoiceError(null);
       setMentorError(null);
+      setMentorSupportText(null);
 
       const userMsg: MentorMessage = {
         id: `u-${Date.now()}`,
@@ -688,6 +702,10 @@ export function MentorDetailPage() {
         });
 
         if (res.cancelled || controller.signal.aborted) return;
+        if (res.support && res.answer) {
+          setMentorSupportText(res.answer);
+          return;
+        }
         if (res.error) {
           setMentorError(res.error);
         }
@@ -958,7 +976,8 @@ export function MentorDetailPage() {
             </div>
           )}
 
-          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
+          {planSupportText && <SupportCard language={language} customText={planSupportText} compact />}
+          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 
           {(planFallback || !plan?.isAiCustom) && (
             <div className="tonal px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
@@ -1657,7 +1676,8 @@ export function MentorDetailPage() {
                 )}
               </div>
 
-              <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} />
+              {mentorSupportText && <SupportCard language={language} customText={mentorSupportText} compact />}
+              <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} language={language} />
 
               <form
                 onSubmit={(e) => {

@@ -99,7 +99,7 @@ export const geminiProvider: AiProvider = {
         throw new AiProviderError(
           'BLOCKED',
           422,
-          'This request could not be answered due to safety guidelines.'
+          'Sarthi could not answer that topic right now. Try asking in another way, or open Support & Helplines if anything is troubling you.'
         );
       }
 

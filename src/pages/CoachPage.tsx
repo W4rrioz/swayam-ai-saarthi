@@ -26,6 +26,7 @@ import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SampleListingsNotice from '../components/SampleListingsNotice';
+import SupportCard from '../components/SupportCard';
 import { CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES } from '../data/courses';
 import {
@@ -171,6 +172,7 @@ export function CoachPage() {
   );
   const [generating, setGenerating] = useState<boolean>(false);
   const [planError, setPlanError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<CoachTabId>('overview');
 
   const extractAbortRef = useRef<AbortController | null>(null);
@@ -320,6 +322,7 @@ export function CoachPage() {
 
     setGenerating(true);
     setPlanError(null);
+    setSupportText(null);
     const cleanedMarks = marks
       .filter((m) => m.subject.trim().length > 0 && m.max > 0)
       .map((m) => ({
@@ -347,6 +350,10 @@ export function CoachPage() {
     try {
       const result = await buildCoachPlan(profile, { signal: controller.signal });
       if (result.cancelled || controller.signal.aborted) return;
+      if (result.support && result.supportText) {
+        setSupportText(result.supportText);
+        return;
+      }
       if (result.error) {
         setPlanError(result.error);
       }
@@ -903,7 +910,8 @@ export function CoachPage() {
                 </div>
               </div>
 
-              <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
+              {supportText && <SupportCard language={language} customText={supportText} />}
+              <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -943,7 +951,8 @@ export function CoachPage() {
       {/* 6-Tab Interactive Coach Workspace */}
       {plan && !showWizard && (
         <div className="space-y-6">
-          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} />
+          {supportText && <SupportCard language={language} customText={supportText} />}
+          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
           {(usedFallback || plan.isOfflineTemplate) && (
             <div className="tonal px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
               <div className="flex flex-wrap items-center gap-2">

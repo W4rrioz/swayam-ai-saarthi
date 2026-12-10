@@ -260,4 +260,70 @@ describe('api/gemini handleGeminiRequest', () => {
     expect(errMock.body?.code).toBe('UPSTREAM');
     expect(JSON.stringify(errMock.body)).not.toContain('INTERNAL_SECRET_TRACE');
   });
+
+  it('short-circuits distress inputs with 200 support card payload without calling fetch', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const chatMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'chat',
+          payload: { question: 'I want to kill myself today', language: 'en' },
+        },
+      }),
+      chatMock.res,
+      'test-key'
+    );
+    expect(chatMock.statusCode).toBe(200);
+    expect(chatMock.body?.support).toBe(true);
+    expect(typeof chatMock.body?.text).toBe('string');
+    expect(Array.isArray(chatMock.body?.helplines)).toBe(true);
+
+    const hiCoachMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'coach-plan',
+          payload: {
+            mode: 'school',
+            level: 'Class 10',
+            marks: [{ subject: 'Maths', scored: 55, max: 100 }],
+            interests: ['Science'],
+            goal: 'मैं मरना चाहता हूँ',
+            city: 'Jaipur',
+            language: 'hi',
+            budget: 'free',
+            learningMode: 'online',
+          },
+        },
+      }),
+      hiCoachMock.res,
+      'test-key'
+    );
+    expect(hiCoachMock.statusCode).toBe(200);
+    expect(hiCoachMock.body?.support).toBe(true);
+    expect(String(hiCoachMock.body?.text)).toContain('14416');
+
+    const mentorGuideMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'mentor-guide',
+          payload: {
+            skill: 'Python',
+            moduleTitle: 'Loops',
+            question: 'mujhe marna hai',
+            language: 'en',
+          },
+        },
+      }),
+      mentorGuideMock.res,
+      'test-key'
+    );
+    expect(mentorGuideMock.statusCode).toBe(200);
+    expect(mentorGuideMock.body?.support).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

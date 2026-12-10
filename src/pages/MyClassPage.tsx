@@ -27,6 +27,7 @@ import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
   CLASS_LEVELS,
@@ -237,6 +238,7 @@ export default function MyClassPage() {
   const [aiTurns, setAiTurns] = useState<InlineAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
@@ -514,6 +516,7 @@ export default function MyClassPage() {
         .slice(-6)
         .map((t) => ({ role: t.role, text: t.text ?? '' }));
 
+      setSupportText(null);
       const res = await askClassTutor({
         level: classLevel,
         chapter: activeChapter,
@@ -526,6 +529,10 @@ export default function MyClassPage() {
       });
 
       if (res.cancelled) return;
+      if (res.support && res.answer) {
+        setSupportText(res.answer);
+        return;
+      }
       if (res.error) {
         setAiError(res.error);
       }
@@ -1197,7 +1204,8 @@ export default function MyClassPage() {
                     )}
                   </div>
 
-                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
+                  {supportText && <SupportCard language={language} customText={supportText} compact />}
+                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} language={language} />
 
                   {aiVoiceError && (
                     <p className="text-xs text-[var(--color-danger)]">{aiVoiceError}</p>
