@@ -12,13 +12,7 @@ import type {
   SkillPlan,
 } from '../types/app';
 import {
-  DEFAULT_GEMINI_MODEL,
-  buildGeminiGenerationConfig,
-  getGeminiGenerateContentUrl,
-} from '../../shared/config';
-import {
   ALLOWED_IMAGE_MIME_TYPES,
-  GEMINI_SAFETY_SETTINGS,
   MAX_HISTORY_ITEM_LENGTH,
   MAX_HISTORY_ITEMS,
   MAX_IMAGE_BASE64_LENGTH,
@@ -28,7 +22,7 @@ import {
   type AllowedImageMimeType,
   buildPrompt,
 } from '../../shared/prompts';
-import { loadCachedChapterPack, loadPreferences } from './storage';
+import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
   '0': '⁰',
@@ -197,6 +191,7 @@ export function cleanPack(raw: unknown): ChapterPack | null {
 
 export type AiErrorCode =
   | 'NO_KEY'
+  | 'AI_DISABLED'
   | 'RATE_LIMITED'
   | 'NETWORK'
   | 'TIMEOUT'
@@ -241,7 +236,8 @@ export function getFriendlyAiErrorMessage(
 
   switch (code) {
     case 'NO_KEY':
-      return 'Live AI is not configured yet. Add a Gemini API key in Settings (or set GEMINI_API_KEY on the server) to enable live answers.';
+    case 'AI_DISABLED':
+      return 'Live AI is switched off right now.';
     case 'RATE_LIMITED':
       return retryAfter
         ? `Too many AI requests in a short time. Please wait about ${retryAfter} seconds and try again.`
@@ -274,6 +270,8 @@ function mapServerErrorCode(rawCode: unknown, status: number): AiErrorCode {
   switch (rawCode) {
     case 'NO_KEY':
       return 'NO_KEY';
+    case 'AI_DISABLED':
+      return 'AI_DISABLED';
     case 'RATE_LIMITED':
       return 'RATE_LIMITED';
     case 'TIMEOUT':
@@ -318,113 +316,12 @@ async function executeGeminiOnce(
   attemptSignal: AbortSignal,
   wasTimedOut: () => boolean
 ): Promise<string> {
-  let built: ReturnType<typeof buildPrompt>;
   try {
-    built = buildPrompt(action, payload);
+    buildPrompt(action, payload);
   } catch (err) {
     const message =
       err instanceof PromptValidationError ? err.message : 'Invalid AI request payload.';
     throw new AiError('BAD_RESPONSE', message, { status: 400 });
-  }
-
-  const prefs = loadPreferences();
-  const userKey = prefs.geminiApiKeyOptional?.trim();
-
-  if (userKey) {
-    const parts: Array<Record<string, unknown>> = [{ text: built.userPrompt }];
-    if (built.image) {
-      parts.push({
-        inlineData: {
-          mimeType: built.image.mimeType,
-          data: built.image.data,
-        },
-      });
-    }
-
-    const generationConfig = buildGeminiGenerationConfig(action, built.expectJson);
-
-    let response: Response;
-    try {
-      response = await fetch(getGeminiGenerateContentUrl(DEFAULT_GEMINI_MODEL), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': userKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: built.systemPrompt }] },
-          contents: [{ role: 'user', parts }],
-          safetySettings: GEMINI_SAFETY_SETTINGS,
-          generationConfig,
-        }),
-        signal: attemptSignal,
-      });
-    } catch (err) {
-      if (wasTimedOut()) {
-        throw new AiError('TIMEOUT', getFriendlyAiErrorMessage('TIMEOUT'));
-      }
-      if (isAbortError(err)) {
-        throw err;
-      }
-      throw new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
-    }
-
-    const data = (await response.json().catch(() => null)) as {
-      candidates?: Array<{
-        finishReason?: string;
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-      promptFeedback?: { blockReason?: string };
-    } | null;
-
-    if (!response.ok || !data) {
-      const status = response.status;
-      if (status === 429) {
-        const retryAfter = parseRetryAfterSeconds(response.headers.get('retry-after'));
-        throw new AiError(
-          'RATE_LIMITED',
-          getFriendlyAiErrorMessage('RATE_LIMITED', retryAfter),
-          {
-            status,
-            retryAfterSeconds: retryAfter,
-          }
-        );
-      }
-      if (status === 401 || status === 403) {
-        throw new AiError(
-          'NO_KEY',
-          'Your saved Gemini API key was rejected. Please check your key in Settings.',
-          { status }
-        );
-      }
-      if (status === 408 || status === 504) {
-        throw new AiError('TIMEOUT', getFriendlyAiErrorMessage('TIMEOUT'), { status });
-      }
-      if (status >= 400 && status < 500) {
-        throw new AiError(
-          'BAD_RESPONSE',
-          'Gemini rejected the request. Check your API key or try rephrasing.',
-          { status }
-        );
-      }
-      throw new AiError('UPSTREAM', getFriendlyAiErrorMessage('UPSTREAM'), { status });
-    }
-
-    const blockReason = data.promptFeedback?.blockReason;
-    const finishReason = data.candidates?.[0]?.finishReason;
-    if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
-      throw new AiError('BLOCKED', getFriendlyAiErrorMessage('BLOCKED'), { status: 422 });
-    }
-
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('')
-        .trim() ?? '';
-    if (!text) {
-      throw new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'), { status: 502 });
-    }
-    return text;
   }
 
   let res: Response;
@@ -474,9 +371,8 @@ async function executeGeminiOnce(
 }
 
 /**
- * Calls Gemini (direct BYO key if configured in Settings, otherwise via /api/gemini)
- * with a 30s AbortController timeout and at most ONE retry for NETWORK, TIMEOUT, or 5xx.
- * Never retries 4xx, 429, or missing-key responses.
+ * Calls server `/api/gemini` with a 30s AbortController timeout and at most ONE retry
+ * for NETWORK, TIMEOUT, or transient 5xx responses (never retries 4xx, 429, NO_KEY, or AI_DISABLED).
  */
 export async function callGemini(
   action: AiAction,
@@ -518,7 +414,10 @@ export async function callGemini(
         : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
 
       const isTransient5xx =
-        aiErr.status !== undefined && aiErr.status >= 500 && aiErr.code !== 'NO_KEY';
+        aiErr.status !== undefined &&
+        aiErr.status >= 500 &&
+        aiErr.code !== 'NO_KEY' &&
+        aiErr.code !== 'AI_DISABLED';
       const shouldRetry =
         attempt === 0 &&
         (aiErr.code === 'NETWORK' || aiErr.code === 'TIMEOUT' || isTransient5xx);
@@ -559,15 +458,15 @@ async function tryCallGemini(
   }
 }
 
-let cachedServerConfigured: boolean | null = null;
+let cachedServerAvailable: boolean | null = null;
 let serverCheckPromise: Promise<boolean> | null = null;
 
 /**
- * Checks GET /api/gemini to detect whether server-side GEMINI_API_KEY is active.
+ * Checks GET /api/gemini to detect whether live AI is enabled and configured on the server.
  */
-export async function checkServerGeminiConfigured(force = false): Promise<boolean> {
-  if (!force && cachedServerConfigured !== null) {
-    return cachedServerConfigured;
+export async function checkServerAiAvailable(force = false): Promise<boolean> {
+  if (!force && cachedServerAvailable !== null) {
+    return cachedServerAvailable;
   }
   if (!force && serverCheckPromise) {
     return serverCheckPromise;
@@ -576,22 +475,21 @@ export async function checkServerGeminiConfigured(force = false): Promise<boolea
   serverCheckPromise = fetch('/api/gemini', { method: 'GET' })
     .then(async (res) => {
       if (!res.ok) return false;
-      const json = (await res.json().catch(() => null)) as { configured?: boolean } | null;
-      return Boolean(json?.configured);
+      const json = (await res.json().catch(() => null)) as { available?: boolean } | null;
+      return Boolean(json?.available);
     })
     .catch(() => false)
-    .then((configured) => {
-      cachedServerConfigured = configured;
+    .then((available) => {
+      cachedServerAvailable = available;
       serverCheckPromise = null;
-      return configured;
+      return available;
     });
 
   return serverCheckPromise;
 }
 
-export function hasConfiguredAiKey(): boolean {
-  const prefs = loadPreferences();
-  return Boolean(prefs.geminiApiKeyOptional?.trim() || cachedServerConfigured);
+export function isLiveAiAvailable(): boolean {
+  return Boolean(cachedServerAvailable);
 }
 
 // ==================== 1. CHAT MODE (Ask Sarthi) ====================
@@ -1334,13 +1232,13 @@ export async function buildSkillMentorPlan(params: {
   error?: AiError;
   cancelled?: boolean;
 }> {
-  if (!hasConfiguredAiKey()) {
-    const serverReady = await checkServerGeminiConfigured();
+  if (!isLiveAiAvailable()) {
+    const serverReady = await checkServerAiAvailable();
     if (!serverReady) {
       return {
         plan: await buildStarterMentorFallback(params),
         usedFallback: true,
-        error: new AiError('NO_KEY', getFriendlyAiErrorMessage('NO_KEY'), { status: 503 }),
+        error: new AiError('AI_DISABLED', getFriendlyAiErrorMessage('AI_DISABLED'), { status: 503 }),
       };
     }
   }

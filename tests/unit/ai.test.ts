@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   askClassTutor,
+  askSarthiChat,
+  callGemini,
+  checkServerAiAvailable,
   cleanBoard,
   cleanPack,
   extractDoubtFromPhoto,
   extractJsonObject,
+  getFriendlyAiErrorMessage,
   looksNumerical,
   plainMaths,
 } from '../../src/lib/ai';
@@ -296,5 +300,54 @@ describe('photo-doubt image extraction and session consent', () => {
     expect(res.usedFallback).toBe(true);
     expect(res.question).toBe('');
     expect(res.error?.code).toBe('BAD_RESPONSE');
+  });
+});
+
+describe('live AI availability and kill switch handling', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads { available } from GET /api/gemini and handles AI_DISABLED cleanly without retrying', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ available: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const available = await checkServerAiAvailable(true);
+    expect(available).toBe(false);
+
+    await expect(
+      callGemini('chat', { question: 'Hello', language: 'en' })
+    ).rejects.toMatchObject({
+      code: 'AI_DISABLED',
+      message: 'Live AI is switched off right now.',
+    });
+    expect(getFriendlyAiErrorMessage('AI_DISABLED')).toBe('Live AI is switched off right now.');
+
+    const chatRes = await askSarthiChat({
+      question: 'Explain Ohm law',
+      language: 'en',
+    });
+    expect(chatRes.usedFallback).toBe(true);
+    expect(chatRes.error?.code).toBe('AI_DISABLED');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

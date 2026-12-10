@@ -39,11 +39,11 @@ import {
 import {
   AiError,
   askClassTutor,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   generateChapterPack,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
 import { filterBlockedYoutubeVideos, getYoutubeEmbedUrl } from '../lib/youtube';
 import { t } from '../lib/i18n';
@@ -231,7 +231,7 @@ export default function MyClassPage() {
 
   // Inline Ask AI tutor state
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiReady, setAiReady] = useState(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState(() => isLiveAiAvailable());
   const [aiBoardMode, setAiBoardMode] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<InlineAiTurn[]>([]);
@@ -246,13 +246,13 @@ export default function MyClassPage() {
   const aiPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    checkServerGeminiConfigured().then((serverOk) => {
-      setAiReady(serverOk || hasConfiguredAiKey());
+    checkServerAiAvailable().then((serverOk) => {
+      setAiReady(serverOk);
     });
     const sync = () => {
       setProgress(loadProgress());
       setLanguage(loadPreferences().language);
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);

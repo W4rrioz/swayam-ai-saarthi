@@ -34,10 +34,10 @@ import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import {
   AiError,
   askSarthiChat,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
 import { t } from '../lib/i18n';
 import { getYoutubeEmbedUrl, isYoutubeIdBlocked } from '../lib/youtube';
@@ -191,7 +191,7 @@ export default function LearnPage() {
 
   // Inline Ask AI doubt box state
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiReady, setAiReady] = useState(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState(() => isLiveAiAvailable());
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<LessonAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
@@ -211,13 +211,13 @@ export default function LearnPage() {
   }, [course]);
 
   useEffect(() => {
-    checkServerGeminiConfigured().then((serverOk) => {
-      setAiReady(serverOk || hasConfiguredAiKey());
+    checkServerAiAvailable().then((serverOk) => {
+      setAiReady(serverOk);
     });
     const sync = () => {
       setProgress(loadProgress());
       setLanguage(loadPreferences().language);
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);

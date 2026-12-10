@@ -45,10 +45,10 @@ import {
   AiError,
   askSkillMentorGuide,
   buildSkillMentorPlan,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
@@ -227,7 +227,7 @@ export function MentorDetailPage() {
   const [level, setLevel] = useState<SkillPlan['level']>(defaultLevel);
   const [goal, setGoal] = useState<string>(requestedGoalParam ?? '');
   const [language, setLanguage] = useState<LanguageCode>(prefs.language);
-  const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
 
   const [plan, setPlan] = useState<SkillPlan | null>(() => {
     const existing = loadMentorPlan(slug);
@@ -307,9 +307,9 @@ export function MentorDetailPage() {
 
   useEffect(() => {
     let active = true;
-    checkServerGeminiConfigured().then((serverReady) => {
+    checkServerAiAvailable().then((serverReady) => {
       if (active) {
-        setAiReady(hasConfiguredAiKey() || serverReady);
+        setAiReady(serverReady);
       }
     });
     const onReset = () => {

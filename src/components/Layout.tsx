@@ -108,7 +108,7 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
   if (pathname.startsWith('/settings')) {
     return {
       title: 'Settings & Accessibility — स्वYAM',
-      announcement: 'Settings for theme, language, voice guidance, accessibility, and Gemini API key.',
+      announcement: 'Settings for theme, language, voice guidance, and accessibility.',
     };
   }
   return {

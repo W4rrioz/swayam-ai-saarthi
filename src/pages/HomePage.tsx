@@ -38,10 +38,10 @@ import SarthiChalkboard from '../components/SarthiChalkboard';
 import {
   AiError,
   askSarthiChat,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
@@ -175,7 +175,7 @@ export default function HomePage() {
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<AiError | null>(null);
-  const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -188,9 +188,9 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    checkServerGeminiConfigured().then((serverReady) => {
+    checkServerAiAvailable().then((serverReady) => {
       if (active) {
-        setAiReady(hasConfiguredAiKey() || serverReady);
+        setAiReady(serverReady);
       }
     });
 
@@ -198,7 +198,7 @@ export default function HomePage() {
       setLang(loadPreferences().language);
       setProgress(loadProgress());
       setChatMessages(loadSarthiChat());
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);

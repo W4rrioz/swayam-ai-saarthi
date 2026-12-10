@@ -50,7 +50,50 @@ function uniqueIpReq(partial: Partial<VercelRequestLike>): VercelRequestLike {
 
 describe('api/gemini handleGeminiRequest', () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+
+  it('returns only { available: boolean } on GET and honors AI_ENABLED kill switch', async () => {
+    const mockAvail = createMockRes();
+    await handleGeminiRequest({ method: 'GET' }, mockAvail.res, 'server-key');
+    expect(mockAvail.statusCode).toBe(200);
+    expect(mockAvail.body).toEqual({ available: true });
+    expect(Object.keys(mockAvail.body ?? {})).toEqual(['available']);
+
+    const mockNoKey = createMockRes();
+    await handleGeminiRequest({ method: 'GET' }, mockNoKey.res, '');
+    expect(mockNoKey.statusCode).toBe(200);
+    expect(mockNoKey.body).toEqual({ available: false });
+
+    vi.stubEnv('AI_ENABLED', 'false');
+    const mockDisabledGet = createMockRes();
+    await handleGeminiRequest({ method: 'GET' }, mockDisabledGet.res, 'server-key');
+    expect(mockDisabledGet.statusCode).toBe(200);
+    expect(mockDisabledGet.body).toEqual({ available: false });
+
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const mockDisabledPost = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hi', language: 'en' } } }),
+      mockDisabledPost.res,
+      'server-key'
+    );
+    expect(mockDisabledPost.statusCode).toBe(503);
+    expect(mockDisabledPost.body?.code).toBe('AI_DISABLED');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    vi.stubEnv('AI_ENABLED', 'true');
+    vi.stubEnv('AI_PROVIDER', 'unknown-provider');
+    const mockBadProvider = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hi', language: 'en' } } }),
+      mockBadProvider.res,
+      'server-key'
+    );
+    expect(mockBadProvider.statusCode).toBe(503);
+    expect(mockBadProvider.body?.code).toBe('AI_DISABLED');
   });
 
   it('rejects unknown action with 400 INVALID_INPUT', async () => {

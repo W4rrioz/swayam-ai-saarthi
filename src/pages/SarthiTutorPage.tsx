@@ -34,11 +34,12 @@ import {
 import {
   AiError,
   askClassTutor,
+  checkServerAiAvailable,
   extractDoubtFromPhoto,
   generateChapterPack,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
   looksNumerical,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
@@ -563,7 +564,17 @@ export function SarthiTutorPage() {
     }
   };
 
-  const hasLiveKey = hasConfiguredAiKey();
+  const [hasLiveKey, setHasLiveKey] = useState<boolean>(() => isLiveAiAvailable());
+
+  useEffect(() => {
+    let active = true;
+    checkServerAiAvailable().then((avail) => {
+      if (active) setHasLiveKey(avail);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="container-x py-8 space-y-6">
@@ -596,12 +607,6 @@ export function SarthiTutorPage() {
             <Sparkles className="h-3.5 w-3.5" />
             {hasLiveKey ? t('tutor.liveReady', language) : t('tutor.offlineGuide', language)}
           </span>
-
-          {!hasLiveKey && (
-            <Link to="/settings" className="btn-ghost !py-2 !px-3.5 !text-xs">
-              {t('tutor.addKey', language)}
-            </Link>
-          )}
         </div>
       </header>
 

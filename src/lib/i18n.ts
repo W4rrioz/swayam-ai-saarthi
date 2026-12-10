@@ -497,58 +497,6 @@ export const UI_STRINGS = {
     hi: 'मुख्य टेक्स्ट का आकार 90% से 135% तक समायोजित करता है।',
   },
   'settings.textScaleAria': { en: 'Text size scale', hi: 'टेक्स्ट आकार स्केल' },
-  'settings.aiEyebrow': { en: 'Live AI Configuration', hi: 'लाइव AI सेटअप' },
-  'settings.aiTitle': { en: 'Gemini API Key (Optional)', hi: 'Gemini API कुंजी (वैकल्पिक)' },
-  'settings.aiDescPre': {
-    en: 'स्वYAM works out-of-the-box with built-in offline study fallbacks and server-side',
-    hi: 'स्वYAM अंतर्निर्मित ऑफ़लाइन अध्ययन सामग्री और सर्वर-साइड',
-  },
-  'settings.aiDescPost': {
-    en: '. You can also save your own Gemini API key locally in this browser for direct Gemini 3.5 Flash Lite responses.',
-    hi: ' के साथ सीधे काम करता है। आप सीधे Gemini 3.5 Flash Lite उत्तरों के लिए अपनी Gemini API कुंजी इस ब्राउज़र में भी सहेज सकते हैं।',
-  },
-  'settings.localKeyActive': { en: 'Local Key Active', hi: 'लोकल कुंजी सक्रिय' },
-  'settings.serverKeyActive': { en: 'Server Key (.env) Active', hi: 'सर्वर कुंजी (.env) सक्रिय' },
-  'settings.serverFallbackMode': { en: 'Server / Fallback Mode', hi: 'सर्वर / ऑफ़लाइन मोड' },
-  'settings.apiKeyPlaceholder': {
-    en: 'Paste AIza... Gemini API key (stored only in this browser)',
-    hi: 'AIza... Gemini API कुंजी यहाँ पेस्ट करें (केवल इस ब्राउज़र में सहेजी जाएगी)',
-  },
-  'settings.apiKeyAria': { en: 'Gemini API key', hi: 'Gemini API कुंजी' },
-  'settings.hideKeyAria': { en: 'Hide API key', hi: 'API कुंजी छिपाएँ' },
-  'settings.showKeyAria': { en: 'Show API key', hi: 'API कुंजी दिखाएँ' },
-  'settings.saveKey': { en: 'Save Key', hi: 'कुंजी सहेजें' },
-  'settings.cancelTest': { en: 'Cancel Test', hi: 'जाँच रोकें' },
-  'settings.testConnection': { en: 'Test Connection', hi: 'कनेक्शन जाँचें' },
-  'settings.clearKey': { en: 'Clear Key', hi: 'कुंजी हटाएँ' },
-  'settings.keySaved': {
-    en: 'Local Gemini API key saved on this device.',
-    hi: 'लोकल Gemini API कुंजी इस डिवाइस पर सहेजी गई।',
-  },
-  'settings.keyCleared': {
-    en: 'Local Gemini API key cleared.',
-    hi: 'लोकल Gemini API कुंजी हटा दी गई।',
-  },
-  'settings.keyClearedBrowser': {
-    en: 'Local Gemini API key cleared from this browser.',
-    hi: 'इस ब्राउज़र से लोकल Gemini API कुंजी हटा दी गई।',
-  },
-  'settings.testCancelled': {
-    en: 'Connection test cancelled.',
-    hi: 'कनेक्शन जाँच रद्द की गई।',
-  },
-  'settings.testSuccess': {
-    en: 'Live Gemini connection succeeded! Reply: "{reply}"',
-    hi: 'लाइव Gemini कनेक्शन सफल रहा! उत्तर: "{reply}"',
-  },
-  'settings.testFailedReach': {
-    en: 'Could not reach live Gemini with this configuration. Check your key or server GEMINI_API_KEY.',
-    hi: 'इस सेटिंग से लाइव Gemini तक पहुँच नहीं हो सकी। अपनी कुंजी या सर्वर GEMINI_API_KEY जाँचें।',
-  },
-  'settings.testFailedCheck': {
-    en: 'Connection check failed. Please double-check your API key.',
-    hi: 'कनेक्शन जाँच विफल रही। कृपया अपनी API कुंजी दोबारा जाँचें।',
-  },
   'settings.privacyEyebrow': { en: 'Device Storage & Privacy', hi: 'डिवाइस स्टोरेज और गोपनीयता' },
   'settings.privacyTitle': {
     en: 'How Your Study Data & AI Requests Work',
@@ -578,24 +526,13 @@ export const UI_STRINGS = {
     hi: ' में सहेजा जाता है: चुने गए कोर्स, पूरे किए गए पाठ, नोट्स, बुकमार्क, क्विज़ स्कोर, कैश किए गए अध्याय पैक, मिस्टेक्स नोटबुक, कोच प्रोफ़ाइल/योजना, स्किल मेंटर योजनाएँ, प्लानर कार्य, सारथी चैट इतिहास, हेल्पर गिनती, और थीम/भाषा/सुगम्यता सेटिंग्स। मार्कशीट अपलोड सहमति केवल वर्तमान टैब के लिए',
   },
   'settings.storedLocallyPart3': { en: 'for the current tab only.', hi: 'में रहती है।' },
-  'settings.byoKeyTitle': { en: 'Personal BYO API Key', hi: 'व्यक्तिगत BYO API कुंजी' },
-  'settings.byoKeyPart1': {
-    en: 'If you add your own Gemini API key above, it is stored',
-    hi: 'यदि आप ऊपर अपनी Gemini API कुंजी जोड़ते हैं, तो यह',
-  },
-  'settings.byoKeyBold': { en: 'in this browser only', hi: 'केवल इस ब्राउज़र में' },
-  'settings.byoKeyPart2': { en: 'inside', hi: '(' },
-  'settings.byoKeyPart3': {
-    en: 'and is never sent to our server. Requests then go directly from your browser to Google Gemini. Avoid saving a personal key on shared or cyber-café computers.',
-    hi: ') सहेजी जाती है और हमारे सर्वर पर कभी नहीं भेजी जाती। तब अनुरोध सीधे आपके ब्राउज़र से Google Gemini को जाते हैं। साझा या साइबर-कैफ़े कंप्यूटर पर निजी कुंजी न सहेजें।',
-  },
   'settings.resetHeading': {
     en: 'Reset All Learning Progress',
     hi: 'सारी अध्ययन प्रगति रीसेट करें',
   },
   'settings.resetStats': {
-    en: 'Currently storing {records} local records ({courses} courses, {lessons} completed lessons, {badges} badges). Theme, language, and BYO API key stay untouched unless cleared above.',
-    hi: 'अभी {records} स्थानीय रिकॉर्ड सहेजे हैं ({courses} कोर्स, {lessons} पूरे पाठ, {badges} बैज)। जब तक ऊपर से न हटाएँ, थीम, भाषा और BYO API कुंजी सुरक्षित रहेंगी।',
+    en: 'Currently storing {records} local records ({courses} courses, {lessons} completed lessons, {badges} badges). Theme, language, and accessibility settings stay untouched.',
+    hi: 'अभी {records} स्थानीय रिकॉर्ड सहेजे हैं ({courses} कोर्स, {lessons} पूरे पाठ, {badges} बैज)। थीम, भाषा और सुगम्यता सेटिंग्स सुरक्षित रहेंगी।',
   },
   'settings.resetButton': {
     en: 'Reset all learning progress',
@@ -768,8 +705,8 @@ export const UI_STRINGS = {
     hi: '{title} के लिए रिवीज़न पैक तैयार हो रहा है...',
   },
   'myClass.offlinePackBanner': {
-    en: 'Loaded smart offline study pack (add a Gemini API key in Settings for custom chapter generation).',
-    hi: 'स्मार्ट ऑफ़लाइन अध्ययन पैक लोड हुआ (कस्टम AI पैक के लिए सेटिंग्स में Gemini API कुंजी जोड़ें)।',
+    en: 'Loaded smart offline study pack.',
+    hi: 'स्मार्ट ऑफ़लाइन अध्ययन पैक लोड हुआ।',
   },
   'myClass.aiUnavailableTitle': {
     en: "Sarthi's AI is unavailable right now.",
@@ -822,7 +759,6 @@ export const UI_STRINGS = {
   'tutor.languageLabel': { en: 'Tutor language', hi: 'ट्यूटर की भाषा' },
   'tutor.liveReady': { en: 'Live Gemini AI Ready', hi: 'लाइव Gemini AI तैयार' },
   'tutor.offlineGuide': { en: 'Smart Offline Guide', hi: 'स्मार्ट ऑफ़लाइन गाइड' },
-  'tutor.addKey': { en: 'Add Gemini Key', hi: 'Gemini कुंजी जोड़ें' },
   'tutor.selectorAria': { en: 'Curriculum selector', hi: 'पाठ्यक्रम चयन' },
   'tutor.classPrefix': { en: 'Class:', hi: 'कक्षा:' },
   'tutor.starter': { en: 'Starter', hi: 'शुरुआती' },
@@ -904,8 +840,8 @@ export const UI_STRINGS = {
   },
   'tutor.openClassNotes': { en: 'Open My Class Notes →', hi: 'माई क्लास नोट्स खोलें →' },
   'tutor.offlinePackNote': {
-    en: 'Showing structured offline practice pack. Add a Gemini API key in Settings for custom AI-generated MCQs per chapter.',
-    hi: 'ऑफ़लाइन अभ्यास पैक दिखाया जा रहा है। प्रति अध्याय कस्टम AI प्रश्नों के लिए सेटिंग्स में Gemini API कुंजी जोड़ें।',
+    en: 'Showing structured offline practice pack.',
+    hi: 'ऑफ़लाइन अभ्यास पैक दिखाया जा रहा है।',
   },
   'tutor.quickRevisionNotes': {
     en: 'Quick Revision Notes ({count} sections)',
@@ -1065,8 +1001,8 @@ export const UI_STRINGS = {
   'coach.ocrWhereLabel': { en: 'Where it goes:', hi: 'कहाँ जाता है:' },
   'coach.ocrWherePart1': { en: 'Sent to Google Gemini through our', hi: 'हमारे' },
   'coach.ocrWherePart2': {
-    en: 'server (or directly if you saved your own API key in Settings).',
-    hi: 'सर्वर के माध्यम से Google Gemini को भेजा जाता है (या यदि आपने सेटिंग्स में अपनी API कुंजी सहेजी है तो सीधे)।',
+    en: 'server.',
+    hi: 'सर्वर के माध्यम से Google Gemini को भेजा जाता है।',
   },
   'coach.ocrNoStoreLabel': { en: 'We do not store the image:', hi: 'हम फ़ोटो सहेजते नहीं हैं:' },
   'coach.ocrNoStorePart1': {
@@ -1125,8 +1061,8 @@ export const UI_STRINGS = {
     hi: 'ऑफ़लाइन टेम्पलेट, AI द्वारा व्यक्तिगत नहीं',
   },
   'coach.offlineTemplateBannerDesc': {
-    en: 'Calculated from your entered marks using a standard study template. Add a Gemini API key in Settings for a personalized AI plan.',
-    hi: 'आपके दर्ज अंकों के आधार पर मानक अध्ययन टेम्पलेट से तैयार। व्यक्तिगत AI योजना के लिए सेटिंग्स में Gemini API कुंजी जोड़ें।',
+    en: 'Calculated from your entered marks using a standard study template.',
+    hi: 'आपके दर्ज अंकों के आधार पर मानक अध्ययन टेम्पलेट से तैयार।',
   },
   'coach.openSettingsLink': { en: 'Open Settings →', hi: 'सेटिंग्स खोलें →' },
   'coach.sectionsAria': { en: 'Coach workspace sections', hi: 'कोच कार्यक्षेत्र अनुभाग' },
@@ -1422,8 +1358,8 @@ export const UI_STRINGS = {
   'mentorDetail.standardSyllabus': { en: 'Standard Syllabus', hi: 'मानक पाठ्यक्रम' },
   'mentorDetail.starterGoals': { en: 'Starter goals:', hi: 'शुरुआती लक्ष्य:' },
   'mentorDetail.offlineBannerDesc': {
-    en: '— showing the structured starter roadmap. Use “Customize with AI” after adding a Gemini API key in',
-    hi: '— मानक शुरुआती रोडमैप दिखाया जा रहा है। AI अनुकूलन के लिए “AI से अनुकूलित करें” चुनने से पहले कुंजी जोड़ें:',
+    en: '— showing the structured starter roadmap. Live AI can customize it when enabled in',
+    hi: '— मानक शुरुआती रोडमैप दिखाया जा रहा है। जब लाइव AI सक्षम हो तब आप इसे अनुकूलित कर सकते हैं:',
   },
   'mentorDetail.settingsLink': { en: 'Settings', hi: 'सेटिंग्स' },
   'mentorDetail.overviewAria': {
@@ -2275,22 +2211,22 @@ export const UI_STRINGS = {
     hi: 'प्रगति बैकअप और ट्रांसफर (JSON)',
   },
   'settings.backupDesc': {
-    en: 'Download your courses, chapter notes, quiz scores, planner tasks, and mistakes as JSON (your API key is never included), or import a saved backup.',
-    hi: 'अपने कोर्स, अध्याय नोट्स, क्विज़ अंक, प्लानर कार्य और गलतियाँ JSON फ़ाइल में डाउनलोड करें (API कुंजी कभी शामिल नहीं होती), या सहेजा बैकअप आयात करें।',
+    en: 'Download your courses, chapter notes, quiz scores, planner tasks, and mistakes as JSON, or import a saved backup.',
+    hi: 'अपने कोर्स, अध्याय नोट्स, क्विज़ अंक, प्लानर कार्य और गलतियाँ JSON फ़ाइल में डाउनलोड करें, या सहेजा बैकअप आयात करें।',
   },
   'settings.exportBtn': { en: 'Download Progress JSON', hi: 'प्रगति JSON डाउनलोड करें' },
   'settings.importBtn': { en: 'Import Backup JSON', hi: 'बैकअप JSON आयात करें' },
   'settings.exportDone': {
-    en: 'Downloaded backup JSON ({count} stored records, excluding API key).',
-    hi: 'बैकअप JSON डाउनलोड हो गया ({count} सहेजे रिकॉर्ड, API कुंजी शामिल नहीं)।',
+    en: 'Downloaded backup JSON ({count} stored records).',
+    hi: 'बैकअप JSON डाउनलोड हो गया ({count} सहेजे रिकॉर्ड)।',
   },
   'settings.importConfirmTitle': {
     en: 'Overwrite current progress on this device?',
     hi: 'क्या इस डिवाइस पर वर्तमान प्रगति को बदलना है?',
   },
   'settings.importConfirmDesc': {
-    en: 'Ready to import {count} records (schema v{version}). Your existing learner progress on this device will be replaced, while theme, language, and API key settings stay intact.',
-    hi: '{count} रिकॉर्ड (स्कीमा v{version}) आयात करने के लिए तैयार हैं। इस डिवाइस की वर्तमान प्रगति बदल जाएगी, जबकि थीम, भाषा और API कुंजी सेटिंग्स सुरक्षित रहेंगी।',
+    en: 'Ready to import {count} records (schema v{version}). Your existing learner progress on this device will be replaced, while theme, language, and accessibility settings stay intact.',
+    hi: '{count} रिकॉर्ड (स्कीमा v{version}) आयात करने के लिए तैयार हैं। इस डिवाइस की वर्तमान प्रगति बदल जाएगी, जबकि थीम, भाषा और सुगम्यता सेटिंग्स सुरक्षित रहेंगी।',
   },
   'settings.importConfirmBtn': { en: 'Yes, Import & Overwrite', hi: 'हाँ, आयात करें' },
   'settings.importDone': {

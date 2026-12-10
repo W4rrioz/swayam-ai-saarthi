@@ -31,10 +31,11 @@ import { COURSES } from '../data/courses';
 import {
   AiError,
   buildCoachPlan,
+  checkServerAiAvailable,
   extractMarksheetFromImage,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t, type UiStringKey } from '../lib/i18n';
 import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
@@ -182,6 +183,7 @@ export function CoachPage() {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
   useEffect(() => {
+    void checkServerAiAvailable();
     const syncConsent = () => {
       setOcrConsentGiven(hasImageUploadConsent());
       setShowOcrConsentModal(false);
@@ -471,9 +473,9 @@ export function CoachPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className={hasConfiguredAiKey() ? 'chip-accent' : 'chip'}>
+          <span className={isLiveAiAvailable() ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {hasConfiguredAiKey()
+            {isLiveAiAvailable()
               ? t('coach.visionReady', language)
               : t('coach.offlineTemplateChip', language)}
           </span>

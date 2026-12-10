@@ -37,7 +37,7 @@ export const STORAGE_KEYS = {
   HELPER_DAY: 'swyam.helper.day',
 } as const;
 
-export const CURRENT_STORAGE_SCHEMA_VERSION = 2;
+export const CURRENT_STORAGE_SCHEMA_VERSION = 3;
 export const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
 
 const EXACT_LEARNER_KEYS = new Set<string>([
@@ -281,7 +281,7 @@ export function parseLearnerBackup(rawText: string): ParseBackupResult {
 
 /**
  * Applies a validated backup by clearing previous learner keys and writing restored entries.
- * Never modifies preferences or geminiApiKeyOptional.
+ * Never modifies preferences.
  */
 export function applyLearnerBackup(backup: LearnerBackupData): number {
   if (!isBrowser()) return 0;
@@ -323,7 +323,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   dyslexiaFont: false,
   reducedMotion: false,
   textScale: 1,
-  geminiApiKeyOptional: '',
 };
 
 export const DEFAULT_PROGRESS: LearningProgress = {
@@ -388,16 +387,30 @@ export function applyPreferencesToDom(prefs: AppPreferences): void {
 
 export function loadPreferences(): AppPreferences {
   const stored = readJson<Partial<AppPreferences>>(STORAGE_KEYS.PREFERENCES, {});
-  const merged: AppPreferences = {
-    ...DEFAULT_PREFERENCES,
-    ...stored,
+  return {
     themeMode: stored.themeMode === 'genz' ? 'genz' : 'millennial',
+    language: stored.language ?? DEFAULT_PREFERENCES.language,
+    voiceGuidance:
+      typeof stored.voiceGuidance === 'boolean'
+        ? stored.voiceGuidance
+        : DEFAULT_PREFERENCES.voiceGuidance,
+    highContrast:
+      typeof stored.highContrast === 'boolean'
+        ? stored.highContrast
+        : DEFAULT_PREFERENCES.highContrast,
+    dyslexiaFont:
+      typeof stored.dyslexiaFont === 'boolean'
+        ? stored.dyslexiaFont
+        : DEFAULT_PREFERENCES.dyslexiaFont,
+    reducedMotion:
+      typeof stored.reducedMotion === 'boolean'
+        ? stored.reducedMotion
+        : DEFAULT_PREFERENCES.reducedMotion,
     textScale:
       typeof stored.textScale === 'number' && stored.textScale >= 0.85 && stored.textScale <= 1.4
         ? stored.textScale
-        : 1,
+        : DEFAULT_PREFERENCES.textScale,
   };
-  return merged;
 }
 
 export function savePreferences(patch: Partial<AppPreferences>): AppPreferences {
@@ -867,7 +880,7 @@ export function resetLearnerSession(): void {
     // ignore
   }
 
-  // Preserve language, themeMode, accessibility settings & optional user API key
+  // Preserve language, themeMode & accessibility settings
   savePreferences({
     themeMode: currentPrefs.themeMode,
     language: currentPrefs.language,
@@ -876,7 +889,6 @@ export function resetLearnerSession(): void {
     dyslexiaFont: currentPrefs.dyslexiaFont,
     reducedMotion: currentPrefs.reducedMotion,
     textScale: currentPrefs.textScale,
-    geminiApiKeyOptional: currentPrefs.geminiApiKeyOptional,
   });
 
   window.dispatchEvent(new CustomEvent('swayam:session-reset'));
@@ -886,6 +898,7 @@ export function resetLearnerSession(): void {
  * Runs schema migrations before the app renders.
  * - Version 1 matches the initial storage layout.
  * - Version 2 backfills safe Leitner `box` and `nextReviewAt` defaults on existing mistake entries.
+ * - Version 3 removes any previously saved `geminiApiKeyOptional` from stored preferences.
  * Corrupt values never throw or delete data.
  */
 export function runMigrations(): number {
@@ -936,6 +949,22 @@ export function runMigrations(): number {
       }
     } catch {
       // Never throw or delete corrupt progress data
+    }
+  }
+
+  if (storedVersion < 3) {
+    try {
+      const rawPrefs = localStorage.getItem(STORAGE_KEYS.PREFERENCES);
+      if (rawPrefs) {
+        const parsed = JSON.parse(rawPrefs) as unknown;
+        if (isPlainObject(parsed) && Object.prototype.hasOwnProperty.call(parsed, 'geminiApiKeyOptional')) {
+          const cleaned = { ...parsed };
+          delete cleaned.geminiApiKeyOptional;
+          localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(cleaned));
+        }
+      }
+    } catch {
+      // Never throw or delete corrupt preference data
     }
   }
 

@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { AlertCircle, X } from 'lucide-react';
 import { getFriendlyAiErrorMessage, type AiError } from '../lib/ai';
 
@@ -15,7 +14,7 @@ export default function AiErrorBanner({
 }: AiErrorBannerProps) {
   if (!error) return null;
 
-  const isInfo = error.code === 'NO_KEY';
+  const isInfo = error.code === 'NO_KEY' || error.code === 'AI_DISABLED';
   const message = getFriendlyAiErrorMessage(error);
 
   return (
@@ -35,11 +34,6 @@ export default function AiErrorBanner({
         />
         <div className="space-y-1 min-w-0">
           <p className="leading-relaxed">{message}</p>
-          {error.code === 'NO_KEY' && (
-            <Link to="/settings" className="btn-text !py-0 !text-xs inline-flex">
-              Configure API Key in Settings →
-            </Link>
-          )}
         </div>
       </div>
 

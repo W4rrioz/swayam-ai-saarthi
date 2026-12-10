@@ -170,7 +170,6 @@ describe('resetLearnerSession', () => {
       dyslexiaFont: true,
       reducedMotion: true,
       textScale: 1.25,
-      geminiApiKeyOptional: 'test-byo-key',
     });
 
     saveProgress({
@@ -214,7 +213,6 @@ describe('resetLearnerSession', () => {
       dyslexiaFont: true,
       reducedMotion: true,
       textScale: 1.25,
-      geminiApiKeyOptional: 'test-byo-key',
     });
   });
 });
@@ -272,8 +270,10 @@ describe('runMigrations', () => {
     );
 
     const version = runMigrations();
-    expect(version).toBe(2);
-    expect(localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION)).toBe('2');
+    expect(version).toBe(CURRENT_STORAGE_SCHEMA_VERSION);
+    expect(localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION)).toBe(
+      String(CURRENT_STORAGE_SCHEMA_VERSION)
+    );
 
     const loaded = loadProgress();
     expect(loaded.mistakes).toHaveLength(2);
@@ -292,6 +292,30 @@ describe('runMigrations', () => {
       Date.parse('2026-05-01T10:00:00.000Z')
     );
   });
+
+  it('deletes any legacy saved BYO API key from stored preferences during migration', () => {
+    localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, '2');
+    localStorage.setItem(
+      STORAGE_KEYS.PREFERENCES,
+      JSON.stringify({
+        themeMode: 'genz',
+        language: 'hi',
+        textScale: 1.15,
+        geminiApiKeyOptional: 'AIzaLegacyKeyToDelete',
+      })
+    );
+
+    const version = runMigrations();
+    expect(version).toBe(CURRENT_STORAGE_SCHEMA_VERSION);
+    const rawStored = localStorage.getItem(STORAGE_KEYS.PREFERENCES) ?? '';
+    expect(rawStored).not.toContain('geminiApiKeyOptional');
+    expect(rawStored).not.toContain('AIzaLegacyKeyToDelete');
+    expect(loadPreferences()).toMatchObject({
+      themeMode: 'genz',
+      language: 'hi',
+      textScale: 1.15,
+    });
+  });
 });
 
 describe('learner backup export and import', () => {
@@ -299,8 +323,8 @@ describe('learner backup export and import', () => {
     localStorage.clear();
   });
 
-  it('exports learner keys while strictly excluding preferences and API key', () => {
-    savePreferences({ language: 'hi', geminiApiKeyOptional: 'secret-byo-key' });
+  it('exports learner keys while strictly excluding preferences and API keys', () => {
+    savePreferences({ language: 'hi' });
     saveProgress({ ...DEFAULT_PROGRESS, enrolledCourseSlugs: ['course-python'] });
     saveLastChapterId('c8-sci-01');
 
@@ -309,7 +333,6 @@ describe('learner backup export and import', () => {
     expect(backup.data[STORAGE_KEYS.PROGRESS]).toBeTruthy();
     expect(backup.data[STORAGE_KEYS.MY_CLASS_LAST]).toBe('c8-sci-01');
     expect(backup.data[STORAGE_KEYS.PREFERENCES]).toBeUndefined();
-    expect(JSON.stringify(backup)).not.toContain('secret-byo-key');
   });
 
   it('validates schema version, size cap, key whitelist, entry types, and never imports API keys', () => {
@@ -335,7 +358,7 @@ describe('learner backup export and import', () => {
       )
     ).toEqual({ ok: false, errorCode: 'INVALID_ENTRY', detail: STORAGE_KEYS.PLANNER_TASKS });
 
-    savePreferences({ geminiApiKeyOptional: 'keep-my-key', language: 'ta' });
+    savePreferences({ language: 'ta' });
     const parsed = parseLearnerBackup(
       JSON.stringify({
         schemaVersion: 1,
@@ -363,7 +386,7 @@ describe('learner backup export and import', () => {
     expect(written).toBe(2);
     expect(loadLastChapterId()).toBe('c10-sci-03');
     expect(loadProgress().enrolledCourseSlugs).toEqual(['course-data']);
-    expect(loadPreferences().geminiApiKeyOptional).toBe('keep-my-key');
+    expect(JSON.stringify(loadPreferences())).not.toContain('evil-injected-key');
     expect(loadPreferences().language).toBe('ta');
   });
 });
