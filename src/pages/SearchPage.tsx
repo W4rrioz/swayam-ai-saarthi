@@ -14,6 +14,7 @@ import { CLASS_LEVELS, CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES, getCourseMeta } from '../data/courses';
 import { SKILL_CATEGORIES, SKILL_TOPICS } from '../data/skills';
 import { t } from '../lib/i18n';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { useAppLanguage } from '../lib/useLanguage';
 
 type SearchTab = 'all' | 'courses' | 'chapters' | 'skills';
@@ -115,6 +116,8 @@ export default function SearchPage() {
           })}
         </p>
       </div>
+
+      <SampleListingsNotice language={lang} />
 
       {/* Search Bar */}
       <div className="panel p-4 space-y-3">
@@ -270,7 +273,12 @@ export default function SearchPage() {
                 {(tab === 'all' ? matchingCourses.slice(0, 6) : matchingCourses).map((c) => (
                   <Link key={c.slug} to={`/courses/${c.slug}`} className="card p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="chip">{c.category}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="chip">{c.category}</span>
+                        <span className="chip !py-0 !px-1.5 !text-[10px]">
+                          {t('courses.sampleBadge', lang)}
+                        </span>
+                      </div>
                       <span className="chip-accent">{c.level}</span>
                     </div>
                     <h3 className="text-base font-bold text-[var(--color-ink)]">{c.title}</h3>

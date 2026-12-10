@@ -1,0 +1,96 @@
+import { PhoneCall, ShieldAlert, HeartHandshake } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { HELPLINES, buildSupportMessage } from '../../shared/safety';
+import { t } from '../lib/i18n';
+import type { LanguageCode } from '../types/app';
+
+export interface SupportCardProps {
+  language?: LanguageCode;
+  customText?: string;
+  compact?: boolean;
+  className?: string;
+  onNavigate?: () => void;
+}
+
+export default function SupportCard({
+  language = 'en',
+  customText,
+  compact = false,
+  className = '',
+  onNavigate,
+}: SupportCardProps) {
+  const isHi = language === 'hi';
+  const message = customText?.trim() || buildSupportMessage(language);
+  const paragraphs = message
+    .split('\n')
+    .filter((line) => line.trim().length > 0 && !line.trim().startsWith('•'));
+
+  return (
+    <section
+      role="status"
+      aria-live="polite"
+      data-testid="crisis-support-card"
+      className={`rounded-2xl border border-[var(--color-peacock)]/45 bg-[var(--color-paper-light)] text-[var(--color-ink)] ${
+        compact ? 'p-3.5 space-y-2.5' : 'p-4 sm:p-5 space-y-3.5'
+      } ${className}`.trim()}
+    >
+      <div className="flex items-start gap-2.5">
+        <HeartHandshake
+          className="h-5 w-5 shrink-0 text-[var(--color-peacock)] mt-0.5"
+          aria-hidden="true"
+        />
+        <div className="space-y-1.5 text-xs sm:text-sm leading-relaxed">
+          <p className="font-semibold text-[var(--color-ink)]">
+            {t('support.heading', language)}
+          </p>
+          {paragraphs.map((line, i) => (
+            <p key={i} className="text-[var(--color-ink-soft)]">
+              {line}
+            </p>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-3">
+        {HELPLINES.map((line) => (
+          <div
+            key={line.id}
+            className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] p-2.5 space-y-1"
+          >
+            <p className="text-xs font-semibold text-[var(--color-ink)]">
+              {isHi ? line.nameHi : line.name}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={line.telHref}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--color-peacock)] px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
+              >
+                <PhoneCall className="h-3 w-3" aria-hidden="true" />
+                {line.number}
+              </a>
+              {line.altNumber && line.altTelHref && (
+                <a
+                  href={line.altTelHref}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-2.5 py-1 text-xs font-semibold text-[var(--color-ink)] hover:border-[var(--color-peacock)]"
+                >
+                  <PhoneCall className="h-3 w-3" aria-hidden="true" />
+                  {line.altNumber}
+                </a>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--color-ink-line)] text-xs">
+        <span className="inline-flex items-center gap-1 text-[var(--color-ink-mute)]">
+          <ShieldAlert className="h-3.5 w-3.5 text-[var(--color-peacock)]" aria-hidden="true" />
+          {t('support.studyCanWait', language)}
+        </span>
+        <Link to="/help" onClick={onNavigate} className="btn-text !py-0 !text-xs">
+          {t('support.viewHelpPage', language)}
+        </Link>
+      </div>
+    </section>
+  );
+}

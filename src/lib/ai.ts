@@ -12,13 +12,7 @@ import type {
   SkillPlan,
 } from '../types/app';
 import {
-  DEFAULT_GEMINI_MODEL,
-  buildGeminiGenerationConfig,
-  getGeminiGenerateContentUrl,
-} from '../../shared/config';
-import {
   ALLOWED_IMAGE_MIME_TYPES,
-  GEMINI_SAFETY_SETTINGS,
   MAX_HISTORY_ITEM_LENGTH,
   MAX_HISTORY_ITEMS,
   MAX_IMAGE_BASE64_LENGTH,
@@ -28,7 +22,15 @@ import {
   type AllowedImageMimeType,
   buildPrompt,
 } from '../../shared/prompts';
-import { loadCachedChapterPack, loadPreferences } from './storage';
+import {
+  HELPLINES,
+  type HelplineInfo,
+  buildSupportMessage,
+  detectCrisis,
+  detectPayloadCrisis,
+} from '../../shared/safety';
+import { hasValidAiConsent } from './consent';
+import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
   '0': '⁰',
@@ -197,6 +199,8 @@ export function cleanPack(raw: unknown): ChapterPack | null {
 
 export type AiErrorCode =
   | 'NO_KEY'
+  | 'AI_DISABLED'
+  | 'CONSENT_REQUIRED'
   | 'RATE_LIMITED'
   | 'NETWORK'
   | 'TIMEOUT'
@@ -241,7 +245,10 @@ export function getFriendlyAiErrorMessage(
 
   switch (code) {
     case 'NO_KEY':
-      return 'Live AI is not configured yet. Add a Gemini API key in Settings (or set GEMINI_API_KEY on the server) to enable live answers.';
+    case 'AI_DISABLED':
+      return 'Live AI is switched off right now.';
+    case 'CONSENT_REQUIRED':
+      return 'Please review and turn on Live AI permissions before sending a question, or continue in offline mode.';
     case 'RATE_LIMITED':
       return retryAfter
         ? `Too many AI requests in a short time. Please wait about ${retryAfter} seconds and try again.`
@@ -253,7 +260,7 @@ export function getFriendlyAiErrorMessage(
     case 'UPSTREAM':
       return 'The AI service is temporarily unavailable right now. Please try again shortly.';
     case 'BLOCKED':
-      return 'This request could not be answered due to safety guidelines. Please rephrase your study question.';
+      return "Sarthi couldn't reply to that right now — try wording your study question another way. If you're going through a tough time, free support helplines are always here for you.";
     case 'BAD_RESPONSE':
       return typeof errorOrCode !== 'string' && errorOrCode.status === 400
         ? errorOrCode.message
@@ -274,6 +281,8 @@ function mapServerErrorCode(rawCode: unknown, status: number): AiErrorCode {
   switch (rawCode) {
     case 'NO_KEY':
       return 'NO_KEY';
+    case 'AI_DISABLED':
+      return 'AI_DISABLED';
     case 'RATE_LIMITED':
       return 'RATE_LIMITED';
     case 'TIMEOUT':
@@ -312,119 +321,38 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+interface GeminiEndpointResult {
+  text: string;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
+}
+
+function resolvePayloadLanguage(payload: unknown): LanguageCode {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const lang = (payload as { language?: unknown }).language;
+    if (lang === 'hi') return 'hi';
+  }
+  return 'en';
+}
+
 async function executeGeminiOnce(
   action: AiAction,
   payload: unknown,
   attemptSignal: AbortSignal,
   wasTimedOut: () => boolean
-): Promise<string> {
-  let built: ReturnType<typeof buildPrompt>;
+): Promise<GeminiEndpointResult> {
   try {
-    built = buildPrompt(action, payload);
+    buildPrompt(action, payload);
   } catch (err) {
     const message =
       err instanceof PromptValidationError ? err.message : 'Invalid AI request payload.';
     throw new AiError('BAD_RESPONSE', message, { status: 400 });
   }
 
-  const prefs = loadPreferences();
-  const userKey = prefs.geminiApiKeyOptional?.trim();
-
-  if (userKey) {
-    const parts: Array<Record<string, unknown>> = [{ text: built.userPrompt }];
-    if (built.image) {
-      parts.push({
-        inlineData: {
-          mimeType: built.image.mimeType,
-          data: built.image.data,
-        },
-      });
-    }
-
-    const generationConfig = buildGeminiGenerationConfig(action, built.expectJson);
-
-    let response: Response;
-    try {
-      response = await fetch(getGeminiGenerateContentUrl(DEFAULT_GEMINI_MODEL), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': userKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: built.systemPrompt }] },
-          contents: [{ role: 'user', parts }],
-          safetySettings: GEMINI_SAFETY_SETTINGS,
-          generationConfig,
-        }),
-        signal: attemptSignal,
-      });
-    } catch (err) {
-      if (wasTimedOut()) {
-        throw new AiError('TIMEOUT', getFriendlyAiErrorMessage('TIMEOUT'));
-      }
-      if (isAbortError(err)) {
-        throw err;
-      }
-      throw new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
-    }
-
-    const data = (await response.json().catch(() => null)) as {
-      candidates?: Array<{
-        finishReason?: string;
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-      promptFeedback?: { blockReason?: string };
-    } | null;
-
-    if (!response.ok || !data) {
-      const status = response.status;
-      if (status === 429) {
-        const retryAfter = parseRetryAfterSeconds(response.headers.get('retry-after'));
-        throw new AiError(
-          'RATE_LIMITED',
-          getFriendlyAiErrorMessage('RATE_LIMITED', retryAfter),
-          {
-            status,
-            retryAfterSeconds: retryAfter,
-          }
-        );
-      }
-      if (status === 401 || status === 403) {
-        throw new AiError(
-          'NO_KEY',
-          'Your saved Gemini API key was rejected. Please check your key in Settings.',
-          { status }
-        );
-      }
-      if (status === 408 || status === 504) {
-        throw new AiError('TIMEOUT', getFriendlyAiErrorMessage('TIMEOUT'), { status });
-      }
-      if (status >= 400 && status < 500) {
-        throw new AiError(
-          'BAD_RESPONSE',
-          'Gemini rejected the request. Check your API key or try rephrasing.',
-          { status }
-        );
-      }
-      throw new AiError('UPSTREAM', getFriendlyAiErrorMessage('UPSTREAM'), { status });
-    }
-
-    const blockReason = data.promptFeedback?.blockReason;
-    const finishReason = data.candidates?.[0]?.finishReason;
-    if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
-      throw new AiError('BLOCKED', getFriendlyAiErrorMessage('BLOCKED'), { status: 422 });
-    }
-
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('')
-        .trim() ?? '';
-    if (!text) {
-      throw new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'), { status: 502 });
-    }
-    return text;
+  if (!hasValidAiConsent()) {
+    throw new AiError('CONSENT_REQUIRED', getFriendlyAiErrorMessage('CONSENT_REQUIRED'), {
+      status: 403,
+    });
   }
 
   let res: Response;
@@ -447,6 +375,8 @@ async function executeGeminiOnce(
 
   const json = (await res.json().catch(() => null)) as {
     text?: string;
+    support?: boolean;
+    helplines?: unknown;
     error?: string;
     code?: string;
   } | null;
@@ -464,25 +394,30 @@ async function executeGeminiOnce(
     });
   }
 
+  if (json?.support === true && typeof json.text === 'string' && json.text.trim()) {
+    return {
+      text: json.text,
+      support: true,
+      helplines: Array.isArray(json.helplines)
+        ? (json.helplines as readonly HelplineInfo[])
+        : HELPLINES,
+    };
+  }
+
   if (!json || typeof json.text !== 'string' || !json.text.trim()) {
     throw new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'), {
       status: res.status,
     });
   }
 
-  return json.text;
+  return { text: json.text };
 }
 
-/**
- * Calls Gemini (direct BYO key if configured in Settings, otherwise via /api/gemini)
- * with a 30s AbortController timeout and at most ONE retry for NETWORK, TIMEOUT, or 5xx.
- * Never retries 4xx, 429, or missing-key responses.
- */
-export async function callGemini(
+async function requestGeminiDetailed(
   action: AiAction,
   payload: unknown,
   options?: { signal?: AbortSignal; timeoutMs?: number }
-): Promise<string> {
+): Promise<GeminiEndpointResult> {
   const timeoutMs = options?.timeoutMs ?? AI_TIMEOUT_MS;
   const userSignal = options?.signal;
 
@@ -518,7 +453,11 @@ export async function callGemini(
         : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
 
       const isTransient5xx =
-        aiErr.status !== undefined && aiErr.status >= 500 && aiErr.code !== 'NO_KEY';
+        aiErr.status !== undefined &&
+        aiErr.status >= 500 &&
+        aiErr.code !== 'NO_KEY' &&
+        aiErr.code !== 'AI_DISABLED' &&
+        aiErr.code !== 'CONSENT_REQUIRED';
       const shouldRetry =
         attempt === 0 &&
         (aiErr.code === 'NETWORK' || aiErr.code === 'TIMEOUT' || isTransient5xx);
@@ -537,14 +476,45 @@ export async function callGemini(
   throw new AiError('UPSTREAM', getFriendlyAiErrorMessage('UPSTREAM'));
 }
 
+/**
+ * Calls server `/api/gemini` with a 30s AbortController timeout and at most ONE retry
+ * for NETWORK, TIMEOUT, or transient 5xx responses (never retries 4xx, 429, NO_KEY, or AI_DISABLED).
+ */
+export async function callGemini(
+  action: AiAction,
+  payload: unknown,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<string> {
+  const res = await requestGeminiDetailed(action, payload, options);
+  return res.text;
+}
+
 async function tryCallGemini(
   action: AiAction,
   payload: unknown,
   signal?: AbortSignal
-): Promise<{ text: string | null; error?: AiError; cancelled?: boolean }> {
+): Promise<{
+  text: string | null;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  if (detectPayloadCrisis(action, payload) === 'high') {
+    return {
+      text: buildSupportMessage(resolvePayloadLanguage(payload)),
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   try {
-    const text = await callGemini(action, payload, { signal });
-    return { text };
+    const result = await requestGeminiDetailed(action, payload, { signal });
+    return {
+      text: result.text,
+      support: result.support,
+      helplines: result.helplines,
+    };
   } catch (err) {
     if (isAbortError(err) || signal?.aborted) {
       return { text: null, cancelled: true };
@@ -559,15 +529,15 @@ async function tryCallGemini(
   }
 }
 
-let cachedServerConfigured: boolean | null = null;
+let cachedServerAvailable: boolean | null = null;
 let serverCheckPromise: Promise<boolean> | null = null;
 
 /**
- * Checks GET /api/gemini to detect whether server-side GEMINI_API_KEY is active.
+ * Checks GET /api/gemini to detect whether live AI is enabled and configured on the server.
  */
-export async function checkServerGeminiConfigured(force = false): Promise<boolean> {
-  if (!force && cachedServerConfigured !== null) {
-    return cachedServerConfigured;
+export async function checkServerAiAvailable(force = false): Promise<boolean> {
+  if (!force && cachedServerAvailable !== null) {
+    return cachedServerAvailable;
   }
   if (!force && serverCheckPromise) {
     return serverCheckPromise;
@@ -576,22 +546,21 @@ export async function checkServerGeminiConfigured(force = false): Promise<boolea
   serverCheckPromise = fetch('/api/gemini', { method: 'GET' })
     .then(async (res) => {
       if (!res.ok) return false;
-      const json = (await res.json().catch(() => null)) as { configured?: boolean } | null;
-      return Boolean(json?.configured);
+      const json = (await res.json().catch(() => null)) as { available?: boolean } | null;
+      return Boolean(json?.available);
     })
     .catch(() => false)
-    .then((configured) => {
-      cachedServerConfigured = configured;
+    .then((available) => {
+      cachedServerAvailable = available;
       serverCheckPromise = null;
-      return configured;
+      return available;
     });
 
   return serverCheckPromise;
 }
 
-export function hasConfiguredAiKey(): boolean {
-  const prefs = loadPreferences();
-  return Boolean(prefs.geminiApiKeyOptional?.trim() || cachedServerConfigured);
+export function isLiveAiAvailable(): boolean {
+  return Boolean(cachedServerAvailable);
 }
 
 // ==================== 1. CHAT MODE (Ask Sarthi) ====================
@@ -600,6 +569,8 @@ export interface ChatResponse {
   text: string;
   board?: BlackboardSolution;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }
@@ -624,6 +595,15 @@ export async function askSarthiChat(params: {
   history?: SarthiChatMessage[];
   signal?: AbortSignal;
 }): Promise<ChatResponse> {
+  if (detectCrisis(params.question) === 'high') {
+    return {
+      text: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   const sanitizedHistory = (params.history ?? [])
     .slice(-Math.min(6, MAX_HISTORY_ITEMS))
     .map((m) => ({
@@ -647,6 +627,15 @@ export async function askSarthiChat(params: {
 
     if (boardRes.cancelled) {
       return { text: '', usedFallback: true, cancelled: true };
+    }
+
+    if (boardRes.support && boardRes.text) {
+      return {
+        text: boardRes.text,
+        usedFallback: false,
+        support: true,
+        helplines: boardRes.helplines ?? HELPLINES,
+      };
     }
 
     if (boardRes.text) {
@@ -684,6 +673,15 @@ export async function askSarthiChat(params: {
     return { text: '', usedFallback: true, cancelled: true };
   }
 
+  if (textRes.support && textRes.text) {
+    return {
+      text: textRes.text,
+      usedFallback: false,
+      support: true,
+      helplines: textRes.helplines ?? HELPLINES,
+    };
+  }
+
   if (textRes.text) {
     return { text: plainMaths(textRes.text), usedFallback: false };
   }
@@ -709,9 +707,20 @@ export async function askClassTutor(params: {
   answer?: string;
   board?: BlackboardSolution;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
+  if (detectCrisis(params.question) === 'high') {
+    return {
+      answer: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
     ? `Class ${params.level} ${params.chapter.subject} — Chapter ${params.chapter.number}: ${params.chapter.title}`
@@ -755,6 +764,15 @@ export async function askClassTutor(params: {
       return { usedFallback: true, cancelled: true };
     }
 
+    if (res.support && res.text) {
+      return {
+        answer: res.text,
+        usedFallback: false,
+        support: true,
+        helplines: res.helplines ?? HELPLINES,
+      };
+    }
+
     let parseError: AiError | undefined;
     if (res.text) {
       const board = cleanBoard(extractJsonObject(res.text));
@@ -791,6 +809,15 @@ export async function askClassTutor(params: {
 
   if (res.cancelled) {
     return { usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   if (res.text) {
@@ -874,7 +901,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-async function prepareImageForAi(
+export async function prepareImageForAi(
   file: File
 ): Promise<{ mimeType: AllowedImageMimeType; data: string }> {
   const mimeType = normalizeImageMime(file.type);
@@ -910,15 +937,9 @@ async function prepareImageForAi(
       throw new Error('Selected image has invalid dimensions.');
     }
 
+    // Always re-encode through an offscreen canvas (never upload raw bytes directly)
+    // so camera EXIF, device model, and GPS tags are stripped cleanly before upload.
     const scale = Math.min(1, MAX_UPLOAD_IMAGE_DIMENSION / Math.max(width, height));
-    if (scale === 1 && file.size <= 1_500_000) {
-      const dataUrl = await readFileAsDataUrl(file);
-      const data = dataUrl.split(',')[1] ?? '';
-      if (data && data.length <= MAX_IMAGE_BASE64_LENGTH) {
-        return { mimeType, data };
-      }
-    }
-
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement('canvas');
@@ -1080,7 +1101,7 @@ export async function extractDoubtFromPhoto(
   };
 }
 
-function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
+export function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
   const validMarks = profile.marks.filter((m) => m.subject.trim() && m.max > 0);
   const subjects = validMarks.map((m) => {
     const percent = Math.round((m.scored / m.max) * 100);
@@ -1241,6 +1262,9 @@ export async function buildCoachPlan(
 ): Promise<{
   plan: CoachPlan;
   usedFallback: boolean;
+  support?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
@@ -1264,6 +1288,16 @@ export async function buildCoachPlan(
 
   if (res.cancelled) {
     return { plan: buildFallbackCoachPlan(profile), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: buildFallbackCoachPlan(profile),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   let parseError: AiError | undefined;
@@ -1331,16 +1365,29 @@ export async function buildSkillMentorPlan(params: {
 }): Promise<{
   plan: SkillPlan;
   usedFallback: boolean;
+  support?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
-  if (!hasConfiguredAiKey()) {
-    const serverReady = await checkServerGeminiConfigured();
+  if (detectCrisis(params.goal ?? '') === 'high') {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: buildSupportMessage(params.language),
+      helplines: HELPLINES,
+    };
+  }
+
+  if (!isLiveAiAvailable()) {
+    const serverReady = await checkServerAiAvailable();
     if (!serverReady) {
       return {
         plan: await buildStarterMentorFallback(params),
         usedFallback: true,
-        error: new AiError('NO_KEY', getFriendlyAiErrorMessage('NO_KEY'), { status: 503 }),
+        error: new AiError('AI_DISABLED', getFriendlyAiErrorMessage('AI_DISABLED'), { status: 503 }),
       };
     }
   }
@@ -1358,6 +1405,16 @@ export async function buildSkillMentorPlan(params: {
 
   if (res.cancelled) {
     return { plan: await buildStarterMentorFallback(params), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   let parseError: AiError | undefined;
@@ -1469,6 +1526,8 @@ export async function askSkillMentorGuide(params: {
 }): Promise<{
   answer: string;
   usedFallback: boolean;
+  support?: boolean;
+  helplines?: readonly HelplineInfo[];
   error?: AiError;
   cancelled?: boolean;
 }> {
@@ -1488,6 +1547,15 @@ export async function askSkillMentorGuide(params: {
 
   if (res.cancelled) {
     return { answer: '', usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
   }
 
   if (res.text) {

@@ -16,13 +16,18 @@ import {
   Calendar,
   Bot,
 } from 'lucide-react';
+import AiConsentGatePanel from './AiConsentGatePanel';
 import AiDisclaimer from './AiDisclaimer';
 import AiErrorBanner from './AiErrorBanner';
 import AiFeedbackButtons from './AiFeedbackButtons';
+import SupportCard from './SupportCard';
 import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
 import { AiError, askSarthiChat, getFriendlyAiErrorMessage, isAiError } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
+  clearSarthiChat,
   loadPreferences,
   loadSarthiChat,
   savePreferences,
@@ -134,6 +139,9 @@ export default function AskSarthiFab() {
   const [language, setLanguage] = useState<LanguageCode>(() => loadPreferences().language);
   const [loading, setLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -183,12 +191,20 @@ export default function AskSarthiFab() {
     const trimmed = rawQuestion.trim();
     if (!trimmed || loading) return;
 
+    if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+      setPendingQuestion(trimmed);
+      setShowConsentGate(true);
+      setAiError(null);
+      return;
+    }
+
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
     setVoiceError(null);
     setAiError(null);
+    setSupportText(null);
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -209,6 +225,10 @@ export default function AskSarthiFab() {
         signal: controller.signal,
       });
       if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
       if (res.error) {
         setAiError(res.error);
       }
@@ -289,8 +309,9 @@ export default function AskSarthiFab() {
     stopSpeaking();
     setSpeakingId(null);
     setAiError(null);
+    setSupportText(null);
     setMessages([]);
-    saveSarthiChat([]);
+    clearSarthiChat();
   };
 
   const goToRoute = (path: string) => {
@@ -355,11 +376,12 @@ export default function AskSarthiFab() {
                   <button
                     type="button"
                     onClick={handleClearChat}
-                    title="Clear chat history"
-                    aria-label="Clear chat history"
-                    className="nav-icon h-8 w-8 cursor-pointer"
+                    title={t('chat.clearChats', language)}
+                    aria-label={t('chat.clearChats', language)}
+                    className="btn-ghost !py-1 !px-2 !text-[11px]"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t('chat.clearChats', language)}</span>
                   </button>
                 )}
                 <button
@@ -541,7 +563,33 @@ export default function AskSarthiFab() {
                   </button>
                 </div>
               )}
-              <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
+              {showConsentGate && (
+                <AiConsentGatePanel
+                  language={language}
+                  compact
+                  onGranted={() => {
+                    setShowConsentGate(false);
+                    const nextQ = pendingQuestion;
+                    setPendingQuestion(null);
+                    if (nextQ) {
+                      void sendQuestion(nextQ);
+                    }
+                  }}
+                  onDeclineOffline={() => {
+                    setShowConsentGate(false);
+                    setPendingQuestion(null);
+                  }}
+                />
+              )}
+              {supportText && (
+                <SupportCard
+                  language={language}
+                  customText={supportText}
+                  compact
+                  onNavigate={() => setOpen(false)}
+                />
+              )}
+              <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} language={language} />
               <div ref={scrollEndRef} />
             </div>
 

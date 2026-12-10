@@ -279,7 +279,6 @@ export interface AppPreferences {
   dyslexiaFont: boolean;
   reducedMotion: boolean;
   textScale: number; // 0.9 to 1.35
-  geminiApiKeyOptional: string;
 }
 
 export interface ChapterQuizResult {

@@ -16,11 +16,13 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import {
   CLASS_LEVELS,
   CLASS_SUBJECTS_BY_LEVEL,
@@ -34,13 +36,16 @@ import {
 import {
   AiError,
   askClassTutor,
+  checkServerAiAvailable,
   extractDoubtFromPhoto,
   generateChapterPack,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
   looksNumerical,
 } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
 import { MAX_QUESTION_LENGTH } from '../../shared/prompts';
@@ -117,6 +122,9 @@ export function SarthiTutorPage() {
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [isAsking, setIsAsking] = useState<boolean>(false);
   const [askError, setAskError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
+  const [pendingAsk, setPendingAsk] = useState<{ text: string; forceBoard?: boolean } | null>(null);
 
   // Photo-a-doubt states (no image binary or data URL persisted anywhere)
   const [photoConsentGiven, setPhotoConsentGiven] = useState<boolean>(() =>
@@ -189,6 +197,13 @@ export function SarthiTutorPage() {
     if (cached) {
       setChapterPack(cached);
       setPackFallback(false);
+      setPackLoading(false);
+      return;
+    }
+
+    if (!hasValidAiConsent()) {
+      setChapterPack(null);
+      setPackFallback(true);
       setPackLoading(false);
       return;
     }
@@ -280,6 +295,10 @@ export function SarthiTutorPage() {
 
   const handleRequestPhotoUpload = () => {
     if (extractingPhoto || isAsking) return;
+    if (!hasValidAiConsent()) {
+      setShowConsentGate(true);
+      return;
+    }
     if (hasImageUploadConsent()) {
       setPhotoConsentGiven(true);
       photoInputRef.current?.click();
@@ -349,6 +368,13 @@ export function SarthiTutorPage() {
       const trimmed = rawText.trim();
       if (!trimmed || isAsking) return;
 
+      if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+        setPendingAsk({ text: trimmed, forceBoard: overrideForceBoard });
+        setShowConsentGate(true);
+        setAskError(null);
+        return;
+      }
+
       askAbortRef.current?.abort();
       const controller = new AbortController();
       askAbortRef.current = controller;
@@ -357,6 +383,7 @@ export function SarthiTutorPage() {
       setQuestion('');
       setVoiceError(null);
       setAskError(null);
+      setSupportText(null);
 
       const userTurn: TutorTurn = {
         id: `u-${Date.now()}`,
@@ -385,6 +412,10 @@ export function SarthiTutorPage() {
         });
 
         if (res.cancelled) return;
+        if (res.support && res.answer) {
+          setSupportText(res.answer);
+          return;
+        }
         if (res.error) {
           setAskError(res.error);
         }
@@ -563,7 +594,17 @@ export function SarthiTutorPage() {
     }
   };
 
-  const hasLiveKey = hasConfiguredAiKey();
+  const [hasLiveKey, setHasLiveKey] = useState<boolean>(() => isLiveAiAvailable());
+
+  useEffect(() => {
+    let active = true;
+    checkServerAiAvailable().then((avail) => {
+      if (active) setHasLiveKey(avail);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="container-x py-8 space-y-6">
@@ -596,12 +637,6 @@ export function SarthiTutorPage() {
             <Sparkles className="h-3.5 w-3.5" />
             {hasLiveKey ? t('tutor.liveReady', language) : t('tutor.offlineGuide', language)}
           </span>
-
-          {!hasLiveKey && (
-            <Link to="/settings" className="btn-ghost !py-2 !px-3.5 !text-xs">
-              {t('tutor.addKey', language)}
-            </Link>
-          )}
         </div>
       </header>
 
@@ -775,8 +810,8 @@ export function SarthiTutorPage() {
 
           {/* Conversation & Chalkboard Stage */}
           <div className="panel p-4 sm:p-5 space-y-4">
-            {currentChapter && (
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {currentChapter ? (
                 <span className="chip text-[11px]">
                   {t('tutor.contextChip', language, {
                     level,
@@ -784,8 +819,26 @@ export function SarthiTutorPage() {
                     number: currentChapter.number,
                   })}
                 </span>
-              </div>
-            )}
+              ) : (
+                <span />
+              )}
+              {turns.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCancelAsk();
+                    stopSpeaking();
+                    setSpeakingTurnId(null);
+                    setAskError(null);
+                    setSupportText(null);
+                    setTurns([]);
+                  }}
+                  className="btn-ghost !py-1 !px-2.5 !text-xs"
+                >
+                  {t('chat.clearChats', language)}
+                </button>
+              )}
+            </div>
             {turns.length === 0 ? (
               <div className="tonal p-6 text-center space-y-2">
                 <Sparkles className="h-6 w-6 mx-auto text-[var(--color-saffron-500)]" />
@@ -900,7 +953,27 @@ export function SarthiTutorPage() {
               </div>
             )}
 
-            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} />
+            {showConsentGate && (
+              <AiConsentGatePanel
+                language={language}
+                compact
+                onGranted={() => {
+                  setShowConsentGate(false);
+                  const next = pendingAsk;
+                  setPendingAsk(null);
+                  if (next) {
+                    void submitQuestion(next.text, next.forceBoard);
+                  }
+                }}
+                onDeclineOffline={() => {
+                  setShowConsentGate(false);
+                  setPendingAsk(null);
+                }}
+              />
+            )}
+            {supportText && <SupportCard language={language} customText={supportText} />}
+
+            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} language={language} />
 
             {showPhotoConsent && !photoConsentGiven && (
               <ImageUploadConsentPanel

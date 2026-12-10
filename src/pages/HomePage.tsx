@@ -31,21 +31,26 @@ import {
   getHomeDailyQuestionForLevel,
   getHomeSubjectsForLevel,
 } from '../lib/homeSummary';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import {
   AiError,
   askSarthiChat,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   addMistake,
+  clearSarthiChat,
   loadPreferences,
   loadProgress,
   loadSarthiChat,
@@ -175,7 +180,10 @@ export default function HomePage() {
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<AiError | null>(null);
-  const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -188,9 +196,9 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    checkServerGeminiConfigured().then((serverReady) => {
+    checkServerAiAvailable().then((serverReady) => {
       if (active) {
-        setAiReady(hasConfiguredAiKey() || serverReady);
+        setAiReady(serverReady);
       }
     });
 
@@ -198,7 +206,7 @@ export default function HomePage() {
       setLang(loadPreferences().language);
       setProgress(loadProgress());
       setChatMessages(loadSarthiChat());
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -241,6 +249,13 @@ export default function HomePage() {
     const trimmed = rawQuestion.trim();
     if (!trimmed || chatLoading) return;
 
+    if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+      setPendingQuestion(trimmed);
+      setShowConsentGate(true);
+      setChatError(null);
+      return;
+    }
+
     chatAbortRef.current?.abort();
     const controller = new AbortController();
     chatAbortRef.current = controller;
@@ -261,6 +276,7 @@ export default function HomePage() {
     setChatLoading(true);
 
     try {
+      setSupportText(null);
       const res = await askSarthiChat({
         question: trimmed,
         language: lang,
@@ -268,6 +284,10 @@ export default function HomePage() {
         signal: controller.signal,
       });
       if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
       if (res.error) {
         setChatError(res.error);
       }
@@ -351,8 +371,9 @@ export default function HomePage() {
     stopSpeaking();
     setSpeakingId(null);
     setChatError(null);
+    setSupportText(null);
     setChatMessages([]);
-    saveSarthiChat([]);
+    clearSarthiChat();
   };
 
   const handleExplainDailyInHomeChat = () => {
@@ -558,7 +579,7 @@ export default function HomePage() {
                       to="/settings"
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink-soft)] hover:border-[var(--color-saffron-400)]"
                     >
-                      Offline Guide · Add Key in Settings
+                      Offline Mode · Open Settings
                     </Link>
                   )}
                 </div>
@@ -587,10 +608,10 @@ export default function HomePage() {
                   type="button"
                   onClick={handleClearChat}
                   className="btn-ghost py-1.5 px-3 text-xs"
-                  aria-label="Clear chat history"
+                  aria-label={t('chat.clearChats', lang)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Clear
+                  {t('chat.clearChats', lang)}
                 </button>
               )}
 
@@ -736,7 +757,26 @@ export default function HomePage() {
                 </button>
               </div>
             )}
-            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} />
+            {showConsentGate && (
+              <AiConsentGatePanel
+                language={lang}
+                compact
+                onGranted={() => {
+                  setShowConsentGate(false);
+                  const nextQ = pendingQuestion;
+                  setPendingQuestion(null);
+                  if (nextQ) {
+                    void sendChatQuestion(nextQ);
+                  }
+                }}
+                onDeclineOffline={() => {
+                  setShowConsentGate(false);
+                  setPendingQuestion(null);
+                }}
+              />
+            )}
+            {supportText && <SupportCard language={lang} customText={supportText} compact />}
+            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} language={lang} />
           </div>
 
           {/* Input Composer */}
@@ -1078,7 +1118,12 @@ export default function HomePage() {
                     </div>
                     <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{course.group}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="course-ticket-group">{course.group}</span>
+                          <span className="chip !py-0 !px-1.5 !text-[10px]">
+                            {t('courses.sampleBadge', lang)}
+                          </span>
+                        </div>
                         <span className="chip text-[11px]">{course.priceLabel}</span>
                       </div>
                       <h3 className="text-base font-bold text-[var(--color-ink)] line-clamp-2">

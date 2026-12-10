@@ -271,7 +271,7 @@ export const HOME_FEATURED_COURSES: HomeFeaturedCourse[] = [
   {
     "slug": "course-prompt-engineering",
     "title": "Prompt Engineering for Generative AI",
-    "provider": "Tech Mahindra SMART Academy",
+    "provider": "Demo Tech Academy",
     "category": "IT & Software",
     "duration": "6 weeks · 8 hrs/week",
     "priceLabel": "Free",
@@ -281,7 +281,7 @@ export const HOME_FEATURED_COURSES: HomeFeaturedCourse[] = [
   {
     "slug": "course-python-programming",
     "title": "Python Programming for Beginners",
-    "provider": "स्वYAM",
+    "provider": "Demo Learning Academy",
     "category": "IT & Software",
     "duration": "About 16 hours · self-paced",
     "priceLabel": "Free",
@@ -291,7 +291,7 @@ export const HOME_FEATURED_COURSES: HomeFeaturedCourse[] = [
   {
     "slug": "course-data-analytics",
     "title": "Data Analytics (Excel, SQL & Power BI)",
-    "provider": "Tech Mahindra SMART Academy",
+    "provider": "Demo Tech Academy",
     "category": "Data & Operations",
     "duration": "4 months · 10 hrs/week",
     "priceLabel": "Free",
@@ -301,7 +301,7 @@ export const HOME_FEATURED_COURSES: HomeFeaturedCourse[] = [
   {
     "slug": "course-public-speaking",
     "title": "Public Speaking & Professional Communication",
-    "provider": "Meridian Corporate Services",
+    "provider": "Demo Corporate Academy",
     "category": "Education & Training",
     "duration": "6 weeks · 5 hrs/week",
     "priceLabel": "Free",

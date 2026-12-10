@@ -84,7 +84,7 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
   if (pathname.startsWith('/my-learning')) {
     return {
       title: 'My Learning & Progress — स्वYAM',
-      announcement: 'My Learning tracker with enrolled courses, assessments, badges, and mistakes notebook.',
+      announcement: 'My Learning tracker with saved courses, assessments, badges, and mistakes notebook.',
     };
   }
   if (pathname.startsWith('/planner')) {
@@ -108,7 +108,31 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
   if (pathname.startsWith('/settings')) {
     return {
       title: 'Settings & Accessibility — स्वYAM',
-      announcement: 'Settings for theme, language, voice guidance, accessibility, and Gemini API key.',
+      announcement: 'Settings for theme, language, voice guidance, and accessibility.',
+    };
+  }
+  if (pathname.startsWith('/help') && !pathname.startsWith('/helper')) {
+    return {
+      title: 'Student Support & Helplines — स्वYAM',
+      announcement: 'Student Support and Helplines page with free confidential India helpline numbers.',
+    };
+  }
+  if (pathname.startsWith('/privacy')) {
+    return {
+      title: 'Privacy Policy — स्वYAM',
+      announcement: 'Privacy Policy explaining on-device storage, AI data handling, and parent controls.',
+    };
+  }
+  if (pathname.startsWith('/terms')) {
+    return {
+      title: 'Terms of Use — स्वYAM',
+      announcement: 'Terms of Use covering AI limits, sample data notice, and acceptable use.',
+    };
+  }
+  if (pathname.startsWith('/about')) {
+    return {
+      title: 'About — स्वYAM',
+      announcement: 'About the independent स्वYAM educational project.',
     };
   }
   return {
@@ -442,7 +466,22 @@ export default function Layout({ children }: { children: ReactNode }) {
             <Link to="/settings" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
               Settings &amp; Accessibility
             </Link>
+            <Link to="/help" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
+              {t('help.navLabel', prefs.language)}
+            </Link>
+            <Link to="/privacy" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
+              {t('footer.privacyLink', prefs.language)}
+            </Link>
+            <Link to="/terms" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
+              {t('footer.termsLink', prefs.language)}
+            </Link>
+            <Link to="/about" className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]">
+              {t('footer.aboutLink', prefs.language)}
+            </Link>
           </div>
+        </div>
+        <div className="container-x mt-6 pt-4 border-t border-[var(--color-ink-line)] text-xs text-[var(--color-ink-mute)] leading-relaxed">
+          <p>{t('footer.affiliationNotice', prefs.language)}</p>
         </div>
       </footer>
 

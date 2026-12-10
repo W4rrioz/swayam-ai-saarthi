@@ -23,10 +23,12 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
   CLASS_LEVELS,
@@ -39,12 +41,14 @@ import {
 import {
   AiError,
   askClassTutor,
-  checkServerGeminiConfigured,
+  checkServerAiAvailable,
   generateChapterPack,
   getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
   isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { filterBlockedYoutubeVideos, getYoutubeEmbedUrl } from '../lib/youtube';
 import { t } from '../lib/i18n';
 import {
@@ -231,12 +235,17 @@ export default function MyClassPage() {
 
   // Inline Ask AI tutor state
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiReady, setAiReady] = useState(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState(() => isLiveAiAvailable());
   const [aiBoardMode, setAiBoardMode] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<InlineAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState(false);
+  const [pendingInlineAsk, setPendingInlineAsk] = useState<{ text: string; forceBoard?: boolean } | null>(
+    null
+  );
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
@@ -246,13 +255,13 @@ export default function MyClassPage() {
   const aiPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    checkServerGeminiConfigured().then((serverOk) => {
-      setAiReady(serverOk || hasConfiguredAiKey());
+    checkServerAiAvailable().then((serverOk) => {
+      setAiReady(serverOk);
     });
     const sync = () => {
       setProgress(loadProgress());
       setLanguage(loadPreferences().language);
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -312,6 +321,13 @@ export default function MyClassPage() {
     if (existing) {
       setChapterPack(existing);
       setPackUsedFallback(false);
+      setPackLoading(false);
+      return;
+    }
+
+    if (!hasValidAiConsent()) {
+      setChapterPack(null);
+      setPackUsedFallback(true);
       setPackLoading(false);
       return;
     }
@@ -484,6 +500,14 @@ export default function MyClassPage() {
     const trimmed = rawPrompt.trim();
     if (!trimmed || !activeChapter || aiLoading) return;
 
+    if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+      setAiOpen(true);
+      setPendingInlineAsk({ text: trimmed, forceBoard });
+      setShowConsentGate(true);
+      setAiError(null);
+      return;
+    }
+
     aiAbortRef.current?.abort();
     const controller = new AbortController();
     aiAbortRef.current = controller;
@@ -514,6 +538,7 @@ export default function MyClassPage() {
         .slice(-6)
         .map((t) => ({ role: t.role, text: t.text ?? '' }));
 
+      setSupportText(null);
       const res = await askClassTutor({
         level: classLevel,
         chapter: activeChapter,
@@ -526,6 +551,10 @@ export default function MyClassPage() {
       });
 
       if (res.cancelled) return;
+      if (res.support && res.answer) {
+        setSupportText(res.answer);
+        return;
+      }
       if (res.error) {
         setAiError(res.error);
       }
@@ -1024,10 +1053,10 @@ export default function MyClassPage() {
                             setAiTurns([]);
                           }}
                           className="btn-ghost py-1 px-2.5 text-xs"
-                          aria-label={t('myClass.clearChatAria', language)}
+                          aria-label={t('chat.clearChats', language)}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          {t('common.clear', language)}
+                          {t('chat.clearChats', language)}
                         </button>
                       )}
                       <button
@@ -1197,7 +1226,26 @@ export default function MyClassPage() {
                     )}
                   </div>
 
-                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
+                  {showConsentGate && (
+                    <AiConsentGatePanel
+                      language={language}
+                      compact
+                      onGranted={() => {
+                        setShowConsentGate(false);
+                        const next = pendingInlineAsk;
+                        setPendingInlineAsk(null);
+                        if (next) {
+                          void askInlineAi(next.text, next.forceBoard);
+                        }
+                      }}
+                      onDeclineOffline={() => {
+                        setShowConsentGate(false);
+                        setPendingInlineAsk(null);
+                      }}
+                    />
+                  )}
+                  {supportText && <SupportCard language={language} customText={supportText} compact />}
+                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} language={language} />
 
                   {aiVoiceError && (
                     <p className="text-xs text-[var(--color-danger)]">{aiVoiceError}</p>

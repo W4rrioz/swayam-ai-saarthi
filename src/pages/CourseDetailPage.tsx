@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { getCourseBySlug, getCourseMeta } from '../data/courses';
 import { t } from '../lib/i18n';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { getYoutubeEmbedUrl, isYoutubeIdBlocked } from '../lib/youtube';
 import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
@@ -93,6 +94,8 @@ export default function CourseDetailPage() {
         </Link>
       </div>
 
+      <SampleListingsNotice language={lang} />
+
       {/* Hero card */}
       <section className="panel overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr]">
@@ -100,6 +103,7 @@ export default function CourseDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               {meta?.group && <span className="kicker">{meta.group}</span>}
               <span className="chip-accent">{course.category}</span>
+              <span className="chip">{t('courses.sampleBadge', lang)}</span>
               <span className="sticker">
                 {course.isFree ? t('courseDetail.freeCourse', lang) : course.priceLabel}
               </span>
@@ -153,7 +157,7 @@ export default function CourseDetailPage() {
                 <PlayCircle className="w-4 h-4" />
                 {isEnrolled
                   ? t('courseDetail.continueCourse', lang)
-                  : t('courseDetail.startCourseNow', lang)}
+                  : t('courses.saveToLearning', lang)}
               </button>
 
               <button type="button" onClick={handleToggleBookmark} className="btn-ghost">

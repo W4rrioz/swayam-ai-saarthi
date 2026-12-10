@@ -21,6 +21,7 @@ import {
   COURSES,
 } from '../data/courses';
 import { t } from '../lib/i18n';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { loadPreferences, loadProgress, toggleLessonBookmark } from '../lib/storage';
 import type { Course, LearningProgress } from '../types/app';
 
@@ -192,6 +193,8 @@ export default function CoursesPage() {
           </div>
         </div>
       </header>
+
+      <SampleListingsNotice language={lang} />
 
       {/* Search & Filters Panel */}
       <section className="panel p-4 sm:p-5 space-y-4">
@@ -471,10 +474,15 @@ export default function CoursesPage() {
 
                     <div className="p-4 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                          <span className="chip !py-0 !px-1.5 !text-[10px]">
+                            {t('courses.sampleBadge', lang)}
+                          </span>
+                        </div>
                         {isEnrolled && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-emeraldx-500)]">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('courses.started', lang)}
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('courses.savedBadge', lang)}
                           </span>
                         )}
                       </div>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type Plugin, type PluginOption, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -192,6 +194,25 @@ function localApiPlugin(mode: string): Plugin {
         invoke: (mod, req, res) => (mod as FeedbackHandlerModule).handleFeedbackRequest(req, res),
       });
     },
+    configurePreviewServer(server) {
+      let vercelHeaders: Array<{ key: string; value: string }> = [];
+      try {
+        const rawVercel = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8');
+        const parsed = JSON.parse(rawVercel) as {
+          headers?: Array<{ headers?: Array<{ key: string; value: string }> }>;
+        };
+        vercelHeaders = parsed.headers?.[0]?.headers ?? [];
+      } catch {
+        vercelHeaders = [];
+      }
+
+      server.middlewares.use((_req, res, next) => {
+        for (const h of vercelHeaders) {
+          res.setHeader(h.key, h.value);
+        }
+        next();
+      });
+    },
   };
 }
 
@@ -205,10 +226,10 @@ export default defineConfig(({ mode }) => {
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       manifest: false,
-      includeAssets: ['favicon.svg', 'offline.html', 'manifest.webmanifest'],
+      includeAssets: ['favicon.svg', 'offline.html', 'manifest.webmanifest', 'theme-init.js'],
       workbox: {
-        // Precache only the app shell; includeAssets adds favicon, offline page, and manifest.
-        globPatterns: ['index.html', 'assets/index-*.{js,css}'],
+        // Precache app shell and self-hosted fonts; includeAssets adds favicon, offline page, and manifest.
+        globPatterns: ['index.html', 'assets/index-*.{js,css}', 'assets/*.woff2'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
         cleanupOutdatedCaches: true,

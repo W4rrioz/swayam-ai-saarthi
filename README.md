@@ -17,8 +17,8 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 - **Self-Paced Skill Mentor (`/mentor`):** 22 vocational & tech skill pathways with checklists, Socratic mentor hints, and customizable plans.
 - **Free Skill Courses (`/courses`, `/learn/:slug`):** 40 curated courses with search, multi-filter comparison, lesson notes, bookmarks, and timed assessments.
 - **Exam Study Planner (`/planner`):** Exam target countdown and automated study tasks from weak/unattempted chapters.
-- **Cyber-Café Helper Mode (`/helper`):** Shared-computer learner counter and one-click session reset (preserves accessibility, language, theme, and optional local API key).
-- **Accessibility & Multilingual UI (`/settings`):** Millennial Paper and GenZ Dark Poster themes, voice guidance (Web Speech TTS/STT), high-contrast mode, dyslexia-friendly font, reduced motion, text scaling, `ur` RTL support, full English + Hindi UI (`hi`) with automatic English fallback for unreviewed strings in other supported Indian languages, plus JSON backup export/import (API key excluded). See [docs/SYNC_AND_PARENT_LINK_DESIGN.md](docs/SYNC_AND_PARENT_LINK_DESIGN.md) for cross-device sync and parent/teacher link architecture & privacy trade-offs.
+- **Cyber-Café Helper Mode (`/helper`):** Shared-computer learner counter and one-click session reset (preserves accessibility, language, and theme preferences).
+- **Accessibility & Multilingual UI (`/settings`):** Millennial Paper and GenZ Dark Poster themes, voice guidance (Web Speech TTS/STT), high-contrast mode, dyslexia-friendly font, reduced motion, text scaling, `ur` RTL support, full English + Hindi UI (`hi`) with automatic English fallback for unreviewed strings in other supported Indian languages, plus JSON backup export/import. See [docs/SYNC_AND_PARENT_LINK_DESIGN.md](docs/SYNC_AND_PARENT_LINK_DESIGN.md) for cross-device sync and parent/teacher link architecture & privacy trade-offs.
 - **Resilient Offline PWA:** App-shell precaching, offline fallback page (`/offline.html`), root + route `ErrorBoundary` (never auto-deletes user data), and non-destructive `localStorage` schema migrations.
 
 ## Architecture
@@ -31,17 +31,17 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
   - `api/gemini.ts` — Vercel serverless handler (`GET` status check, `POST` validated AI action proxy, `x-goog-api-key` header auth, optional Upstash Redis sliding-window rate limiting with in-memory dev fallback, redacted upstream error codes).
   - `api/feedback.ts` — rate-limited thumbs up/down feedback endpoint accepting allowlisted metadata only (`action`, `rating`, `language`, optional `classLevel`, `timestamp`), rejecting unexpected fields such as question text.
   - `vite.config.ts` — local dev `/api/gemini` and `/api/feedback` middleware, plus PWA manifest/service worker config and `ANALYZE=true` bundle visualizer.
-- **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 2`), safe corrupt-JSON fallback defaults, whitelisted backup export/import, and optional BYO Gemini key (`geminiApiKeyOptional`) kept strictly in the local browser.
+- **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 3`), safe corrupt-JSON fallback defaults, and whitelisted backup export/import.
 
 ## Environment Variables
 
 | Variable                   | Required    | Side        | Default / Behavior                                                      | Purpose                                                                         |
 | -------------------------- | ----------- | ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini` unless BYO key is set in Settings) | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
+| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini`)                                   | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
 | `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
 | `UPSTASH_REDIS_REST_URL`   | Optional    | Server only | Unset (uses best-effort per-instance memory limiter)                    | Upstash Redis REST endpoint for distributed per-IP rate limiting in production. |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional    | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
-| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. |
+| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. Enabling this also requires adding your Plausible domain (e.g. `https://plausible.io`) to `script-src` and `connect-src` in `vercel.json`'s `Content-Security-Policy`. |
 | `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
 
 Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.
@@ -67,6 +67,15 @@ Available scripts:
 - `npm run build` — typecheck and build production assets + service worker into `dist/`.
 - `npm run preview` — preview production build locally.
 - `node scripts/check-youtube.mjs` — check unique YouTube IDs in `src/data/**` via oEmbed and write `reports/youtube-check.json` without editing data.
+- `npm run legal:check` — list remaining owner-action placeholders (pass `--strict` to exit non-zero until resolved).
+
+## Legal, Safety & Transparency Pages
+
+- `/privacy` — plain-language Privacy Policy template (all `STORAGE_KEYS`, server/AI data flow, IP hashing, parent/guardian notes, `{{OWNER: grievance officer name, email, response time}}`).
+- `/terms` — Terms of Use template (AI limits, non-professional advice disclaimer, sample data notice, `{{OWNER: governing law and liability wording, lawyer to draft}}`).
+- `/about` — independent-project statement and transparency links.
+- `/help` — student support and confidential India distress helpline directory (`Tele-MANAS 14416`, `Childline 1098`, `112`).
+- See [docs/OWNER_ACTIONS.md](docs/OWNER_ACTIONS.md) for required pre-launch legal, operational, and environment setup actions.
 
 ## Vercel Deployment
 
@@ -84,9 +93,9 @@ Available scripts:
 - All payloads are bounds-checked (`question <= 2000`, `history <= 10`, request body `< 4.5 MB` Vercel limit), and images are restricted to JPEG/PNG/WebP with client-side downscaling before upload.
 - Upstream Gemini errors are mapped to safe typed codes (`NO_KEY`, `RATE_LIMITED`, `NETWORK`, `TIMEOUT`, `UPSTREAM`, `BLOCKED`, `BAD_RESPONSE`) without leaking raw upstream errors or secrets.
 - Every system prompt includes minor-appropriate guidance and prompt-injection resilience rules, paired with Gemini `safetySettings` and a visible in-UI disclaimer reminding students to verify answers with textbooks or teachers.
-- Settings progress export/import strictly excludes `swayam-preferences` and `geminiApiKeyOptional`, caps import file size (`2 MB`), validates schema version & entry types, and requires confirmation before overwriting.
+- Settings progress export/import strictly excludes `swayam-preferences`, caps import file size (`2 MB`), validates schema version & entry types, and requires confirmation before overwriting.
 
 ## License & Ownership
 
-- TODO: Add project owner / maintainer details.
-- TODO: Choose and add an appropriate open-source `LICENSE` file and update this section.
+- **License:** No license has been chosen yet. All rights are reserved by the repository owner until an explicit `LICENSE` file is added.
+- **Owner:** {{OWNER: name}}

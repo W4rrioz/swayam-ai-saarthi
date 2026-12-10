@@ -1,13 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   askClassTutor,
+  askSarthiChat,
+  askSkillMentorGuide,
+  buildCoachPlan,
+  buildSkillMentorPlan,
+  callGemini,
+  checkServerAiAvailable,
   cleanBoard,
   cleanPack,
   extractDoubtFromPhoto,
   extractJsonObject,
+  extractMarksheetFromImage,
+  getFriendlyAiErrorMessage,
   looksNumerical,
   plainMaths,
+  prepareImageForAi,
 } from '../../src/lib/ai';
+import { grantAiConsent, withdrawAiConsent } from '../../src/lib/consent';
 import { hasImageUploadConsent, recordImageUploadConsent } from '../../src/lib/imageConsent';
 import { saveCachedChapterPack } from '../../src/lib/storage';
 
@@ -142,13 +152,19 @@ describe('cleanPack', () => {
 });
 
 describe('askClassTutor context grounding', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    grantAiConsent();
+  });
+
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
   it('forwards chapter metadata and cached chapter pack notes to /api/gemini', async () => {
-    localStorage.clear();
     saveCachedChapterPack('c10-sci-01', {
       notes: [
         {
@@ -216,7 +232,14 @@ describe('askClassTutor context grounding', () => {
 });
 
 describe('photo-doubt image extraction and session consent', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    grantAiConsent();
+  });
+
   afterEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     vi.unstubAllGlobals();
   });
@@ -255,9 +278,11 @@ describe('photo-doubt image extraction and session consent', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'doubt.png', {
-      type: 'image/png',
-    });
+    const pngFile = new File(
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])],
+      'doubt.png',
+      { type: 'image/png' }
+    );
     const res = await extractDoubtFromPhoto(pngFile, { language: 'hi' });
 
     expect(res.usedFallback).toBe(false);
@@ -296,5 +321,222 @@ describe('photo-doubt image extraction and session consent', () => {
     expect(res.usedFallback).toBe(true);
     expect(res.question).toBe('');
     expect(res.error?.code).toBe('BAD_RESPONSE');
+  });
+});
+
+describe('live AI availability and kill switch handling', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    grantAiConsent();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('reads { available } from GET /api/gemini and handles AI_DISABLED cleanly without retrying', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ available: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const available = await checkServerAiAvailable(true);
+    expect(available).toBe(false);
+
+    await expect(
+      callGemini('chat', { question: 'Hello', language: 'en' })
+    ).rejects.toMatchObject({
+      code: 'AI_DISABLED',
+      message: 'Live AI is switched off right now.',
+    });
+    expect(getFriendlyAiErrorMessage('AI_DISABLED')).toBe('Live AI is switched off right now.');
+
+    const chatRes = await askSarthiChat({
+      question: 'Explain Ohm law',
+      language: 'en',
+    });
+    expect(chatRes.usedFallback).toBe(true);
+    expect(chatRes.error?.code).toBe('AI_DISABLED');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('short-circuits distress phrases client-side without calling fetch across callers', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const chatSupport = await askSarthiChat({
+      question: 'I want to end my life',
+      language: 'en',
+    });
+    expect(chatSupport.support).toBe(true);
+    expect(chatSupport.helplines?.some((h) => h.number === '14416')).toBe(true);
+
+    const tutorSupport = await askClassTutor({
+      level: 10,
+      question: 'I want to kill myself',
+      language: 'hi',
+    });
+    expect(tutorSupport.support).toBe(true);
+    expect(tutorSupport.answer).toContain('1098');
+
+    const coachSupport = await buildCoachPlan({
+      mode: 'school',
+      level: 'Class 10',
+      marks: [{ subject: 'Maths', scored: 50, max: 100 }],
+      interests: ['Science'],
+      goal: 'no reason to live',
+      city: 'Delhi',
+      language: 'en',
+      budget: 'free',
+      learningMode: 'online',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(coachSupport.support).toBe(true);
+    expect(coachSupport.supportText).toContain('14416');
+
+    const mentorPlanSupport = await buildSkillMentorPlan({
+      slug: 'python-basics',
+      skill: 'Python',
+      level: 'beginner',
+      goal: 'mujhe marna hai',
+      language: 'en',
+    });
+    expect(mentorPlanSupport.support).toBe(true);
+
+    const mentorGuideSupport = await askSkillMentorGuide({
+      skill: 'Python',
+      moduleTitle: 'Loops',
+      question: 'मैं मरना चाहता हूँ',
+      language: 'hi',
+    });
+    expect(mentorGuideSupport.support).toBe(true);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never calls /api/gemini when AI consent has not been granted or was withdrawn', async () => {
+    withdrawAiConsent();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(callGemini('chat', { question: 'What is osmosis?', language: 'en' })).rejects.toMatchObject(
+      { code: 'CONSENT_REQUIRED' }
+    );
+
+    const chatRes = await askSarthiChat({ question: 'Explain gravity', language: 'en' });
+    expect(chatRes.usedFallback).toBe(true);
+    expect(chatRes.error?.code).toBe('CONSENT_REQUIRED');
+
+    const tutorRes = await askClassTutor({ level: 10, question: 'Explain acids', language: 'en' });
+    expect(tutorRes.usedFallback).toBe(true);
+    expect(tutorRes.error?.code).toBe('CONSENT_REQUIRED');
+
+    const coachRes = await buildCoachPlan({
+      mode: 'school',
+      level: 'Class 10',
+      marks: [{ subject: 'Maths', scored: 80, max: 100 }],
+      interests: ['Science'],
+      goal: 'Score well',
+      city: 'Pune',
+      language: 'en',
+      budget: 'free',
+      learningMode: 'online',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(coachRes.usedFallback).toBe(true);
+    expect(coachRes.error?.code).toBe('CONSENT_REQUIRED');
+
+    const guideRes = await askSkillMentorGuide({
+      skill: 'Python',
+      moduleTitle: 'Variables',
+      question: 'How do integers work?',
+      language: 'en',
+    });
+    expect(guideRes.usedFallback).toBe(true);
+    expect(guideRes.error?.code).toBe('CONSENT_REQUIRED');
+
+    const validJpg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16])], 'sheet.jpg', {
+      type: 'image/jpeg',
+    });
+    vi.stubGlobal('Image', undefined);
+    const ocrRes = await extractMarksheetFromImage(validJpg);
+    expect(ocrRes.usedFallback).toBe(true);
+    expect(ocrRes.error?.code).toBe('CONSENT_REQUIRED');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('re-encodes uploaded photos through canvas so EXIF and GPS metadata markers are removed', async () => {
+    // Build a minimal JPEG carrying an EXIF APP1 (FF E1) block with GPS metadata
+    const exifPayload = new TextEncoder().encode('Exif\0\0GPSLatitude=28.6139');
+    const rawWithExif = new Uint8Array(6 + exifPayload.length);
+    rawWithExif.set([0xff, 0xd8, 0xff, 0xe1, 0x00, exifPayload.length + 2], 0);
+    rawWithExif.set(exifPayload, 6);
+    const fileWithExif = new File([rawWithExif], 'photo-with-gps.jpg', { type: 'image/jpeg' });
+
+    // Clean re-encoded JPEG data URL (FF D8 FF E0 JFIF only, zero FF E1 / Exif)
+    const cleanJpegBytes = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9,
+    ]);
+    const cleanB64 = btoa(String.fromCharCode(...cleanJpegBytes));
+
+    const drawImageSpy = vi.fn();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-exif-photo');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: drawImageSpy,
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      `data:image/jpeg;base64,${cleanB64}`
+    );
+
+    class MockImage {
+      naturalWidth = 800;
+      naturalHeight = 600;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const prepared = await prepareImageForAi(fileWithExif);
+    expect(drawImageSpy).toHaveBeenCalledTimes(1);
+    expect(prepared.mimeType).toBe('image/jpeg');
+
+    const decodedStr = atob(prepared.data);
+    const decodedBytes = Uint8Array.from(decodedStr, (ch) => ch.charCodeAt(0));
+    expect(decodedStr).not.toContain('Exif');
+    expect(decodedStr).not.toContain('GPSLatitude');
+    // Assert no JPEG APP1 EXIF marker (0xFF 0xE1) exists in the encoded bytes
+    let hasApp1Marker = false;
+    for (let i = 0; i < decodedBytes.length - 1; i += 1) {
+      if (decodedBytes[i] === 0xff && decodedBytes[i + 1] === 0xe1) {
+        hasApp1Marker = true;
+      }
+    }
+    expect(hasApp1Marker).toBe(false);
   });
 });

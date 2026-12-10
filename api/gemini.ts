@@ -1,19 +1,23 @@
 import {
-  buildGeminiGenerationConfig,
-  getGeminiGenerateContentUrl,
-  resolveServerGeminiModel,
-} from '../shared/config';
-import {
-  GEMINI_SAFETY_SETTINGS,
   MAX_REQUEST_BODY_BYTES,
   PromptValidationError,
   buildPrompt,
   isValidAiAction,
+  validateAiJsonOutput,
 } from '../shared/prompts';
+import { AiProviderError, resolveAiProvider } from '../shared/provider';
+import {
+  HELPLINES,
+  buildSupportMessage,
+  detectPayloadCrisis,
+} from '../shared/safety';
 import {
   createRateLimiter,
+  enforceDailyAiCap,
   enforceRateLimit,
   parseJsonRequestBody,
+  requireJsonContentType,
+  resolvePositiveIntEnv,
   type VercelRequestLike,
   type VercelResponseLike,
 } from '../shared/serverHttp';
@@ -27,13 +31,22 @@ interface GeminiRequestBody {
   payload?: unknown;
 }
 
-const UPSTREAM_TIMEOUT_MS = 25_000;
+// Schools, cyber cafés, and mobile carriers often share public IPs across many students,
+// so the owner may need to set a higher AI_RATE_LIMIT_PER_MIN value in production.
+const DEFAULT_AI_RATE_LIMIT_PER_MIN = 20;
+
 const geminiRateLimiter = createRateLimiter({
   prefix: 'swayam:ratelimit:gemini',
-  maxRequests: 20,
+  maxRequests: () => resolvePositiveIntEnv(process.env.AI_RATE_LIMIT_PER_MIN, DEFAULT_AI_RATE_LIMIT_PER_MIN),
   windowMs: 60_000,
   windowStr: '1 m',
 });
+
+export function isAiEnabled(rawValue: string | undefined = process.env.AI_ENABLED): boolean {
+  const normalized = rawValue?.trim().toLowerCase();
+  if (!normalized) return true;
+  return normalized !== 'false' && normalized !== '0' && normalized !== 'off';
+}
 
 export async function handleGeminiRequest(
   req: VercelRequestLike,
@@ -44,9 +57,11 @@ export async function handleGeminiRequest(
   res.setHeader('Content-Type', 'application/json');
 
   const apiKey = (apiKeyOverride ?? process.env.GEMINI_API_KEY ?? '').trim();
+  const provider = resolveAiProvider(process.env.AI_PROVIDER);
+  const aiEnabled = isAiEnabled(process.env.AI_ENABLED);
 
   if (req.method === 'GET') {
-    res.status(200).json({ configured: Boolean(apiKey) });
+    res.status(200).json({ available: Boolean(aiEnabled && provider && apiKey) });
     return;
   }
 
@@ -55,8 +70,23 @@ export async function handleGeminiRequest(
     return;
   }
 
-  const allowed = await enforceRateLimit(req, res, geminiRateLimiter);
+  if (!aiEnabled || !provider) {
+    res.status(503).json({
+      error: 'Live AI is switched off right now.',
+      code: 'AI_DISABLED',
+    });
+    return;
+  }
+
+  if (!requireJsonContentType(req, res)) return;
+
+  const allowed = await enforceRateLimit(req, res, geminiRateLimiter, {
+    requireDistributedInProd: true,
+  });
   if (!allowed) return;
+
+  const underDailyCap = await enforceDailyAiCap(res);
+  if (!underDailyCap) return;
 
   const parsedBody = parseJsonRequestBody(req, res, MAX_REQUEST_BODY_BYTES);
   if (!parsedBody) return;
@@ -85,132 +115,53 @@ export async function handleGeminiRequest(
     return;
   }
 
-  if (!apiKey) {
-    res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured on the server.',
-      code: 'NO_KEY',
+  if (detectPayloadCrisis(body.action, body.payload) === 'high') {
+    const payloadObj =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as { language?: unknown })
+        : undefined;
+    const supportLang = payloadObj?.language === 'hi' ? 'hi' : 'en';
+    res.status(200).json({
+      support: true,
+      text: buildSupportMessage(supportLang),
+      helplines: HELPLINES,
     });
     return;
   }
 
-  const parts: Array<Record<string, unknown>> = [{ text: built.userPrompt }];
-  if (built.image) {
-    parts.push({
-      inlineData: {
-        mimeType: built.image.mimeType,
-        data: built.image.data,
-      },
-    });
-  }
-
-  const endpoint = getGeminiGenerateContentUrl(
-    resolveServerGeminiModel(modelOverride ?? process.env.GEMINI_MODEL)
-  );
-  const generationConfig = buildGeminiGenerationConfig(body.action, built.expectJson);
-
-  const upstreamController = new AbortController();
-  const upstreamTimer = setTimeout(() => upstreamController.abort(), UPSTREAM_TIMEOUT_MS);
-
   try {
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: built.systemPrompt }] },
-        contents: [{ role: 'user', parts }],
-        safetySettings: GEMINI_SAFETY_SETTINGS,
-        generationConfig,
-      }),
-      signal: upstreamController.signal,
+    const result = await provider.generate({
+      action: body.action,
+      systemPrompt: built.systemPrompt,
+      userPrompt: built.userPrompt,
+      image: built.image,
+      expectJson: built.expectJson,
+      apiKey,
+      model: modelOverride ?? process.env.GEMINI_MODEL,
     });
-
-    const data = (await upstream.json().catch(() => null)) as {
-      candidates?: Array<{
-        finishReason?: string;
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-      promptFeedback?: { blockReason?: string };
-    } | null;
-
-    if (!upstream.ok || !data) {
-      if (upstream.status === 429) {
-        const retryHeader = upstream.headers?.get?.('retry-after');
-        const retryNum = retryHeader ? Number(retryHeader) : NaN;
-        if (Number.isFinite(retryNum) && retryNum > 0) {
-          res.setHeader('Retry-After', String(Math.ceil(retryNum)));
-        }
-        res.status(429).json({
-          error: 'AI service is temporarily busy. Please try again shortly.',
-          code: 'RATE_LIMITED',
-        });
-        return;
-      }
-
-      if (upstream.status === 401 || upstream.status === 403) {
+    if (built.expectJson) {
+      const outputCheck = validateAiJsonOutput(body.action, result.text);
+      if (!outputCheck.ok) {
         res.status(502).json({
-          error: 'AI service authentication failed on the server.',
-          code: 'UPSTREAM',
+          error: 'Received an unexpected response from the AI service. Please try again.',
+          code: 'BAD_RESPONSE',
         });
         return;
       }
-
-      if (upstream.status === 408 || upstream.status === 504) {
-        res.status(504).json({
-          error: 'AI service timed out. Please try again.',
-          code: 'TIMEOUT',
-        });
-        return;
-      }
-
-      res.status(502).json({
-        error: 'AI service is temporarily unavailable. Please try again.',
-        code: 'UPSTREAM',
-      });
-      return;
     }
-
-    const blockReason = data.promptFeedback?.blockReason;
-    const finishReason = data.candidates?.[0]?.finishReason;
-    if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
-      res.status(422).json({
-        error: 'This request could not be answered due to safety guidelines.',
-        code: 'BLOCKED',
-      });
-      return;
-    }
-
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('')
-        .trim() ?? '';
-
-    if (!text) {
-      res.status(502).json({
-        error: 'AI returned an empty response. Please try again.',
-        code: 'BAD_RESPONSE',
-      });
-      return;
-    }
-
-    res.status(200).json({ text });
+    res.status(200).json({ text: result.text });
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      res.status(504).json({
-        error: 'AI service timed out. Please try again.',
-        code: 'TIMEOUT',
-      });
+    if (err instanceof AiProviderError) {
+      if (err.retryAfterSeconds !== undefined) {
+        res.setHeader('Retry-After', String(err.retryAfterSeconds));
+      }
+      res.status(err.status).json({ error: err.message, code: err.code });
       return;
     }
     res.status(502).json({
       error: 'Failed to reach AI service. Please try again.',
       code: 'UPSTREAM',
     });
-  } finally {
-    clearTimeout(upstreamTimer);
   }
 }
 

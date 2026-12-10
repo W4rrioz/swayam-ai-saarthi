@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { COURSE_META, COURSES, getCourseBySlug } from '../data/courses';
 import { t } from '../lib/i18n';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { enrollCourse } from '../lib/storage';
 import { useAppLanguage } from '../lib/useLanguage';
 import type { Course } from '../types/app';
@@ -158,6 +159,8 @@ export default function CourseComparePage() {
         <h1 className="section-title">{t('courseCompare.title', lang)}</h1>
         <p className="type-lede">{t('courseCompare.subtitle', lang)}</p>
       </header>
+
+      <SampleListingsNotice language={lang} />
 
       {/* Picker */}
       <section className="panel p-4 sm:p-5 space-y-3">

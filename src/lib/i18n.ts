@@ -406,6 +406,17 @@ export const UI_STRINGS = {
   'common.min': { en: 'min', hi: 'मिनट' },
   'common.all': { en: 'All', hi: 'सभी' },
   'a11y.skipToMain': { en: 'Skip to main content', hi: 'मुख्य सामग्री पर जाएँ' },
+  'courses.sampleNotice': {
+    en: 'Sample course listings for demonstration. Providers, trainers, places, prices and certificates shown here are illustrative, not real offers. Do not pay or travel because of them.',
+    hi: 'ये केवल प्रदर्शन के लिए नमूना कोर्स सूचियाँ हैं। यहाँ दिखाए गए प्रदाता, प्रशिक्षक, स्थान, शुल्क और प्रमाणपत्र उदाहरण मात्र हैं, वास्तविक प्रस्ताव नहीं। इनके आधार पर भुगतान या यात्रा न करें।',
+  },
+  'courses.sampleBadge': { en: 'Sample', hi: 'नमूना' },
+  'courses.saveToLearning': { en: 'Save to my learning', hi: 'मेरे अध्ययन में सहेजें' },
+  'courses.savedBadge': { en: 'Saved', hi: 'सहेजा गया' },
+  'courses.illustrativeFigures': {
+    en: 'Illustrative figures, not verified. Check current job listings and official sources.',
+    hi: 'ये अनुमानित उदाहरण हैं, सत्यापित नहीं। वर्तमान नौकरी सूचियाँ और आधिकारिक स्रोत जाँचें।',
+  },
 
   // Settings Page
   'settings.eyebrow': {
@@ -486,58 +497,6 @@ export const UI_STRINGS = {
     hi: 'मुख्य टेक्स्ट का आकार 90% से 135% तक समायोजित करता है।',
   },
   'settings.textScaleAria': { en: 'Text size scale', hi: 'टेक्स्ट आकार स्केल' },
-  'settings.aiEyebrow': { en: 'Live AI Configuration', hi: 'लाइव AI सेटअप' },
-  'settings.aiTitle': { en: 'Gemini API Key (Optional)', hi: 'Gemini API कुंजी (वैकल्पिक)' },
-  'settings.aiDescPre': {
-    en: 'स्वYAM works out-of-the-box with built-in offline study fallbacks and server-side',
-    hi: 'स्वYAM अंतर्निर्मित ऑफ़लाइन अध्ययन सामग्री और सर्वर-साइड',
-  },
-  'settings.aiDescPost': {
-    en: '. You can also save your own Gemini API key locally in this browser for direct Gemini 3.5 Flash Lite responses.',
-    hi: ' के साथ सीधे काम करता है। आप सीधे Gemini 3.5 Flash Lite उत्तरों के लिए अपनी Gemini API कुंजी इस ब्राउज़र में भी सहेज सकते हैं।',
-  },
-  'settings.localKeyActive': { en: 'Local Key Active', hi: 'लोकल कुंजी सक्रिय' },
-  'settings.serverKeyActive': { en: 'Server Key (.env) Active', hi: 'सर्वर कुंजी (.env) सक्रिय' },
-  'settings.serverFallbackMode': { en: 'Server / Fallback Mode', hi: 'सर्वर / ऑफ़लाइन मोड' },
-  'settings.apiKeyPlaceholder': {
-    en: 'Paste AIza... Gemini API key (stored only in this browser)',
-    hi: 'AIza... Gemini API कुंजी यहाँ पेस्ट करें (केवल इस ब्राउज़र में सहेजी जाएगी)',
-  },
-  'settings.apiKeyAria': { en: 'Gemini API key', hi: 'Gemini API कुंजी' },
-  'settings.hideKeyAria': { en: 'Hide API key', hi: 'API कुंजी छिपाएँ' },
-  'settings.showKeyAria': { en: 'Show API key', hi: 'API कुंजी दिखाएँ' },
-  'settings.saveKey': { en: 'Save Key', hi: 'कुंजी सहेजें' },
-  'settings.cancelTest': { en: 'Cancel Test', hi: 'जाँच रोकें' },
-  'settings.testConnection': { en: 'Test Connection', hi: 'कनेक्शन जाँचें' },
-  'settings.clearKey': { en: 'Clear Key', hi: 'कुंजी हटाएँ' },
-  'settings.keySaved': {
-    en: 'Local Gemini API key saved on this device.',
-    hi: 'लोकल Gemini API कुंजी इस डिवाइस पर सहेजी गई।',
-  },
-  'settings.keyCleared': {
-    en: 'Local Gemini API key cleared.',
-    hi: 'लोकल Gemini API कुंजी हटा दी गई।',
-  },
-  'settings.keyClearedBrowser': {
-    en: 'Local Gemini API key cleared from this browser.',
-    hi: 'इस ब्राउज़र से लोकल Gemini API कुंजी हटा दी गई।',
-  },
-  'settings.testCancelled': {
-    en: 'Connection test cancelled.',
-    hi: 'कनेक्शन जाँच रद्द की गई।',
-  },
-  'settings.testSuccess': {
-    en: 'Live Gemini connection succeeded! Reply: "{reply}"',
-    hi: 'लाइव Gemini कनेक्शन सफल रहा! उत्तर: "{reply}"',
-  },
-  'settings.testFailedReach': {
-    en: 'Could not reach live Gemini with this configuration. Check your key or server GEMINI_API_KEY.',
-    hi: 'इस सेटिंग से लाइव Gemini तक पहुँच नहीं हो सकी। अपनी कुंजी या सर्वर GEMINI_API_KEY जाँचें।',
-  },
-  'settings.testFailedCheck': {
-    en: 'Connection check failed. Please double-check your API key.',
-    hi: 'कनेक्शन जाँच विफल रही। कृपया अपनी API कुंजी दोबारा जाँचें।',
-  },
   'settings.privacyEyebrow': { en: 'Device Storage & Privacy', hi: 'डिवाइस स्टोरेज और गोपनीयता' },
   'settings.privacyTitle': {
     en: 'How Your Study Data & AI Requests Work',
@@ -563,39 +522,28 @@ export const UI_STRINGS = {
   },
   'settings.storedLocallyPart1': { en: 'Saved in browser', hi: 'ब्राउज़र के' },
   'settings.storedLocallyPart2': {
-    en: ': enrolled courses, completed lessons, notes, bookmarks, quiz scores, cached chapter packs, Mistakes Notebook, Coach profile/plan, Skill Mentor plans, Planner tasks, Sarthi chat history, Helper count, and theme/language/accessibility settings. Marksheet upload consent lives in',
+    en: ': saved courses, completed lessons, notes, bookmarks, quiz scores, cached chapter packs, Mistakes Notebook, Coach profile/plan, Skill Mentor plans, Planner tasks, Sarthi chat history, Helper count, and theme/language/accessibility settings. Marksheet upload consent lives in',
     hi: ' में सहेजा जाता है: चुने गए कोर्स, पूरे किए गए पाठ, नोट्स, बुकमार्क, क्विज़ स्कोर, कैश किए गए अध्याय पैक, मिस्टेक्स नोटबुक, कोच प्रोफ़ाइल/योजना, स्किल मेंटर योजनाएँ, प्लानर कार्य, सारथी चैट इतिहास, हेल्पर गिनती, और थीम/भाषा/सुगम्यता सेटिंग्स। मार्कशीट अपलोड सहमति केवल वर्तमान टैब के लिए',
   },
   'settings.storedLocallyPart3': { en: 'for the current tab only.', hi: 'में रहती है।' },
-  'settings.byoKeyTitle': { en: 'Personal BYO API Key', hi: 'व्यक्तिगत BYO API कुंजी' },
-  'settings.byoKeyPart1': {
-    en: 'If you add your own Gemini API key above, it is stored',
-    hi: 'यदि आप ऊपर अपनी Gemini API कुंजी जोड़ते हैं, तो यह',
-  },
-  'settings.byoKeyBold': { en: 'in this browser only', hi: 'केवल इस ब्राउज़र में' },
-  'settings.byoKeyPart2': { en: 'inside', hi: '(' },
-  'settings.byoKeyPart3': {
-    en: 'and is never sent to our server. Requests then go directly from your browser to Google Gemini. Avoid saving a personal key on shared or cyber-café computers.',
-    hi: ') सहेजी जाती है और हमारे सर्वर पर कभी नहीं भेजी जाती। तब अनुरोध सीधे आपके ब्राउज़र से Google Gemini को जाते हैं। साझा या साइबर-कैफ़े कंप्यूटर पर निजी कुंजी न सहेजें।',
-  },
   'settings.resetHeading': {
     en: 'Reset All Learning Progress',
     hi: 'सारी अध्ययन प्रगति रीसेट करें',
   },
   'settings.resetStats': {
-    en: 'Currently storing {records} local records ({courses} courses, {lessons} completed lessons, {badges} badges). Theme, language, and BYO API key stay untouched unless cleared above.',
-    hi: 'अभी {records} स्थानीय रिकॉर्ड सहेजे हैं ({courses} कोर्स, {lessons} पूरे पाठ, {badges} बैज)। जब तक ऊपर से न हटाएँ, थीम, भाषा और BYO API कुंजी सुरक्षित रहेंगी।',
+    en: 'Currently storing {records} local records ({courses} courses, {lessons} completed lessons, {badges} badges). Theme, language, and accessibility settings stay untouched.',
+    hi: 'अभी {records} स्थानीय रिकॉर्ड सहेजे हैं ({courses} कोर्स, {lessons} पूरे पाठ, {badges} बैज)। थीम, भाषा और सुगम्यता सेटिंग्स सुरक्षित रहेंगी।',
   },
   'settings.resetButton': {
-    en: 'Reset all learning progress',
-    hi: 'सारी अध्ययन प्रगति रीसेट करें',
+    en: 'Clear everything on this device',
+    hi: 'इस डिवाइस से सब कुछ साफ़ करें',
   },
   'settings.resetConfirmTitle': {
     en: 'Are you sure you want to clear all learning progress?',
     hi: 'क्या आप वाकई सारी अध्ययन प्रगति हटाना चाहते हैं?',
   },
   'settings.resetConfirmDesc': {
-    en: 'This removes enrolled courses, lesson notes, quiz scores, coach plans, mentor progress, planner tasks, and Sarthi chat history from this device.',
+    en: 'This removes saved courses, lesson notes, quiz scores, coach plans, mentor progress, planner tasks, and Sarthi chat history from this device.',
     hi: 'इससे इस डिवाइस से कोर्स प्रगति, पाठ नोट्स, क्विज़ स्कोर, कोच योजनाएँ, मेंटर प्रगति, प्लानर कार्य और सारथी चैट इतिहास हट जाएगा।',
   },
   'settings.resetConfirmBtn': { en: 'Yes, Reset Progress', hi: 'हाँ, प्रगति रीसेट करें' },
@@ -757,8 +705,8 @@ export const UI_STRINGS = {
     hi: '{title} के लिए रिवीज़न पैक तैयार हो रहा है...',
   },
   'myClass.offlinePackBanner': {
-    en: 'Loaded smart offline study pack (add a Gemini API key in Settings for custom chapter generation).',
-    hi: 'स्मार्ट ऑफ़लाइन अध्ययन पैक लोड हुआ (कस्टम AI पैक के लिए सेटिंग्स में Gemini API कुंजी जोड़ें)।',
+    en: 'Loaded smart offline study pack.',
+    hi: 'स्मार्ट ऑफ़लाइन अध्ययन पैक लोड हुआ।',
   },
   'myClass.aiUnavailableTitle': {
     en: "Sarthi's AI is unavailable right now.",
@@ -811,7 +759,6 @@ export const UI_STRINGS = {
   'tutor.languageLabel': { en: 'Tutor language', hi: 'ट्यूटर की भाषा' },
   'tutor.liveReady': { en: 'Live Gemini AI Ready', hi: 'लाइव Gemini AI तैयार' },
   'tutor.offlineGuide': { en: 'Smart Offline Guide', hi: 'स्मार्ट ऑफ़लाइन गाइड' },
-  'tutor.addKey': { en: 'Add Gemini Key', hi: 'Gemini कुंजी जोड़ें' },
   'tutor.selectorAria': { en: 'Curriculum selector', hi: 'पाठ्यक्रम चयन' },
   'tutor.classPrefix': { en: 'Class:', hi: 'कक्षा:' },
   'tutor.starter': { en: 'Starter', hi: 'शुरुआती' },
@@ -893,8 +840,8 @@ export const UI_STRINGS = {
   },
   'tutor.openClassNotes': { en: 'Open My Class Notes →', hi: 'माई क्लास नोट्स खोलें →' },
   'tutor.offlinePackNote': {
-    en: 'Showing structured offline practice pack. Add a Gemini API key in Settings for custom AI-generated MCQs per chapter.',
-    hi: 'ऑफ़लाइन अभ्यास पैक दिखाया जा रहा है। प्रति अध्याय कस्टम AI प्रश्नों के लिए सेटिंग्स में Gemini API कुंजी जोड़ें।',
+    en: 'Showing structured offline practice pack.',
+    hi: 'ऑफ़लाइन अभ्यास पैक दिखाया जा रहा है।',
   },
   'tutor.quickRevisionNotes': {
     en: 'Quick Revision Notes ({count} sections)',
@@ -1054,8 +1001,8 @@ export const UI_STRINGS = {
   'coach.ocrWhereLabel': { en: 'Where it goes:', hi: 'कहाँ जाता है:' },
   'coach.ocrWherePart1': { en: 'Sent to Google Gemini through our', hi: 'हमारे' },
   'coach.ocrWherePart2': {
-    en: 'server (or directly if you saved your own API key in Settings).',
-    hi: 'सर्वर के माध्यम से Google Gemini को भेजा जाता है (या यदि आपने सेटिंग्स में अपनी API कुंजी सहेजी है तो सीधे)।',
+    en: 'server.',
+    hi: 'सर्वर के माध्यम से Google Gemini को भेजा जाता है।',
   },
   'coach.ocrNoStoreLabel': { en: 'We do not store the image:', hi: 'हम फ़ोटो सहेजते नहीं हैं:' },
   'coach.ocrNoStorePart1': {
@@ -1114,8 +1061,8 @@ export const UI_STRINGS = {
     hi: 'ऑफ़लाइन टेम्पलेट, AI द्वारा व्यक्तिगत नहीं',
   },
   'coach.offlineTemplateBannerDesc': {
-    en: 'Calculated from your entered marks using a standard study template. Add a Gemini API key in Settings for a personalized AI plan.',
-    hi: 'आपके दर्ज अंकों के आधार पर मानक अध्ययन टेम्पलेट से तैयार। व्यक्तिगत AI योजना के लिए सेटिंग्स में Gemini API कुंजी जोड़ें।',
+    en: 'Calculated from your entered marks using a standard study template.',
+    hi: 'आपके दर्ज अंकों के आधार पर मानक अध्ययन टेम्पलेट से तैयार।',
   },
   'coach.openSettingsLink': { en: 'Open Settings →', hi: 'सेटिंग्स खोलें →' },
   'coach.sectionsAria': { en: 'Coach workspace sections', hi: 'कोच कार्यक्षेत्र अनुभाग' },
@@ -1411,8 +1358,8 @@ export const UI_STRINGS = {
   'mentorDetail.standardSyllabus': { en: 'Standard Syllabus', hi: 'मानक पाठ्यक्रम' },
   'mentorDetail.starterGoals': { en: 'Starter goals:', hi: 'शुरुआती लक्ष्य:' },
   'mentorDetail.offlineBannerDesc': {
-    en: '— showing the structured starter roadmap. Use “Customize with AI” after adding a Gemini API key in',
-    hi: '— मानक शुरुआती रोडमैप दिखाया जा रहा है। AI अनुकूलन के लिए “AI से अनुकूलित करें” चुनने से पहले कुंजी जोड़ें:',
+    en: '— showing the structured starter roadmap. Live AI can customize it when enabled in',
+    hi: '— मानक शुरुआती रोडमैप दिखाया जा रहा है। जब लाइव AI सक्षम हो तब आप इसे अनुकूलित कर सकते हैं:',
   },
   'mentorDetail.settingsLink': { en: 'Settings', hi: 'सेटिंग्स' },
   'mentorDetail.overviewAria': {
@@ -1813,7 +1760,7 @@ export const UI_STRINGS = {
   },
   'myLearning.title': { en: 'My Learning Hub', hi: 'मेरा अध्ययन केंद्र' },
   'myLearning.subtitle': {
-    en: 'Track enrolled courses, personal notes, Class 8–12 badges, timed skill assessments, and your spaced-repetition Mistakes Notebook.',
+    en: 'Track saved courses, personal notes, Class 8–12 badges, timed skill assessments, and your spaced-repetition Mistakes Notebook.',
     hi: 'अपने कोर्स, व्यक्तिगत नोट्स, कक्षा 8–12 बैज, समयबद्ध कौशल परीक्षण और स्पेस्ड-रिपीटिशन मिस्टेक्स नोटबुक ट्रैक करें।',
   },
   'myLearning.browseCourses': { en: 'Browse Courses', hi: 'कोर्स देखें' },
@@ -2264,22 +2211,22 @@ export const UI_STRINGS = {
     hi: 'प्रगति बैकअप और ट्रांसफर (JSON)',
   },
   'settings.backupDesc': {
-    en: 'Download your courses, chapter notes, quiz scores, planner tasks, and mistakes as JSON (your API key is never included), or import a saved backup.',
-    hi: 'अपने कोर्स, अध्याय नोट्स, क्विज़ अंक, प्लानर कार्य और गलतियाँ JSON फ़ाइल में डाउनलोड करें (API कुंजी कभी शामिल नहीं होती), या सहेजा बैकअप आयात करें।',
+    en: 'Download your courses, chapter notes, quiz scores, planner tasks, and mistakes as JSON, or import a saved backup.',
+    hi: 'अपने कोर्स, अध्याय नोट्स, क्विज़ अंक, प्लानर कार्य और गलतियाँ JSON फ़ाइल में डाउनलोड करें, या सहेजा बैकअप आयात करें।',
   },
   'settings.exportBtn': { en: 'Download Progress JSON', hi: 'प्रगति JSON डाउनलोड करें' },
   'settings.importBtn': { en: 'Import Backup JSON', hi: 'बैकअप JSON आयात करें' },
   'settings.exportDone': {
-    en: 'Downloaded backup JSON ({count} stored records, excluding API key).',
-    hi: 'बैकअप JSON डाउनलोड हो गया ({count} सहेजे रिकॉर्ड, API कुंजी शामिल नहीं)।',
+    en: 'Downloaded backup JSON ({count} stored records).',
+    hi: 'बैकअप JSON डाउनलोड हो गया ({count} सहेजे रिकॉर्ड)।',
   },
   'settings.importConfirmTitle': {
     en: 'Overwrite current progress on this device?',
     hi: 'क्या इस डिवाइस पर वर्तमान प्रगति को बदलना है?',
   },
   'settings.importConfirmDesc': {
-    en: 'Ready to import {count} records (schema v{version}). Your existing learner progress on this device will be replaced, while theme, language, and API key settings stay intact.',
-    hi: '{count} रिकॉर्ड (स्कीमा v{version}) आयात करने के लिए तैयार हैं। इस डिवाइस की वर्तमान प्रगति बदल जाएगी, जबकि थीम, भाषा और API कुंजी सेटिंग्स सुरक्षित रहेंगी।',
+    en: 'Ready to import {count} records (schema v{version}). Your existing learner progress on this device will be replaced, while theme, language, and accessibility settings stay intact.',
+    hi: '{count} रिकॉर्ड (स्कीमा v{version}) आयात करने के लिए तैयार हैं। इस डिवाइस की वर्तमान प्रगति बदल जाएगी, जबकि थीम, भाषा और सुगम्यता सेटिंग्स सुरक्षित रहेंगी।',
   },
   'settings.importConfirmBtn': { en: 'Yes, Import & Overwrite', hi: 'हाँ, आयात करें' },
   'settings.importDone': {
@@ -2446,6 +2393,240 @@ export const UI_STRINGS = {
     en: 'Recent Subject Mock Scores',
     hi: 'हाल के विषय मॉक टेस्ट अंक',
   },
+  'ai.disclaimerHelpLink': {
+    en: 'Need support or someone to talk to?',
+    hi: 'सहायता या किसी से बात करने की ज़रूरत है?',
+  },
+  'ai.disclaimerTermsLink': {
+    en: 'Terms of use',
+    hi: 'उपयोग की शर्तें',
+  },
+  'ai.error.blockedHelpLink': {
+    en: 'View support & helplines',
+    hi: 'सहायता और हेल्पलाइन देखें',
+  },
+  'support.heading': {
+    en: 'Support is available right now',
+    hi: 'अभी सहायता उपलब्ध है',
+  },
+  'support.studyCanWait': {
+    en: 'Studying can wait — your safety comes first.',
+    hi: 'पढ़ाई इंतज़ार कर सकती है — आपकी सुरक्षा सबसे पहले है।',
+  },
+  'support.viewHelpPage': {
+    en: 'More support options →',
+    hi: 'अधिक सहायता विकल्प →',
+  },
+  'help.kicker': {
+    en: 'Student Wellbeing & Support',
+    hi: 'छात्र सहायता और देखभाल',
+  },
+  'help.navLabel': {
+    en: 'Support & Helplines',
+    hi: 'सहायता और हेल्पलाइन',
+  },
+  'help.title': {
+    en: 'Someone is ready to listen and help',
+    hi: 'कोई आपकी बात सुनने और मदद करने के लिए तैयार है',
+  },
+  'help.subtitle': {
+    en: 'If you are feeling overwhelmed, hopeless, scared, or thinking about hurting yourself, please pause studying and reach out right away.',
+    hi: 'यदि आप बहुत परेशान, निराश या डरे हुए महसूस कर रहे हैं, या खुद को नुकसान पहुँचाने का सोच रहे हैं, तो कृपया पढ़ाई रोककर तुरंत किसी से बात करें।',
+  },
+  'help.talkAdultTitle': {
+    en: 'Talk to a trusted adult near you',
+    hi: 'अपने पास किसी भरोसेमंद वयस्क से बात करें',
+  },
+  'help.talkAdultBody': {
+    en: 'Please tell a parent, guardian, elder sibling, teacher, or school counsellor how you are feeling right now. You do not have to carry heavy feelings alone.',
+    hi: 'कृपया अभी अपने माता-पिता, अभिभावक, बड़े भाई-बहन, शिक्षक या स्कूल काउंसलर को बताएँ कि आप कैसा महसूस कर रहे हैं। आपको यह सब अकेले सहने की ज़रूरत नहीं है।',
+  },
+  'help.helplinesHeading': {
+    en: 'Free Helplines in India',
+    hi: 'भारत में निःशुल्क हेल्पलाइन नंबर',
+  },
+  'help.callBtn': {
+    en: 'Call {number}',
+    hi: '{number} पर कॉल करें',
+  },
+  'help.disclaimerNote': {
+    en: 'स्वYAM is an educational study companion and is not an emergency medical or counselling service. Call 112 in immediate danger.',
+    hi: 'स्वYAM केवल एक पढ़ाई सहायक ऐप है और यह आपातकालीन चिकित्सा या काउंसलिंग सेवा नहीं है। तुरंत खतरे में 112 पर कॉल करें।',
+  },
+  'chat.clearChats': {
+    en: 'Clear my chats',
+    hi: 'मेरी चैट मिटाएँ',
+  },
+  'coach.ocrRedactTip': {
+    en: 'Privacy tip: Hide or crop out your full name, roll number, and school name before uploading if you can.',
+    hi: 'गोपनीयता सुझाव: हो सके तो अपलोड करने से पहले अपना पूरा नाम, रोल नंबर और स्कूल का नाम छिपा लें या क्रॉप कर दें।',
+  },
+  'aiConsent.title': {
+    en: 'Before using Sarthi Live AI',
+    hi: 'सारथी लाइव AI उपयोग करने से पहले',
+  },
+  'aiConsent.whatSent': {
+    en: 'What is sent: Your question (and a photo only if you choose one) goes to our server and then to Google’s AI service to write an answer. We do not save your questions on our server.',
+    hi: 'क्या भेजा जाता है: उत्तर बनाने के लिए आपका प्रश्न (और यदि आप चुनें तो केवल वह फ़ोटो) हमारे सर्वर और फिर Google की AI सेवा पर जाता है। हम आपके प्रश्न सर्वर पर सहेजते नहीं हैं।',
+  },
+  'aiConsent.doNotType': {
+    en: 'Please do not type your full name, phone number, home address, school ID, or secrets. Ask a parent, guardian, or teacher if you are unsure.',
+    hi: 'कृपया अपना पूरा नाम, फ़ोन नंबर, घर का पता, स्कूल ID या कोई गोपनीय जानकारी न लिखें। यदि आप सुनिश्चित नहीं हैं तो माता-पिता, अभिभावक या शिक्षक से पूछें।',
+  },
+  'aiConsent.sharedQuestion': {
+    en: 'Are you using a shared computer (cyber café, school lab, or library)?',
+    hi: 'क्या आप किसी साझा कंप्यूटर (साइबर कैफ़े, स्कूल लैब या लाइब्रेरी) का उपयोग कर रहे हैं?',
+  },
+  'aiConsent.sharedYes': {
+    en: 'Yes, shared computer (keep chats in this tab only — cleared when closed)',
+    hi: 'हाँ, साझा कंप्यूटर (चैट केवल इसी टैब में रखें — बंद करते ही मिट जाए)',
+  },
+  'aiConsent.sharedNo': {
+    en: 'No, my own device (expire saved AI chats automatically after 14 days)',
+    hi: 'नहीं, मेरा अपना डिवाइस (सहेजी गई AI चैट 14 दिनों में स्वतः हट जाएँ)',
+  },
+  'aiConsent.acceptBtn': {
+    en: 'I understand, turn on AI',
+    hi: 'मैं समझ गया/गई, AI चालू करें',
+  },
+  'aiConsent.declineBtn': {
+    en: 'No thanks, use offline mode',
+    hi: 'नहीं धन्यवाद, ऑफ़लाइन मोड चुनें',
+  },
+  'settings.sharedDeviceHeading': {
+    en: 'Shared Computer vs. Personal Device',
+    hi: 'साझा कंप्यूटर बनाम व्यक्तिगत डिवाइस',
+  },
+  'settings.sharedDeviceDesc': {
+    en: 'Choose how AI chats and generated study plans stay on this browser. On shared devices, data uses sessionStorage only and disappears when the tab closes; on personal devices, AI chats and AI-generated packs/plans expire automatically after 14 days.',
+    hi: 'चुनें कि AI चैट और बनी हुई अध्ययन योजनाएँ इस ब्राउज़र में कैसे रहेंगी। साझा कंप्यूटर पर डेटा केवल sessionStorage में रहता है और टैब बंद होते ही मिट जाता है; व्यक्तिगत डिवाइस पर यह 14 दिनों बाद स्वतः हट जाता है।',
+  },
+  'settings.sharedYesBadge': {
+    en: 'Shared computer mode active (sessionStorage only)',
+    hi: 'साझा कंप्यूटर मोड सक्रिय (केवल sessionStorage)',
+  },
+  'settings.sharedNoBadge': {
+    en: 'Personal device mode (14-day localStorage auto-expiry)',
+    hi: 'व्यक्तिगत डिवाइस मोड (14-दिन में स्वतः समाप्ति)',
+  },
+  'settings.sharedToggleToYes': {
+    en: 'Switch to shared computer (this tab only)',
+    hi: 'साझा कंप्यूटर मोड चुनें (केवल यह टैब)',
+  },
+  'settings.sharedToggleToNo': {
+    en: 'Switch to personal device (14-day limit)',
+    hi: 'व्यक्तिगत डिवाइस चुनें (14-दिन सीमा)',
+  },
+  'settings.aiConsentHeading': {
+    en: 'Live AI Permission',
+    hi: 'लाइव AI अनुमति',
+  },
+  'settings.aiConsentActive': {
+    en: 'Live AI notice accepted on this browser (version {version}).',
+    hi: 'इस ब्राउज़र में लाइव AI सूचना स्वीकार की गई है (संस्करण {version})।',
+  },
+  'settings.aiConsentInactive': {
+    en: 'Live AI is currently paused until you accept the AI notice before asking.',
+    hi: 'जब तक आप पूछने से पहले AI सूचना स्वीकार नहीं करते, लाइव AI रुका हुआ है।',
+  },
+  'settings.withdrawConsentBtn': {
+    en: 'Withdraw AI consent',
+    hi: 'AI अनुमति वापस लें',
+  },
+  'settings.withdrawConsentDone': {
+    en: 'AI consent withdrawn and saved Sarthi chats cleared.',
+    hi: 'AI अनुमति वापस ले ली गई है और सहेजी गई सारथी चैट मिटा दी गई हैं।',
+  },
+  'footer.privacyLink': { en: 'Privacy', hi: 'गोपनीयता' },
+  'footer.termsLink': { en: 'Terms', hi: 'शर्तें' },
+  'footer.aboutLink': { en: 'About', hi: 'परिचय' },
+  'footer.affiliationNotice': {
+    en: 'स्वYAM is an independent project. It is not affiliated with, endorsed by or sponsored by NCERT, CBSE, SWAYAM (Government of India), YouTube or Google, or any channel, company or institute named in the app. All trademarks belong to their owners.',
+    hi: 'स्वYAM एक स्वतंत्र प्रोजेक्ट है। यह NCERT, CBSE, SWAYAM (भारत सरकार), YouTube, Google या ऐप में उल्लिखित किसी भी चैनल, कंपनी या संस्थान से संबद्ध, समर्थित या प्रायोजित नहीं है। सभी ट्रेडमार्क उनके संबंधित स्वामियों के हैं।',
+  },
+  'legal.lastUpdatedLabel': { en: 'Last updated:', hi: 'अंतिम अद्यतन:' },
+  'privacy.kicker': { en: 'Privacy & Data Practices', hi: 'गोपनीयता और डेटा जानकारी' },
+  'privacy.title': { en: 'Privacy Policy (Template)', hi: 'गोपनीयता नीति (टेम्पलेट)' },
+  'privacy.intro': {
+    en: 'This page explains in simple language how स्वYAM handles your information. There are no user accounts, no logins, no ads, no selling of data, and no behavioural profiling.',
+    hi: 'यह पृष्ठ सरल भाषा में बताता है कि स्वYAM आपकी जानकारी का उपयोग कैसे करता है। इसमें कोई अकाउंट, लॉगिन, विज्ञापन, डेटा बिक्री या व्यवहारगत प्रोफ़ाइलिंग नहीं है।',
+  },
+  'privacy.noAccountTitle': { en: '1. No Accounts or Personal Profiles', hi: '1. कोई अकाउंट या प्रोफ़ाइल नहीं' },
+  'privacy.noAccountBody': {
+    en: 'You do not register, enter an email address, or sign in to use स्वYAM. Your study progress and preferences remain on the browser you are using unless you export a backup file yourself.',
+    hi: 'स्वYAM उपयोग करने के लिए आपको रजिस्टर करने, ईमेल डालने या लॉगिन करने की आवश्यकता नहीं है। आपकी अध्ययन प्रगति और सेटिंग्स आपके ब्राउज़र पर ही रहती हैं।',
+  },
+  'privacy.storedTitle': { en: '2. What Is Stored on This Device', hi: '2. इस डिवाइस पर क्या सहेजा जाता है' },
+  'privacy.storedBody': {
+    en: 'If you choose “No, my own device”, study progress is kept in localStorage and AI chats/AI-generated packs expire automatically after 14 days. If you choose “Yes, shared computer”, AI chats and consent stay in sessionStorage only and disappear when the tab closes. Storage keys used in this app:',
+    hi: 'यदि आप "मेरा अपना डिवाइस" चुनते हैं, तो अध्ययन प्रगति localStorage में रहती है और AI चैट/योजनाएँ 14 दिनों में स्वतः हट जाती हैं। "साझा कंप्यूटर" चुनने पर AI चैट और सहमति केवल sessionStorage में रहती हैं और टैब बंद करते ही मिट जाती हैं। ऐप द्वारा उपयोग की जाने वाली स्टोरेज कुंजियाँ:',
+  },
+  'privacy.leavesTitle': { en: '3. What Leaves This Device', hi: '3. इस डिवाइस से बाहर क्या जाता है' },
+  'privacy.leavesBody': {
+    en: 'Nothing leaves your browser while you study offline chapters or saved courses. Only when you turn on Live AI and submit a question—or choose a marksheet/doubt photo—does that text or resized canvas-cleaned image go to our /api/gemini server and then to the configured AI provider (currently Google Gemini API). We do not save questions or uploaded photos on our server. Thumbs up/down ratings send only action, rating, language, optional class level (8–12), and timestamp to /api/feedback—never your question text.',
+    hi: 'ऑफ़लाइन अध्याय या कोर्स देखते समय कुछ भी ब्राउज़र से बाहर नहीं जाता। जब आप लाइव AI चालू करके प्रश्न पूछते हैं या फ़ोटो चुनते हैं, केवल तभी वह पाठ या रीसाइज़ की गई साफ़ फ़ोटो हमारे /api/gemini सर्वर और फिर AI प्रदाता (वर्तमान में Google Gemini API) को भेजी जाती है। हम सर्वर पर आपके प्रश्न या फ़ोटो सहेजते नहीं हैं। थम्स अप/डाउन फ़ीडबैक केवल क्रिया, रेटिंग, भाषा, कक्षा और समय भेजता है—कभी प्रश्न नहीं।',
+  },
+  'privacy.ipTitle': { en: '4. IP Addresses & Abuse Protection', hi: '4. IP पता और दुरुपयोग सुरक्षा' },
+  'privacy.ipBody': {
+    en: 'When a request reaches /api/gemini or /api/feedback, your IP address is read solely for rate-limiting and cost protection. Before hitting Upstash Redis, the server converts the IP into a short HMAC-SHA-256 hash using a secret server salt; plain IPs are not stored or logged, and rate-limit windows expire automatically.',
+    hi: '/api/gemini या /api/feedback अनुरोध आने पर IP पते का उपयोग केवल दर-सीमा (rate limiting) सुरक्षा के लिए होता है। Upstash Redis में भेजने से पहले सर्वर IP को गुप्त सॉल्ट के साथ HMAC-SHA-256 हैश में बदल देता है; सामान्य IP सहेजा या लॉग नहीं किया जाता।',
+  },
+  'privacy.thirdPartyTitle': { en: '5. Hosting, Embedded Video & Optional Analytics', hi: '5. होस्टिंग, वीडियो और वैकल्पिक एनालिटिक्स' },
+  'privacy.thirdPartyBody': {
+    en: 'The web app and serverless endpoints run on Vercel, with Upstash Redis for rate limiting and Google Gemini when Live AI is enabled. Embedded lesson videos use YouTube privacy-enhanced embeds (youtube-nocookie.com). Optional Plausible analytics is off by default and loads only if the site operator sets a domain and your browser Do Not Track / Global Privacy Control is turned off.',
+    hi: 'ऐप Vercel पर होस्ट है, दर-सीमा के लिए Upstash Redis और लाइव AI चालू होने पर Google Gemini का उपयोग करता है। पाठ वीडियो YouTube के youtube-nocookie.com एम्बेड का उपयोग करते हैं। वैकल्पिक Plausible एनालिटिक्स डिफ़ॉल्ट रूप से बंद है।',
+  },
+  'privacy.controlTitle': { en: '6. Deleting Data & Withdrawing AI Consent', hi: '6. डेटा हटाना और AI अनुमति वापस लेना' },
+  'privacy.controlBody': {
+    en: 'You can clear AI chat threads anytime using “Clear my chats”, withdraw AI consent in Settings (which also clears saved chats), or erase all learner data with “Clear everything on this device” in Settings or Cyber-Café Helper Mode.',
+    hi: 'आप चैट में "मेरी चैट मिटाएँ", सेटिंग्स में "AI अनुमति वापस लें" (जो चैट भी साफ़ करता है), या सेटिंग्स/हेल्पर मोड में "इस डिवाइस से सब कुछ साफ़ करें" से कभी भी अपना डेटा मिटा सकते हैं।',
+  },
+  'privacy.parentsTitle': { en: '7. Note for Parents & Guardians', hi: '7. माता-पिता और अभिभावकों के लिए सूचना' },
+  'privacy.parentsBody': {
+    en: 'Students under 18 should ask a parent, guardian, or teacher before enabling Live AI, and should avoid typing full names, phone numbers, school IDs, or uploading uncropped photos. Parents can inspect this browser’s stored keys in Settings or withdraw consent anytime.',
+    hi: '18 वर्ष से कम आयु के विद्यार्थियों को लाइव AI चालू करने से पहले माता-पिता, अभिभावक या शिक्षक से पूछना चाहिए और अपना नाम, फ़ोन नंबर या स्कूल ID नहीं लिखना चाहिए। अभिभावक सेटिंग्स में कभी भी डेटा देख या हटा सकते हैं।',
+  },
+  'privacy.grievanceTitle': { en: '8. Contact & Grievance Officer', hi: '8. संपर्क और शिकायत अधिकारी' },
+  'terms.kicker': { en: 'Terms of Use', hi: 'उपयोग की शर्तें' },
+  'terms.title': { en: 'Terms of Use (Template)', hi: 'उपयोग की शर्तें (टेम्पलेट)' },
+  'terms.intro': {
+    en: 'By using स्वYAM, students, parents, and teachers agree to these simple rules designed to keep studying honest and safe.',
+    hi: 'स्वYAM का उपयोग करके छात्र, अभिभावक और शिक्षक पढ़ाई को सुरक्षित और स्पष्ट रखने के इन नियमों से सहमत होते हैं।',
+  },
+  'terms.aiTitle': { en: '1. AI Mistakes & Study Verification', hi: '1. AI की सीमाएँ और पाठ्यपुस्तक से जाँच' },
+  'terms.aiBody': {
+    en: 'Sarthi uses AI models and offline heuristics that can get formulas, facts, translations, or steps wrong. It is not a substitute for your school teachers, NCERT textbooks, or official exam boards.',
+    hi: 'सारथी AI और ऑफ़लाइन नियमों का उपयोग करता है जो सूत्र, तथ्य या चरण गलत बता सकते हैं। यह आपके शिक्षकों, NCERT पाठ्यपुस्तकों या परीक्षा बोर्ड का विकल्प नहीं है।',
+  },
+  'terms.adviceTitle': { en: '2. Not Professional or Emergency Advice', hi: '2. चिकित्सा, कानूनी या मानसिक-स्वास्थ्य सलाह नहीं' },
+  'terms.adviceBody': {
+    en: 'Content here is for educational study practice only. It is not medical, legal, psychological, mental-health, financial, or career-guarantee advice. If you feel overwhelmed or unsafe, pause studying and visit the Support & Helplines page (/help) or speak with a trusted adult.',
+    hi: 'यहाँ दी गई सामग्री केवल शैक्षिक अभ्यास के लिए है—यह चिकित्सा, कानूनी या मानसिक-स्वास्थ्य सलाह नहीं है। यदि आप बहुत परेशान हैं, तो कृपया पढ़ाई रोककर सहायता पृष्ठ (/help) देखें या किसी भरोसेमंद वयस्क से बात करें।',
+  },
+  'terms.sampleTitle': { en: '3. Sample Listings & No Exam/Job Guarantees', hi: '3. नमूना विवरण और परिणाम की कोई गारंटी नहीं' },
+  'terms.sampleBody': {
+    en: 'Course cards, instructors, prices, durations, job-demand notes, and completion badges in स्वYAM are illustrative sample data only—never real admissions, verified job offers, or official NSDC/government certificates. We make no guarantee regarding exam marks, admissions, or employment.',
+    hi: 'ऐप में दिखाए गए कोर्स, प्रशिक्षक, शुल्क, नौकरी संबंधी नोट्स और बैज केवल उदाहरण (डेमो) हैं—ये वास्तविक ऑफर या आधिकारिक प्रमाणपत्र नहीं हैं। हम परीक्षा अंकों या रोजगार की कोई गारंटी नहीं देते।',
+  },
+  'terms.useTitle': { en: '4. Acceptable Use', hi: '4. उचित उपयोग' },
+  'terms.useBody': {
+    en: 'Use this app respectfully for personal learning and teaching support. Do not attempt to abuse API endpoints, bypass rate limits, inject malicious instructions, or submit personal information belonging to yourself or others.',
+    hi: 'इस ऐप का उपयोग केवल सीखने और पढ़ाने के लिए करें। सर्वर दर-सीमा को तोड़ने, हानिकारक निर्देश डालने या किसी की निजी जानकारी साझा करने का प्रयास न करें।',
+  },
+  'terms.lawTitle': { en: '5. Governing Law & Liability', hi: '5. लागू कानून और उत्तरदायित्व' },
+  'about.kicker': { en: 'About स्वYAM', hi: 'स्वYAM के बारे में' },
+  'about.title': { en: 'Independent Study Companion for Class 8–12', hi: 'कक्षा 8–12 के लिए स्वतंत्र अध्ययन साथी' },
+  'about.lead': {
+    en: 'स्वYAM helps school students across India revise Class 8–12 chapters, explore practical skill tracks, plan revision schedules, and optionally ask an AI tutor step-by-step doubts—even with limited connectivity.',
+    hi: 'स्वYAM भारत भर के विद्यार्थियों को कक्षा 8–12 के अध्याय दोहराने, व्यावहारिक कौशल सीखने, अध्ययन योजना बनाने और वैकल्पिक AI ट्यूटर से प्रश्न पूछने में मदद करता है।',
+  },
+  'about.privacyFirstTitle': { en: 'Built Around Device-Only Persistence', hi: 'डिवाइस-आधारित गोपनीयता' },
+  'about.privacyFirstBody': {
+    en: 'No account creation is required. Shared-computer controls keep temporary AI chats inside the current tab, and personal-device AI data expires automatically after 14 days.',
+    hi: 'कोई अकाउंट बनाने की आवश्यकता नहीं है। साझा कंप्यूटर विकल्प अस्थायी चैट को केवल उसी टैब तक सीमित रखता है और व्यक्तिगत डिवाइस पर AI डेटा 14 दिनों में स्वतः मिट जाता है।',
+  },
+  'about.independenceTitle': { en: 'Independent Status', hi: 'स्वतंत्र स्थिति' },
+  'about.linksHeading': { en: 'Transparency & Support Links', hi: 'पारदर्शिता और सहायता लिंक' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

@@ -17,6 +17,10 @@ const CoachPage = lazy(() => import('./pages/CoachPage'));
 const MentorPage = lazy(() => import('./pages/MentorPage'));
 const MentorDetailPage = lazy(() => import('./pages/MentorDetailPage'));
 const HelperPage = lazy(() => import('./pages/HelperPage'));
+const HelpPage = lazy(() => import('./pages/HelpPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
 const SearchPage = lazy(() => import('./pages/SearchPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 
@@ -47,6 +51,10 @@ function RoutedViews() {
           <Route path="/mentor" element={<MentorPage />} />
           <Route path="/mentor/:slug" element={<MentorDetailPage />} />
           <Route path="/helper" element={<HelperPage />} />
+          <Route path="/help" element={<HelpPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/about" element={<AboutPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<HomePage />} />

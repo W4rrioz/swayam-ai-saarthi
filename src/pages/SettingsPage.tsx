@@ -3,12 +3,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
-  Eye,
-  EyeOff,
-  KeyRound,
   Moon,
   RotateCcw,
-  Sparkles,
   Sun,
   Type,
   Upload,
@@ -16,23 +12,23 @@ import {
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode, ThemeMode } from '../types/app';
 import {
-  askSarthiChat,
-  checkServerGeminiConfigured,
-  getFriendlyAiErrorMessage,
-  hasConfiguredAiKey,
-  isAiError,
-} from '../lib/ai';
+  consentGate,
+  withdrawAiConsent,
+  type AiConsentStatus,
+} from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   MAX_BACKUP_FILE_BYTES,
   applyLearnerBackup,
   countLearnerSessionKeys,
   exportLearnerBackup,
+  isSharedComputerMode,
   loadPreferences,
   loadProgress,
   parseLearnerBackup,
   resetLearnerSession,
   savePreferences,
+  setSharedComputerMode,
   type LearnerBackupData,
 } from '../lib/storage';
 import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
@@ -40,13 +36,9 @@ import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/
 export default function SettingsPage() {
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
   const [progress, setProgress] = useState(() => loadProgress());
-  const [apiKeyInput, setApiKeyInput] = useState(() => loadPreferences().geminiApiKeyOptional);
-  const [showKey, setShowKey] = useState(false);
-  const [keyStatus, setKeyStatus] = useState<{ type: 'ok' | 'info' | 'err'; text: string } | null>(
-    null
-  );
-  const [testingKey, setTestingKey] = useState(false);
-  const [serverKeyPresent, setServerKeyPresent] = useState(false);
+  const [sharedDevice, setSharedDevice] = useState<boolean>(() => isSharedComputerMode());
+  const [consentStatus, setConsentStatus] = useState<AiConsentStatus>(() => consentGate.getStatus());
+  const [consentWithdrawnDone, setConsentWithdrawnDone] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
@@ -57,118 +49,51 @@ export default function SettingsPage() {
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
-  const testAbortRef = useRef<AbortController | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    checkServerGeminiConfigured().then((configured) => {
-      if (!cancelled) setServerKeyPresent(configured);
-    });
-
     const sync = () => {
       const latest = loadPreferences();
       setPrefs(latest);
-      setApiKeyInput(latest.geminiApiKeyOptional);
       setProgress(loadProgress());
+      setSharedDevice(isSharedComputerMode());
+      setConsentStatus(consentGate.getStatus());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
     return () => {
-      cancelled = true;
-      testAbortRef.current?.abort();
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
-
-  const localKeyPresent = Boolean(prefs.geminiApiKeyOptional?.trim());
-  const aiConfigured = hasConfiguredAiKey() || serverKeyPresent;
 
   const updatePref = (patch: Partial<AppPreferences>) => {
     const next = savePreferences(patch);
     setPrefs(next);
   };
 
-  const handleSaveKey = () => {
-    const cleaned = apiKeyInput.trim();
-    updatePref({ geminiApiKeyOptional: cleaned });
-    setKeyStatus(
-      cleaned
-        ? { type: 'ok', text: t('settings.keySaved', prefs.language) }
-        : { type: 'info', text: t('settings.keyCleared', prefs.language) }
-    );
+  const handleToggleSharedDevice = () => {
+    const next = !sharedDevice;
+    setSharedComputerMode(next);
+    setSharedDevice(next);
+    setConsentStatus(consentGate.getStatus());
   };
 
-  const handleClearKey = () => {
-    setApiKeyInput('');
-    updatePref({ geminiApiKeyOptional: '' });
-    setKeyStatus({ type: 'info', text: t('settings.keyClearedBrowser', prefs.language) });
-  };
-
-  const handleCancelTest = () => {
-    testAbortRef.current?.abort();
-    testAbortRef.current = null;
-    setTestingKey(false);
-    setKeyStatus({ type: 'info', text: t('settings.testCancelled', prefs.language) });
-  };
-
-  const handleTestKey = async () => {
-    const cleaned = apiKeyInput.trim();
-    if (cleaned !== prefs.geminiApiKeyOptional) {
-      updatePref({ geminiApiKeyOptional: cleaned });
-    }
-    testAbortRef.current?.abort();
-    const controller = new AbortController();
-    testAbortRef.current = controller;
-
-    setTestingKey(true);
-    setKeyStatus(null);
-    try {
-      const res = await askSarthiChat({
-        question: 'Say hello in one short sentence as Sarthi.',
-        language: prefs.language,
-        signal: controller.signal,
-      });
-      if (res.cancelled) {
-        setKeyStatus({ type: 'info', text: t('settings.testCancelled', prefs.language) });
-        return;
-      }
-      if (!res.usedFallback) {
-        setKeyStatus({
-          type: 'ok',
-          text: t('settings.testSuccess', prefs.language, { reply: res.text.slice(0, 110) }),
-        });
-      } else {
-        setKeyStatus({
-          type: 'err',
-          text: res.error
-            ? getFriendlyAiErrorMessage(res.error)
-            : t('settings.testFailedReach', prefs.language),
-        });
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setKeyStatus({
-        type: 'err',
-        text: isAiError(err)
-          ? getFriendlyAiErrorMessage(err)
-          : t('settings.testFailedCheck', prefs.language),
-      });
-    } finally {
-      if (testAbortRef.current === controller) {
-        testAbortRef.current = null;
-        setTestingKey(false);
-      }
-    }
+  const handleWithdrawAiConsent = () => {
+    withdrawAiConsent();
+    setConsentStatus(consentGate.getStatus());
+    setConsentWithdrawnDone(true);
   };
 
   const handleResetProgress = () => {
     resetLearnerSession();
     setConfirmReset(false);
     setResetDone(true);
+    setConsentWithdrawnDone(false);
     setPendingImport(null);
     setBackupNotice(null);
+    setSharedDevice(isSharedComputerMode());
+    setConsentStatus(consentGate.getStatus());
     setProgress(loadProgress());
   };
 
@@ -480,88 +405,6 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Gemini API Key Configuration */}
-      <section className="card p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="datum">{t('settings.aiEyebrow', lang)}</p>
-            <h2 className="type-md mt-0.5 flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-[var(--color-saffron-500)]" />
-              {t('settings.aiTitle', lang)}
-            </h2>
-            <p className="text-xs text-[var(--color-ink-soft)] mt-1 max-w-xl">
-              {t('settings.aiDescPre', lang)} <code>/api/gemini</code>
-              {t('settings.aiDescPost', lang)}
-            </p>
-          </div>
-
-          <span className={aiConfigured ? 'chip-accent' : 'chip'}>
-            <Sparkles className="h-3.5 w-3.5" />
-            {localKeyPresent
-              ? t('settings.localKeyActive', lang)
-              : serverKeyPresent
-                ? t('settings.serverKeyActive', lang)
-                : t('settings.serverFallbackMode', lang)}
-          </span>
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] items-center">
-          <div className="relative">
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder={t('settings.apiKeyPlaceholder', lang)}
-              aria-label={t('settings.apiKeyAria', lang)}
-              className="input pr-10 text-sm font-mono"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((s) => !s)}
-              aria-label={showKey ? t('settings.hideKeyAria', lang) : t('settings.showKeyAria', lang)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
-            >
-              {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-          <button type="button" onClick={handleSaveKey} className="btn-primary py-2.5 text-xs">
-            {t('settings.saveKey', lang)}
-          </button>
-          {testingKey ? (
-            <button type="button" onClick={handleCancelTest} className="btn-ghost py-2.5 text-xs">
-              {t('settings.cancelTest', lang)}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleTestKey}
-              className="btn-ghost py-2.5 text-xs"
-            >
-              {t('settings.testConnection', lang)}
-            </button>
-          )}
-          {localKeyPresent && (
-            <button type="button" onClick={handleClearKey} className="btn-ghost py-2.5 text-xs">
-              {t('settings.clearKey', lang)}
-            </button>
-          )}
-        </div>
-
-        {keyStatus && (
-          <p
-            className={`text-xs rounded-xl border p-3 ${
-              keyStatus.type === 'ok'
-                ? 'border-[var(--color-emeraldx-500)]/40 bg-[var(--color-emeraldx-500)]/10 text-[var(--color-ink)]'
-                : keyStatus.type === 'err'
-                  ? 'border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10 text-[var(--color-ink)]'
-                  : 'border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] text-[var(--color-ink-soft)]'
-            }`}
-          >
-            {keyStatus.text}
-          </p>
-        )}
-      </section>
-
       {/* Device Storage & Privacy */}
       <section className="card p-6 space-y-5">
         <div>
@@ -569,7 +412,7 @@ export default function SettingsPage() {
           <h2 className="type-md mt-0.5">{t('settings.privacyTitle', lang)}</h2>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2">
           <div className="tonal p-4 space-y-1.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
               {t('settings.sentToAiTitle', lang)}
@@ -592,16 +435,65 @@ export default function SettingsPage() {
               {t('settings.storedLocallyPart3', lang)}
             </p>
           </div>
+        </div>
 
-          <div className="tonal p-4 space-y-1.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
-              {t('settings.byoKeyTitle', lang)}
-            </h3>
-            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
-              {t('settings.byoKeyPart1', lang)}{' '}
-              <strong>{t('settings.byoKeyBold', lang)}</strong> {t('settings.byoKeyPart2', lang)}{' '}
-              <code>swayam-preferences</code> {t('settings.byoKeyPart3', lang)}
-            </p>
+        <div className="grid gap-3 md:grid-cols-2 pt-2">
+          <div className="tonal p-4 space-y-2.5 flex flex-col justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+                  {t('settings.sharedDeviceHeading', lang)}
+                </h3>
+                <span className="chip text-[11px]">
+                  {sharedDevice
+                    ? t('settings.sharedYesBadge', lang)
+                    : t('settings.sharedNoBadge', lang)}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+                {t('settings.sharedDeviceDesc', lang)}
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={handleToggleSharedDevice}
+                className="btn-ghost py-1.5 px-3 text-xs"
+              >
+                {sharedDevice
+                  ? t('settings.sharedToggleToNo', lang)
+                  : t('settings.sharedToggleToYes', lang)}
+              </button>
+            </div>
+          </div>
+
+          <div className="tonal p-4 space-y-2.5 flex flex-col justify-between">
+            <div className="space-y-1">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+                {t('settings.aiConsentHeading', lang)}
+              </h3>
+              <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+                {consentStatus.granted
+                  ? t('settings.aiConsentActive', lang, { version: consentStatus.requiredVersion })
+                  : t('settings.aiConsentInactive', lang)}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!consentStatus.granted}
+                onClick={handleWithdrawAiConsent}
+                className="btn-ghost py-1.5 px-3 text-xs disabled:opacity-50"
+              >
+                {t('settings.withdrawConsentBtn', lang)}
+              </button>
+              {consentWithdrawnDone && (
+                <p className="text-xs text-[var(--color-emeraldx-500)] flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  {t('settings.withdrawConsentDone', lang)}
+                </p>
+              )}
+            </div>
           </div>
         </div>
 

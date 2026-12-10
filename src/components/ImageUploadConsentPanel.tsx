@@ -44,6 +44,7 @@ export default function ImageUploadConsentPanel({
               {t('coach.ocrNoStorePart1', language)} <code>localStorage</code>
               {t(isPhotoDoubt ? 'tutor.photoNoStorePart2' : 'coach.ocrNoStorePart2', language)}
             </li>
+            <li>{t('coach.ocrRedactTip', language)}</li>
           </ul>
           <p className="text-[11px] text-[var(--color-ink-mute)]">
             {t(isPhotoDoubt ? 'tutor.photoSessionNote' : 'coach.ocrSessionNote', language)}

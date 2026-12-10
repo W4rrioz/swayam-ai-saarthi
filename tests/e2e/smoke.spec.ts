@@ -16,13 +16,13 @@ test('home loads and navigates to /my-class without console errors', async ({ pa
   });
 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#main-content')).toBeVisible();
-  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('h1')).toBeVisible({ timeout: 15_000 });
 
   await page.goto('/my-class', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/my-class/);
-  await expect(page.locator('#main-content h1')).toBeVisible();
-  await expect(page.locator('iframe[src*="youtube"]')).toBeVisible();
+  await expect(page.locator('#main-content h1')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('iframe[src*="youtube"]')).toBeVisible({ timeout: 15_000 });
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -39,6 +39,9 @@ test('supports skip link, heading focus on route change, visible focus, chalkboa
   await page.keyboard.press('Tab');
   const skipLink = page.locator('a.skip-link');
   await expect(skipLink).toBeFocused();
+  await expect
+    .poll(async () => (await skipLink.boundingBox())?.y ?? -1)
+    .toBeGreaterThanOrEqual(0);
   const skipBox = await skipLink.boundingBox();
   expect(skipBox).not.toBeNull();
   expect((skipBox?.y ?? -1) >= 0).toBe(true);

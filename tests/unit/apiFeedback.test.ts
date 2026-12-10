@@ -46,10 +46,15 @@ function createMockRes() {
 let ipCounter = 1;
 function uniqueIpReq(partial: Partial<VercelRequestLike>): VercelRequestLike {
   ipCounter += 1;
+  const { headers: partialHeaders, ...rest } = partial;
   return {
     method: 'POST',
-    headers: { 'x-forwarded-for': `198.51.101.${ipCounter}, 10.0.0.1` },
-    ...partial,
+    ...rest,
+    headers: {
+      'x-real-ip': `198.51.101.${ipCounter}`,
+      'content-type': 'application/json',
+      ...partialHeaders,
+    },
   };
 }
 
@@ -169,7 +174,7 @@ describe('api/feedback handleFeedbackRequest', () => {
       await handleFeedbackRequest(
         {
           method: 'POST',
-          headers: { 'x-forwarded-for': `${sharedIp}, 10.0.0.2` },
+          headers: { 'x-real-ip': sharedIp, 'content-type': 'application/json' },
           body: {
             action: 'chat',
             rating: 'up',
@@ -187,7 +192,7 @@ describe('api/feedback handleFeedbackRequest', () => {
     await handleFeedbackRequest(
       {
         method: 'POST',
-        headers: { 'x-forwarded-for': sharedIp },
+        headers: { 'x-real-ip': sharedIp, 'content-type': 'application/json' },
         body: {
           action: 'chat',
           rating: 'up',
@@ -201,6 +206,18 @@ describe('api/feedback handleFeedbackRequest', () => {
     expect(throttled.statusCode).toBe(429);
     expect(throttled.body?.code).toBe('RATE_LIMITED');
     expect(Number(throttled.getHeader('retry-after'))).toBeGreaterThanOrEqual(1);
+
+    const wrongCt = createMockRes();
+    await handleFeedbackRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': '203.0.113.89', 'content-type': 'text/plain' },
+        body: '{}',
+      },
+      wrongCt.res,
+      () => {}
+    );
+    expect(wrongCt.statusCode).toBe(415);
   });
 });
 
@@ -266,5 +283,39 @@ describe('client feedback helper', () => {
       language: 'ta',
     });
     expect(netRes).toEqual({ ok: false });
+  });
+
+  it('never logs client IPs or request bodies on default api/feedback log output', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rawIp = '203.0.113.212';
+
+    const okRes = createMockRes();
+    await handleFeedbackRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': rawIp, 'content-type': 'application/json' },
+        body: {
+          action: 'chat',
+          rating: 'up',
+          language: 'en',
+          timestamp: '2026-06-01T12:00:00.000Z',
+        },
+      },
+      okRes.res
+    );
+    expect(okRes.statusCode).toBe(200);
+
+    const logged = [...infoSpy.mock.calls, ...logSpy.mock.calls, ...errSpy.mock.calls]
+      .flat()
+      .map(String)
+      .join(' ');
+    expect(logged).toContain('ai_feedback');
+    expect(logged).not.toContain(rawIp);
+
+    infoSpy.mockRestore();
+    logSpy.mockRestore();
+    errSpy.mockRestore();
   });
 });
