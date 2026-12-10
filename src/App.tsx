@@ -28,6 +28,7 @@ const LoginPage = lazy(() => import('./pages/LoginPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const AuthCallbackPage = lazy(() => import('./pages/AuthCallbackPage'));
 const AccountPage = lazy(() => import('./pages/AccountPage'));
+const GuardianConfirmPage = lazy(() => import('./pages/GuardianConfirmPage'));
 
 function RouteLoader() {
   return (
@@ -67,6 +68,7 @@ function RoutedViews() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/guardian/confirm" element={<GuardianConfirmPage />} />
           <Route path="*" element={<HomePage />} />
         </Routes>
       </Suspense>

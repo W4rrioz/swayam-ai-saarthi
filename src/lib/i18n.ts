@@ -2866,7 +2866,71 @@ export const UI_STRINGS = {
   },
   'account.deleteBtn': { en: 'Delete my account and all my data', hi: 'मेरा अकाउंट और सारा डेटा हटाएँ' },
   'account.deleteConfirmBtn': { en: 'Confirm permanent deletion', hi: 'स्थायी रूप से हटाने की पुष्टि करें' },
-  'account.guardianRequestBtn': { en: 'Request guardian confirmation', hi: 'अभिभावक पुष्टि भेजें' },
+  'account.guardianRequestBtn': { en: 'Send confirmation request', hi: 'पुष्टि अनुरोध भेजें' },
+  'guardian.requestHeading': {
+    en: 'Parent or guardian confirmation',
+    hi: 'माता-पिता या अभिभावक की पुष्टि',
+  },
+  'guardian.requestDesc': {
+    en: 'Ask a parent or guardian to check their email and confirm so sync and account AI limits can turn on. Their email is hashed and never kept in plain text.',
+    hi: 'अभिभावक से उनका ईमेल जांचने और पुष्टि करने को कहें ताकि सिंक चालू हो सके। उनका ईमेल हैश के रूप में सुरक्षित रहता है।',
+  },
+  'guardian.emailLabel': {
+    en: 'Parent or guardian email address',
+    hi: 'माता-पिता या अभिभावक का ईमेल पता',
+  },
+  'guardian.requestSent': {
+    en: 'Confirmation link sent. It expires in 7 days.',
+    hi: 'पुष्टि लिंक भेजा गया है। यह 7 दिनों में समाप्त होगा।',
+  },
+  'guardian.confirmTitle': {
+    en: 'Parent / Guardian Consent Review',
+    hi: 'माता-पिता / अभिभावक सहमति समीक्षा',
+  },
+  'guardian.revokeTitle': {
+    en: 'Cancel & Delete Minor Account',
+    hi: 'अकाउंट रद्द करें और हटाएँ',
+  },
+  'guardian.noticeStoredTitle': {
+    en: 'What is stored and why',
+    hi: 'क्या सहेजा जाता है और क्यों',
+  },
+  'guardian.noticeStoredBody': {
+    en: 'We store only study progress (chapters completed, saved courses, planner tasks, skill mentor plans, mistakes notebook), preferred language, theme, age band (13–15 or 16–17), optional nickname, and consent timestamps. We do NOT store date of birth, AI chats, AI questions, uploaded photos, or your plain email after hashing.',
+    hi: 'हम केवल अध्ययन प्रगति (पूरे अध्याय, सहेजे गए कोर्स, प्लानर कार्य, मेंटर योजनाएँ, गलतियों की नोटबुक), भाषा, थीम, आयु वर्ग (13–15 या 16–17), वैकल्पिक उपनाम और सहमति समय सहेजते हैं। जन्मतिथि, AI चैट, फ़ोटो या सामान्य अभिभावक ईमेल सहेजे नहीं जाते।',
+  },
+  'guardian.noticeControlBody': {
+    en: 'You or the student can download saved data, turn off sync, withdraw consents, or permanently delete the entire account anytime from Account Settings or by opening the revoke link from the email.',
+    hi: 'आप या विद्यार्थी अकाउंट सेटिंग्स या ईमेल में दिए गए रद्द लिंक से कभी भी सारा डेटा डाउनलोड कर सकते हैं, सहमति वापस ले सकते हैं या पूरा अकाउंट स्थायी रूप से हटा सकते हैं।',
+  },
+  'guardian.tickLabel': {
+    en: 'I am a parent or legal guardian, I have read what is stored above, and I give consent to activate this study account.',
+    hi: 'मैं माता-पिता या कानूनी अभिभावक हूँ, मैंने ऊपर दी जानकारी पढ़ ली है और मैं इस अध्ययन अकाउंट को सक्रिय करने की सहमति देता/देती हूँ।',
+  },
+  'guardian.nameLabel': {
+    en: 'Guardian full name',
+    hi: 'अभिभावक का पूरा नाम',
+  },
+  'guardian.confirmBtn': {
+    en: 'Confirm & activate account',
+    hi: 'पुष्टि करें और अकाउंट सक्रिय करें',
+  },
+  'guardian.revokeExplain': {
+    en: 'Clicking below immediately marks this consent as revoked and permanently deletes the student account and all synced progress.',
+    hi: 'नीचे क्लिक करने पर यह सहमति रद्द हो जाएगी और विद्यार्थी का अकाउंट व सिंक डेटा स्थायी रूप से हट जाएगा।',
+  },
+  'guardian.revokeConfirmBtn': {
+    en: 'Revoke consent & delete account data',
+    hi: 'सहमति रद्द करें और अकाउंट डेटा हटाएँ',
+  },
+  'guardian.confirmedDone': {
+    en: 'Guardian confirmation is complete. The student account is now active.',
+    hi: 'अभिभावक पुष्टि पूरी हो गई है। विद्यार्थी का अकाउंट अब सक्रिय है।',
+  },
+  'guardian.revokedDone': {
+    en: 'Consent revoked and the student account data has been permanently deleted.',
+    hi: 'सहमति रद्द कर दी गई है और विद्यार्थी का अकाउंट डेटा स्थायी रूप से हटा दिया गया है।',
+  },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

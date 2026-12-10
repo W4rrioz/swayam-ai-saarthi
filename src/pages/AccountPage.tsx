@@ -22,18 +22,20 @@ import {
   type AccountSessionSnapshot,
 } from '../lib/auth';
 import { t } from '../lib/i18n';
-import { isAccountsEnabled } from '../lib/supabase';
+import { isAccountsEnabled, isMinorSignupEnabled } from '../lib/supabase';
 import { useAppLanguage } from '../lib/useLanguage';
 
 export default function AccountPage() {
   const language = useAppLanguage();
   const navigate = useNavigate();
   const accountsOn = isAccountsEnabled();
+  const minorOn = isMinorSignupEnabled();
 
   const [snapshot, setSnapshot] = useState<AccountSessionSnapshot | null>(null);
   const [loading, setLoading] = useState(accountsOn);
   const [nicknameInput, setNicknameInput] = useState('');
   const [nicknameSaved, setNicknameSaved] = useState(false);
+  const [guardianEmailInput, setGuardianEmailInput] = useState('');
   const [wipeOnSignOut, setWipeOnSignOut] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -207,6 +209,35 @@ export default function AccountPage() {
     }
   };
 
+  const handleRequestGuardian = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!snapshot.accessToken) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusyAction('guardian');
+    try {
+      const res = await fetch('/api/guardian/request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${snapshot.accessToken}`,
+        },
+        body: JSON.stringify({ guardianEmail: guardianEmailInput }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        setErrorMessage(json?.error ?? t('auth.unavailable', language));
+        return;
+      }
+      setGuardianEmailInput('');
+      setStatusMessage(t('guardian.requestSent', language));
+    } catch {
+      setErrorMessage(t('auth.unavailable', language));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     setErrorMessage(null);
     setBusyAction('delete');
@@ -282,6 +313,33 @@ export default function AccountPage() {
             </p>
           )}
         </div>
+
+        {minorOn && snapshot.emailVerified && profile?.accountStatus === 'pending_guardian' && (
+          <form onSubmit={handleRequestGuardian} className="panel p-4 space-y-3">
+            <div className="space-y-1">
+              <h2 className="type-md !text-sm">{t('guardian.requestHeading', language)}</h2>
+              <p className="text-xs text-[var(--color-ink-soft)]">{t('guardian.requestDesc', language)}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                required
+                aria-label={t('guardian.emailLabel', language)}
+                placeholder={t('guardian.emailLabel', language)}
+                value={guardianEmailInput}
+                onChange={(e) => setGuardianEmailInput(e.target.value)}
+                className="input flex-1 min-w-[200px]"
+              />
+              <button
+                type="submit"
+                disabled={busyAction === 'guardian'}
+                className="btn-primary !text-xs"
+              >
+                {t('account.guardianRequestBtn', language)}
+              </button>
+            </div>
+          </form>
+        )}
 
         <form onSubmit={handleSaveNickname} className="space-y-2 pt-2 border-t border-[var(--color-ink-line)]">
           <label htmlFor="account-nickname" className="block text-xs font-semibold text-[var(--color-ink)]">

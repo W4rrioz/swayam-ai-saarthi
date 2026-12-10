@@ -167,6 +167,12 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
       announcement: 'Finishing account email check.',
     };
   }
+  if (pathname.startsWith('/guardian/confirm')) {
+    return {
+      title: 'Guardian Consent — स्वYAM',
+      announcement: 'Parent or guardian consent confirmation page.',
+    };
+  }
   return {
     title: 'स्वYAM — Free AI Study Companion',
     announcement: 'स्वYAM learning platform.',

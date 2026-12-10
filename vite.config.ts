@@ -22,6 +22,16 @@ const SERVER_ENV_KEYS = [
   'UPSTASH_REDIS_REST_TOKEN',
   'GEMINI_API_KEY',
   'GEMINI_MODEL',
+  'SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'EMAIL_PROVIDER',
+  'RESEND_API_KEY',
+  'EMAIL_FROM',
+  'GUARDIAN_VERIFIER',
+  'AI_DAILY_PER_USER_CAP',
+  'ACCOUNT_RETENTION_DAYS',
+  'ACCOUNT_PURGE_ENABLED',
+  'CRON_SECRET',
 ] as const;
 
 const MAX_DEV_BODY_BYTES = 3_500_000;
@@ -51,6 +61,14 @@ interface GeminiHandlerModule {
 
 interface FeedbackHandlerModule {
   handleFeedbackRequest: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
+}
+
+interface GuardianRequestHandlerModule {
+  handleGuardianRequest: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
+}
+
+interface GuardianConfirmHandlerModule {
+  handleGuardianConfirm: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
 }
 
 type NodeRequestLike = {
@@ -213,6 +231,22 @@ function localApiPlugin(mode: string): Plugin {
         modulePath: '/api/feedback.ts',
         maxBytes: MAX_DEV_FEEDBACK_BYTES,
         invoke: (mod, req, res) => (mod as FeedbackHandlerModule).handleFeedbackRequest(req, res),
+      });
+
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/guardian/request',
+        modulePath: '/api/guardian/request.ts',
+        maxBytes: MAX_DEV_FEEDBACK_BYTES,
+        invoke: (mod, req, res) =>
+          (mod as GuardianRequestHandlerModule).handleGuardianRequest(req, res),
+      });
+
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/guardian/confirm',
+        modulePath: '/api/guardian/confirm.ts',
+        maxBytes: MAX_DEV_FEEDBACK_BYTES,
+        invoke: (mod, req, res) =>
+          (mod as GuardianConfirmHandlerModule).handleGuardianConfirm(req, res),
       });
     },
     configurePreviewServer(server) {

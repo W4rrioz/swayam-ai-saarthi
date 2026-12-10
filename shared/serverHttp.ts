@@ -140,10 +140,14 @@ function getRateLimitSalt(): string {
 }
 
 /**
- * Returns a truncated hex HMAC-SHA-256 of the client IP keyed by RATE_LIMIT_SALT
- * so raw IPs are never persisted or transmitted to external stores.
+ * Returns a truncated hex HMAC-SHA-256 keyed by RATE_LIMIT_SALT so raw IPs,
+ * user IDs, and guardian emails are never stored or sent in plain form.
  */
-export async function hashClientIp(ip: string): Promise<string> {
+export async function hmacServerIdentifier(
+  prefix: string,
+  value: string,
+  hexLength = 24
+): Promise<string> {
   const salt = getRateLimitSalt();
   const key = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -152,9 +156,17 @@ export async function hashClientIp(ip: string): Promise<string> {
     false,
     ['sign']
   );
-  const sig = await globalThis.crypto.subtle.sign('HMAC', key, utf8Encoder.encode(ip));
+  const sig = await globalThis.crypto.subtle.sign('HMAC', key, utf8Encoder.encode(value));
   const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
-  return `ip_${hex.slice(0, 24)}`;
+  return `${prefix}_${hex.slice(0, hexLength)}`;
+}
+
+/**
+ * Returns a truncated hex HMAC-SHA-256 of the client IP keyed by RATE_LIMIT_SALT
+ * so raw IPs are never persisted or transmitted to external stores.
+ */
+export async function hashClientIp(ip: string): Promise<string> {
+  return hmacServerIdentifier('ip', ip, 24);
 }
 
 let cachedRedisKey: string | null = null;
