@@ -42,17 +42,34 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 | `GEMINI_API_KEY`           | When AI on  | Server only | Empty (`503 NO_KEY` on `/api/gemini`)                                   | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
 | `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
 | `AI_DAILY_REQUEST_CAP`     | Optional    | Server only | `3000`                                                                  | Global UTC-day ceiling across all requests before returning `429 RATE_LIMITED`. |
-| `AI_DAILY_PER_IP_CAP`      | Optional    | Server only | `400`                                                                   | Per-IP UTC-day request ceiling; raise when schools or cyber cafés share an IP.  |
+| `AI_DAILY_PER_IP_CAP`      | Optional    | Server only | `400`                                                                   | Per-IP UTC-day request ceiling for guests; raise for schools/cyber cafés.       |
+| `AI_DAILY_PER_USER_CAP`    | Optional    | Server only | `100`                                                                   | Per-signed-in active user UTC-day AI request ceiling.                           |
 | `AI_RATE_LIMIT_PER_MIN`    | Optional    | Server only | `20`                                                                    | Per-IP requests per minute ceiling; raise when schools or shared networks need. |
-| `RATE_LIMIT_SALT`          | Recommended | Server only | Ephemeral per-instance fallback if unset (set 32+ bytes in production)  | Secret salt for HMAC-SHA-256 hashing of client IPs in rate limiting.            |
+| `RATE_LIMIT_SALT`          | Recommended | Server only | Ephemeral per-instance fallback if unset (set 32+ bytes in production)  | Secret salt for HMAC-SHA-256 hashing of client IPs, user IDs & guardian emails. |
 | `ALLOW_IN_MEMORY_RATE_LIMIT` | Optional  | Server only | `false`                                                                 | Opt-in override if running Vercel production without Upstash Redis.             |
 | `TRUST_PROXY_XFF`          | Optional    | Server only | `false`                                                                 | Set `true` only behind a trusted reverse proxy using `x-forwarded-for`.         |
 | `UPSTASH_REDIS_REST_URL`   | Recommended | Server only | Unset (`503 SERVICE_MISCONFIGURED` in Vercel prod unless opted out)     | Upstash Redis REST endpoint for distributed rate limits & daily caps.           |
 | `UPSTASH_REDIS_REST_TOKEN` | Recommended | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
+| `VITE_ACCOUNTS_ENABLED`    | Optional    | Client safe | `false`                                                                 | Feature flag enabling optional Supabase accounts & cloud sync UI/client.        |
+| `VITE_MINOR_SIGNUP_ENABLED`| Optional    | Client safe | `false`                                                                 | Feature flag enabling under-18 guardian verification signup flow (keep `false` until Rule 10 verifier exists). |
+| `VITE_SUPABASE_URL`        | When accounts on | Client safe | Unset                                                              | Supabase project URL (`https://<project>.supabase.co`).                         |
+| `VITE_SUPABASE_ANON_KEY`   | When accounts on | Client safe | Unset                                                              | Public Supabase `anon` key (protected by strict RLS on all tables).             |
+| `VITE_CAPTCHA_SITE_KEY`    | Optional    | Client safe | Unset                                                                   | Cloudflare Turnstile site key for signup bot-check when configured.             |
+| `SUPABASE_URL`             | When accounts on | Server only | Unset                                                              | Supabase project URL used by serverless endpoints.                              |
+| `SUPABASE_SERVICE_ROLE_KEY`| When accounts on | Server only | Unset (**NEVER put in client code or `VITE_` variables**)          | Server-only Supabase service-role key for guardian verification, deletion & purge. |
+| `EMAIL_PROVIDER`           | Optional    | Server only | Unset (e.g. `resend`)                                                   | Transactional email provider for guardian verification/revoke emails.           |
+| `RESEND_API_KEY`           | When email on | Server only | Unset                                                                 | Resend API key for `EMAIL_PROVIDER=resend`.                                     |
+| `EMAIL_FROM`               | When email on | Server only | Unset                                                                 | Verified sender address for guardian emails.                                    |
+| `GUARDIAN_VERIFIER`        | Optional    | Server only | `digilocker_stub` (`email_link_dev` non-prod only)                      | Rule 10 guardian verifier; refuses non-real implementations in production.      |
+| `ACCOUNT_RETENTION_DAYS`   | Optional    | Server only | `365`                                                                   | Days of inactivity before scheduled cron purge removes an account.              |
+| `ACCOUNT_PURGE_ENABLED`    | Optional    | Server only | `false`                                                                 | Master switch allowing `api/cron/purge-inactive` to delete inactive accounts.   |
+| `CRON_SECRET`              | When cron on | Server only | Unset                                                                  | Bearer secret authenticating scheduled cron requests to `/api/cron/purge-inactive`. |
 | `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. Enabling this also requires adding your Plausible domain (e.g. `https://plausible.io`) to `script-src` and `connect-src` in `vercel.json`'s `Content-Security-Policy`. |
 | `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
 
-Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.
+**CSP note for production (`vercel.json`):** `vercel.json` currently uses `connect-src 'self' https://*.supabase.co` as a static deploy-time fallback because each preview/production environment may use a separate Supabase project. Before launching accounts in production, narrow `https://*.supabase.co` in `vercel.json` to your exact `https://<project-ref>.supabase.co` origin (and add `https://challenges.cloudflare.com` to `script-src`, `frame-src`, and `connect-src` only if enabling `VITE_CAPTCHA_SITE_KEY`).
+
+Never expose Gemini secrets or `SUPABASE_SERVICE_ROLE_KEY` via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.
 
 ## Local Development
 

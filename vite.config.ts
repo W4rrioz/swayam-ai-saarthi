@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { VitePWA } from 'vite-plugin-pwa';
+import { buildContentSecurityPolicy } from './shared/csp';
 
 declare const process: { cwd: () => string; env: Record<string, string | undefined> };
 
@@ -215,13 +216,39 @@ function localApiPlugin(mode: string): Plugin {
       });
     },
     configurePreviewServer(server) {
+      const env = loadEnv('production', process.cwd(), '');
+      const configuredSupabaseUrl = (
+        process.env.VITE_SUPABASE_URL ?? env.VITE_SUPABASE_URL
+      )?.trim();
+      const configuredCaptchaKey = (
+        process.env.VITE_CAPTCHA_SITE_KEY ?? env.VITE_CAPTCHA_SITE_KEY
+      )?.trim();
+      const configuredPlausible = (
+        process.env.VITE_PLAUSIBLE_DOMAIN ?? env.VITE_PLAUSIBLE_DOMAIN
+      )?.trim();
+
       let vercelHeaders: Array<{ key: string; value: string }> = [];
       try {
         const rawVercel = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8');
         const parsed = JSON.parse(rawVercel) as {
           headers?: Array<{ headers?: Array<{ key: string; value: string }> }>;
         };
-        vercelHeaders = parsed.headers?.[0]?.headers ?? [];
+        vercelHeaders = (parsed.headers?.[0]?.headers ?? []).map((header) => {
+          if (
+            header.key.toLowerCase() === 'content-security-policy' &&
+            (configuredSupabaseUrl || configuredCaptchaKey || configuredPlausible)
+          ) {
+            return {
+              key: header.key,
+              value: buildContentSecurityPolicy({
+                supabaseUrl: configuredSupabaseUrl,
+                captchaSiteKey: configuredCaptchaKey,
+                plausibleDomain: configuredPlausible,
+              }),
+            };
+          }
+          return header;
+        });
       } catch {
         vercelHeaders = [];
       }
