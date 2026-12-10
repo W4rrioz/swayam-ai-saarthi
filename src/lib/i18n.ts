@@ -2648,6 +2648,225 @@ export const UI_STRINGS = {
     hi: 'सार्वजनिक लॉन्च से पहले संचालक और संपर्क विवरण यहाँ जोड़े जाएँगे।',
   },
   'about.linksHeading': { en: 'Transparency & Support Links', hi: 'पारदर्शिता और सहायता लिंक' },
+  // Account & Auth UI (WP3 / WP4 / WP5 / WP8)
+  'nav.account': { en: 'Account', hi: 'अकाउंट' },
+  'nav.signIn': { en: 'Sign in', hi: 'साइन इन' },
+  'nav.signUp': { en: 'Sign up', hi: 'साइन अप' },
+  'auth.accountsDisabledTitle': {
+    en: 'Accounts are turned off right now',
+    hi: 'अकाउंट सुविधा अभी बंद है',
+  },
+  'auth.accountsDisabledDesc': {
+    en: 'You can study chapters, take quizzes, and save progress on this device without creating an account.',
+    hi: 'आप बिना अकाउंट बनाए भी अध्याय पढ़ सकते हैं, क्विज़ दे सकते हैं और अपनी प्रगति इसी डिवाइस पर सहेज सकते हैं।',
+  },
+  'auth.continueGuest': {
+    en: 'Continue as guest',
+    hi: 'अतिथि के रूप में जारी रखें',
+  },
+  'auth.emailLabel': { en: 'Email address', hi: 'ईमेल पता' },
+  'auth.passwordLabel': { en: 'Password', hi: 'पासवर्ड' },
+  'auth.passwordHint': {
+    en: 'Use at least 10 characters. Avoid easy sequences like 1234567890 or password123.',
+    hi: 'कम से कम 10 अक्षर रखें। 1234567890 या password123 जैसे आसान पासवर्ड न चुनें।',
+  },
+  'auth.nicknameLabel': {
+    en: 'Optional nickname (max 30 characters)',
+    hi: 'वैकल्पिक उपनाम (अधिकतम 30 अक्षर)',
+  },
+  'auth.nicknameHint': {
+    en: 'Avoid typing your full real name or school name.',
+    hi: 'कृपया अपना पूरा वास्तविक नाम या स्कूल का नाम न लिखें।',
+  },
+  'auth.captchaLabel': { en: 'Quick check to confirm you are a person', hi: 'सत्यापन जाँच' },
+  'auth.captchaRequired': {
+    en: 'Please complete the verification check above first.',
+    hi: 'कृपया पहले ऊपर दी गई सत्यापन जाँच पूरी करें।',
+  },
+  'auth.captchaLoadError': {
+    en: 'Could not load the verification check. Please refresh and try again.',
+    hi: 'सत्यापन जाँच लोड नहीं हो सकी। कृपया पृष्ठ रीफ़्रेश करके फिर प्रयास करें।',
+  },
+  'auth.sharedDeviceQuestion': {
+    en: 'Are you on a shared computer?',
+    hi: 'क्या आप साझा कंप्यूटर उपयोग कर रहे हैं?',
+  },
+  'auth.sharedDeviceHint': {
+    en: 'Choose Yes in a cyber café, school lab, or shared phone so your sign-in stays only until this tab closes.',
+    hi: 'साइबर कैफ़े, स्कूल लैब या साझा फ़ोन में "हाँ" चुनें ताकि टैब बंद होते ही आपका साइन-इन हट जाए।',
+  },
+  'auth.pwErrorShort': {
+    en: 'Please choose a password with at least 10 characters.',
+    hi: 'कृपया कम से कम 10 अक्षरों का पासवर्ड चुनें।',
+  },
+  'auth.pwErrorLong': {
+    en: 'Password must be 128 characters or fewer.',
+    hi: 'पासवर्ड 128 अक्षरों या उससे कम का होना चाहिए।',
+  },
+  'auth.pwErrorCommon': {
+    en: 'That password is too common or easy to guess. Please pick a stronger one.',
+    hi: 'यह पासवर्ड बहुत सामान्य है। कृपया कोई अलग और मज़बूत पासवर्ड चुनें।',
+  },
+  'auth.invalidEmail': {
+    en: 'Please enter a valid email address.',
+    hi: 'कृपया एक सही ईमेल पता दर्ज करें।',
+  },
+  'auth.rateLimited': {
+    en: 'Too many attempts right now. Please wait a minute and try again.',
+    hi: 'अभी बहुत अधिक प्रयास हुए हैं। कृपया एक मिनट रुककर फिर प्रयास करें।',
+  },
+  'auth.unavailable': {
+    en: 'Account service is unreachable right now. You can still study in guest mode.',
+    hi: 'अकाउंट सेवा अभी उपलब्ध नहीं है। आप गेस्ट मोड में पढ़ाई जारी रख सकते हैं।',
+  },
+  'signup.title': { en: 'Create an optional account', hi: 'वैकल्पिक अकाउंट बनाएँ' },
+  'signup.subtitle': {
+    en: 'Save only your study progress and preferences across devices. No chats or photos are uploaded.',
+    hi: 'केवल अपनी अध्ययन प्रगति और सेटिंग्स दूसरे डिवाइस पर सहेजें। कोई चैट या फ़ोटो सर्वर पर नहीं जाती।',
+  },
+  'signup.ageHeading': { en: 'Choose your age group', hi: 'अपना आयु वर्ग चुनें' },
+  'signup.agePrivacyNote': {
+    en: 'We only save your age band, never your date of birth.',
+    hi: 'हम केवल आपका आयु वर्ग सहेजते हैं, जन्मतिथि कभी नहीं।',
+  },
+  'signup.ageUnder13': { en: 'Under 13', hi: '13 वर्ष से कम' },
+  'signup.age13_15': { en: '13–15 years', hi: '13–15 वर्ष' },
+  'signup.age16_17': { en: '16–17 years', hi: '16–17 वर्ष' },
+  'signup.age18Plus': { en: '18 or older', hi: '18 वर्ष या अधिक' },
+  'signup.under13Message': {
+    en: 'Students under 13 do not need an account—and accounts are not open for under-13s. You can use all lessons, quizzes, and planner tools as a guest on this device.',
+    hi: '13 वर्ष से कम आयु के विद्यार्थियों के लिए अकाउंट उपलब्ध नहीं है। आप इस डिवाइस पर गेस्ट के रूप में सभी पाठ, क्विज़ और प्लानर उपयोग कर सकते हैं।',
+  },
+  'signup.minorClosedMessage': {
+    en: 'Accounts for students under 18 are not open yet while parent verification is being finalised. स्वYAM works fully without an account on this device.',
+    hi: 'अभिभावक सत्यापन पूरा होने तक 18 वर्ष से कम छात्रों के लिए अकाउंट अभी खुले नहीं हैं। स्वYAM बिना अकाउंट के भी इसी डिवाइस पर पूरी तरह काम करता है।',
+  },
+  'signup.minorGuardianNotice': {
+    en: 'For students aged 13–17, an email-verified account stays in waiting mode until a parent or guardian confirms it.',
+    hi: '13–17 वर्ष के विद्यार्थियों के लिए ईमेल सत्यापन के बाद भी अकाउंट तब तक प्रतीक्षा स्थिति में रहता है जब तक माता-पिता या अभिभावक पुष्टि न करें।',
+  },
+  'signup.termsRequired': {
+    en: 'Please read and tick the Privacy Policy and Terms box before creating an account.',
+    hi: 'अकाउंट बनाने से पहले कृपया गोपनीयता नीति और उपयोग की शर्तों वाला बॉक्स टिक करें।',
+  },
+  'signup.consentTermsOnly': {
+    en: 'I have read and agree to the Terms of Use (/terms).',
+    hi: 'मैंने उपयोग की शर्तें (/terms) पढ़ ली हैं और मैं उनसे सहमत हूँ।',
+  },
+  'signup.consentPrivacyOnly': {
+    en: 'I have read and understood the Privacy Policy (/privacy).',
+    hi: 'मैंने गोपनीयता नीति (/privacy) पढ़ और समझ ली है।',
+  },
+  'signup.consentTermsLabel': {
+    en: 'I have read and agree to the Privacy Policy (/privacy) and Terms of Use (/terms).',
+    hi: 'मैंने गोपनीयता नीति (/privacy) और उपयोग की शर्तें (/terms) पढ़ ली हैं और सहमत हूँ।',
+  },
+  'signup.consentAiLabel': {
+    en: 'Optional: Turn on Live AI study features (you can turn this off anytime in Settings or Account).',
+    hi: 'वैकल्पिक: लाइव AI अध्ययन सुविधाएँ चालू करें (आप इसे कभी भी बंद कर सकते हैं)।',
+  },
+  'signup.consentSyncLabel': {
+    en: 'Optional: Save my study progress, saved courses, and mistakes notebook to my account (never chats or photos).',
+    hi: 'वैकल्पिक: मेरी अध्ययन प्रगति, सहेजे गए कोर्स और गलतियों की नोटबुक मेरे अकाउंट में सहेजें (चैट या फ़ोटो कभी नहीं)।',
+  },
+  'signup.submitBtn': { en: 'Create account', hi: 'अकाउंट बनाएँ' },
+  'signup.submittingBtn': { en: 'Creating account…', hi: 'अकाउंट बनाया जा रहा है…' },
+  'signup.neutralSubmitted': {
+    en: 'If this email can be registered, check your inbox for a verification link. Progress sync turns on only after email verification.',
+    hi: 'यदि यह ईमेल पंजीकरण योग्य है, तो कृपया अपने इनबॉक्स में सत्यापन लिंक देखें। ईमेल सत्यापन के बाद ही सिंक चालू होगा।',
+  },
+  'signup.haveAccountLink': { en: 'Already have an account? Sign in', hi: 'पहले से अकाउंट है? साइन इन करें' },
+  'login.title': { en: 'Sign in to your account', hi: 'अपने अकाउंट में साइन इन करें' },
+  'login.subtitle': {
+    en: 'Bring your saved courses, chapter progress, and mistakes notebook to this device.',
+    hi: 'अपने सहेजे गए कोर्स, अध्याय प्रगति और गलतियों की नोटबुक इस डिवाइस पर लाएँ।',
+  },
+  'login.submitBtn': { en: 'Sign in', hi: 'साइन इन करें' },
+  'login.submittingBtn': { en: 'Signing in…', hi: 'साइन इन हो रहा है…' },
+  'login.invalidCredentials': {
+    en: 'Incorrect email or password, or your email has not been verified yet.',
+    hi: 'गलत ईमेल या पासवर्ड, या आपका ईमेल अभी सत्यापित नहीं हुआ है।',
+  },
+  'login.unverifiedBanner': {
+    en: 'Your email address is not verified yet. Please click the verification link in your inbox before syncing.',
+    hi: 'आपका ईमेल अभी सत्यापित नहीं हुआ है। सिंक शुरू करने से पहले कृपया इनबॉक्स में सत्यापन लिंक खोलें।',
+  },
+  'login.forgotLink': { en: 'Forgot password?', hi: 'पासवर्ड भूल गए?' },
+  'login.createLink': { en: 'Need an account? Sign up', hi: 'नया अकाउंट चाहिए? साइन अप करें' },
+  'reset.title': { en: 'Reset password', hi: 'पासवर्ड रीसेट करें' },
+  'reset.subtitle': {
+    en: 'Enter your email address and, if an account exists for it, we will send a password reset link.',
+    hi: 'अपना ईमेल पता लिखें; यदि इस पर अकाउंट बना है, तो हम पासवर्ड रीसेट लिंक भेज देंगे।',
+  },
+  'reset.sendBtn': { en: 'Send reset link', hi: 'रीसेट लिंक भेजें' },
+  'reset.neutralSubmitted': {
+    en: 'If an account matches this email address, check your inbox for a password reset link.',
+    hi: 'यदि इस ईमेल से कोई अकाउंट जुड़ा है, तो कृपया पासवर्ड रीसेट लिंक के लिए अपना इनबॉक्स देखें।',
+  },
+  'reset.newPasswordTitle': { en: 'Choose a new password', hi: 'नया पासवर्ड चुनें' },
+  'reset.updateBtn': { en: 'Save new password', hi: 'नया पासवर्ड सहेजें' },
+  'reset.updatedDone': {
+    en: 'Your password has been updated. You can now visit your account.',
+    hi: 'आपका पासवर्ड अपडेट हो गया है। अब आप अपने अकाउंट पर जा सकते हैं।',
+  },
+  'callback.title': { en: 'Finishing sign-in check…', hi: 'सत्यापन जाँच पूरी हो रही है…' },
+  'callback.done': {
+    en: 'Verification complete. Continue to your account.',
+    hi: 'सत्यापन पूरा हुआ। अपने अकाउंट पर जाएँ।',
+  },
+  'callback.failed': {
+    en: 'This confirmation link has expired or already been used. You can try signing in or request a new link.',
+    hi: 'यह सत्यापन लिंक समाप्त हो गया है या पहले उपयोग हो चुका है। कृपया फिर साइन इन करें या नया लिंक माँगें।',
+  },
+  'account.title': { en: 'Your Account', hi: 'आपका अकाउंट' },
+  'account.signedOutPrompt': {
+    en: 'You are currently studying in guest mode without signing in.',
+    hi: 'आप अभी बिना साइन इन किए गेस्ट मोड में पढ़ाई कर रहे हैं।',
+  },
+  'account.emailHeading': { en: 'Signed-in email', hi: 'साइन-इन ईमेल' },
+  'account.ageBandLabel': { en: 'Age band:', hi: 'आयु वर्ग:' },
+  'account.statusLabel': { en: 'Account status:', hi: 'अकाउंट स्थिति:' },
+  'account.statusActive': { en: 'Active', hi: 'सक्रिय' },
+  'account.statusPendingGuardian': {
+    en: 'Waiting for parent/guardian confirmation',
+    hi: 'माता-पिता/अभिभावक की पुष्टि की प्रतीक्षा में',
+  },
+  'account.statusSuspended': { en: 'Suspended', hi: 'निलंबित' },
+  'account.emailVerifiedYes': { en: 'Email verified', hi: 'ईमेल सत्यापित' },
+  'account.emailVerifiedNo': { en: 'Email verification needed', hi: 'ईमेल सत्यापन बाकी' },
+  'account.saveNicknameBtn': { en: 'Save nickname', hi: 'उपनाम सहेजें' },
+  'account.nicknameSaved': { en: 'Nickname updated.', hi: 'उपनाम सहेजा गया।' },
+  'account.marksSyncHeading': { en: 'Save my marks to my account', hi: 'मेरे अंक मेरे अकाउंट में सहेजें' },
+  'account.marksSyncDesc': {
+    en: 'Off by default. Turn on only if you want your Coach subject marks backed up with your account.',
+    hi: 'यह डिफ़ॉल्ट रूप से बंद है। केवल तभी चालू करें जब आप अपने कोच विषय के अंक भी अकाउंट में सहेजना चाहते हों।',
+  },
+  'account.downloadDataBtn': { en: 'Download my data', hi: 'मेरा डेटा डाउनलोड करें' },
+  'account.downloadDone': { en: 'Account backup JSON downloaded.', hi: 'अकाउंट डेटा JSON डाउनलोड हो गया।' },
+  'account.signOutHeading': { en: 'Sign out & device data', hi: 'साइन आउट और डिवाइस डेटा' },
+  'account.wipeStudyDataLabel': {
+    en: 'Remove my study data from this device when signing out',
+    hi: 'साइन आउट करते समय इस डिवाइस से मेरा अध्ययन डेटा हटा दें',
+  },
+  'account.sharedWipeNote': {
+    en: 'Shared computer mode is active — local study data will be cleared automatically when you sign out.',
+    hi: 'साझा कंप्यूटर मोड चालू है — साइन आउट करने पर इस डिवाइस का अध्ययन डेटा अपने-आप हट जाएगा।',
+  },
+  'account.signOutBtn': { en: 'Sign out', hi: 'साइन आउट' },
+  'account.signOutAllBtn': { en: 'Sign out of all devices', hi: 'सभी डिवाइस से साइन आउट करें' },
+  'account.withdrawConsentsBtn': { en: 'Withdraw consents', hi: 'सहमतियाँ वापस लें' },
+  'account.withdrawConsentsDone': {
+    en: 'Sync, marks backup, and Live AI consents have been withdrawn.',
+    hi: 'सिंक, अंक बैकअप और लाइव AI की सहमतियाँ वापस ले ली गई हैं।',
+  },
+  'account.deleteTitle': { en: 'Delete my account and all my data', hi: 'मेरा अकाउंट और सारा डेटा हटाएँ' },
+  'account.deleteDesc': {
+    en: 'Permanently deletes your account profile, saved progress, consent records, and local study data on this device.',
+    hi: 'आपका अकाउंट, सहेजी गई प्रगति, सहमति रिकॉर्ड और इस डिवाइस का अध्ययन डेटा स्थायी रूप से हटा देता है।',
+  },
+  'account.deleteBtn': { en: 'Delete my account and all my data', hi: 'मेरा अकाउंट और सारा डेटा हटाएँ' },
+  'account.deleteConfirmBtn': { en: 'Confirm permanent deletion', hi: 'स्थायी रूप से हटाने की पुष्टि करें' },
+  'account.guardianRequestBtn': { en: 'Request guardian confirmation', hi: 'अभिभावक पुष्टि भेजें' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

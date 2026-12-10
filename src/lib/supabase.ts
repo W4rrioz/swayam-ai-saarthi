@@ -8,7 +8,13 @@ type EnvRecord = Partial<Record<string, string | undefined>>;
 
 function readClientEnv(envOverride?: EnvRecord): EnvRecord {
   if (envOverride) return envOverride;
-  return (import.meta as unknown as { env?: EnvRecord }).env ?? {};
+  return {
+    VITE_ACCOUNTS_ENABLED: import.meta.env.VITE_ACCOUNTS_ENABLED,
+    VITE_MINOR_SIGNUP_ENABLED: import.meta.env.VITE_MINOR_SIGNUP_ENABLED,
+    VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
+    VITE_SUPABASE_ANON_KEY: import.meta.env.VITE_SUPABASE_ANON_KEY,
+    VITE_CAPTCHA_SITE_KEY: import.meta.env.VITE_CAPTCHA_SITE_KEY,
+  };
 }
 
 export function isTruthyFlag(raw: string | undefined): boolean {

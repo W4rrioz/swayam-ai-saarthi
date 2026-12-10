@@ -21,7 +21,9 @@ import {
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode } from '../types/app';
 import { focusMainHeading } from '../lib/a11y';
+import { AUTH_CHANGED_EVENT, getAccountSessionSnapshot } from '../lib/auth';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import { isAccountsEnabled } from '../lib/supabase';
 import {
   applyPreferencesToDom,
   loadPreferences,
@@ -135,6 +137,36 @@ function getRouteSummary(pathname: string): { title: string; announcement: strin
       announcement: 'About the independent स्वYAM educational project.',
     };
   }
+  if (pathname.startsWith('/signup')) {
+    return {
+      title: 'Create Account — स्वYAM',
+      announcement: 'Optional account sign-up for स्वYAM.',
+    };
+  }
+  if (pathname.startsWith('/login')) {
+    return {
+      title: 'Sign in — स्वYAM',
+      announcement: 'Sign in to your स्वYAM account.',
+    };
+  }
+  if (pathname.startsWith('/account')) {
+    return {
+      title: 'Account — स्वYAM',
+      announcement: 'Manage your optional स्वYAM account, sync, export, and consents.',
+    };
+  }
+  if (pathname.startsWith('/reset-password')) {
+    return {
+      title: 'Reset Password — स्वYAM',
+      announcement: 'Reset password for your स्वYAM account.',
+    };
+  }
+  if (pathname.startsWith('/auth/callback')) {
+    return {
+      title: 'Account Verification — स्वYAM',
+      announcement: 'Finishing account email check.',
+    };
+  }
   return {
     title: 'स्वYAM — Free AI Study Companion',
     announcement: 'स्वYAM learning platform.',
@@ -145,6 +177,11 @@ export default function Layout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const accountsOn = isAccountsEnabled();
+  const [accountBadge, setAccountBadge] = useState<{ signedIn: boolean; label: string | null }>({
+    signedIn: false,
+    label: null,
+  });
   const mainRef = useRef<HTMLElement | null>(null);
   const prevPathnameRef = useRef<string | null>(null);
 
@@ -157,6 +194,32 @@ export default function Layout({ children }: { children: ReactNode }) {
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
+
+  useEffect(() => {
+    if (!accountsOn) return;
+    let active = true;
+    const refreshAccount = () => {
+      getAccountSessionSnapshot()
+        .then((snap) => {
+          if (!active) return;
+          setAccountBadge({
+            signedIn: snap.signedIn,
+            label: snap.profile?.nickname ?? null,
+          });
+        })
+        .catch(() => {
+          if (active) setAccountBadge({ signedIn: false, label: null });
+        });
+    };
+    refreshAccount();
+    window.addEventListener(AUTH_CHANGED_EVENT, refreshAccount);
+    window.addEventListener('swayam:session-reset', refreshAccount);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_CHANGED_EVENT, refreshAccount);
+      window.removeEventListener('swayam:session-reset', refreshAccount);
+    };
+  }, [accountsOn]);
 
   useEffect(() => {
     applyPreferencesToDom(prefs);
@@ -307,6 +370,16 @@ export default function Layout({ children }: { children: ReactNode }) {
 
             {/* Quick Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {accountsOn && (
+                <Link
+                  to={accountBadge.signedIn ? '/account' : '/login'}
+                  className="nav-link h-9 px-2.5 text-xs border border-[var(--color-ink-line)] bg-[var(--color-paper)]"
+                >
+                  {accountBadge.signedIn
+                    ? accountBadge.label || t('nav.account', prefs.language)
+                    : t('nav.signIn', prefs.language)}
+                </Link>
+              )}
               {/* Language Quick Picker */}
               <select
                 aria-label="Select Language"
