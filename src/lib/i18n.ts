@@ -2931,6 +2931,34 @@ export const UI_STRINGS = {
     en: 'Consent revoked and the student account data has been permanently deleted.',
     hi: 'सहमति रद्द कर दी गई है और विद्यार्थी का अकाउंट डेटा स्थायी रूप से हटा दिया गया है।',
   },
+  'sync.statusLabel': { en: 'Sync:', hi: 'सिंक:' },
+  'sync.statusSynced': { en: 'Synced', hi: 'सिंक हो गया' },
+  'sync.statusSyncing': { en: 'Syncing', hi: 'सिंक हो रहा है' },
+  'sync.statusOffline': { en: 'Offline', hi: 'ऑफ़लाइन' },
+  'sync.statusError': { en: 'Error', hi: 'त्रुटि' },
+  'sync.conflictTitle': {
+    en: 'Choose how to sync this device’s study progress',
+    hi: 'इस डिवाइस की अध्ययन प्रगति कैसे सिंक करें चुनें',
+  },
+  'sync.conflictDesc': {
+    en: 'This browser already has study progress saved locally. Pick how you want to combine it with your account before syncing.',
+    hi: 'इस ब्राउज़र पर पहले से अध्ययन प्रगति सहेजी हुई है। सिंक शुरू करने से पहले चुनें कि इसे अपने अकाउंट के साथ कैसे जोड़ना है।',
+  },
+  'sync.deviceCountsLabel': { en: 'On this device:', hi: 'इस डिवाइस पर:' },
+  'sync.accountCountsLabel': { en: 'In your account:', hi: 'आपके अकाउंट में:' },
+  'sync.countsSummary': {
+    en: '{{courses}} courses, {{lessons}} lessons, {{quizzes}} chapter quizzes, {{mistakes}} mistakes, {{tasks}} tasks, {{plans}} skill plans',
+    hi: '{{courses}} कोर्स, {{lessons}} पाठ, {{quizzes}} अध्याय क्विज़, {{mistakes}} गलतियाँ, {{tasks}} कार्य, {{plans}} कौशल योजनाएँ',
+  },
+  'sync.choiceUseLocal': {
+    en: 'Upload this device’s progress',
+    hi: 'इस डिवाइस की प्रगति अपलोड करें',
+  },
+  'sync.choiceUseRemote': {
+    en: 'Use my account’s progress',
+    hi: 'मेरे अकाउंट की प्रगति उपयोग करें',
+  },
+  'sync.choiceMerge': { en: 'Merge both', hi: 'दोनों को मिलाएँ' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;

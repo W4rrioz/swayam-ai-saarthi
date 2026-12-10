@@ -31,6 +31,7 @@ import {
 } from '../lib/storage';
 import { announcePage, stopSpeaking } from '../lib/voice';
 import AskSarthiFab from './AskSarthiFab';
+import { FirstLoginSyncBanner, SyncStatusChip } from './SyncStatusBar';
 import VoiceGuideBar from './VoiceGuideBar';
 
 interface NavItem {
@@ -376,6 +377,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
             {/* Quick Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {accountsOn && <SyncStatusChip language={prefs.language} />}
               {accountsOn && (
                 <Link
                   to={accountBadge.signedIn ? '/account' : '/login'}
@@ -492,6 +494,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       />
 
       <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 pb-20 lg:pb-8">
+        {accountsOn && <FirstLoginSyncBanner language={prefs.language} />}
         {children}
       </main>
 

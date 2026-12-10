@@ -310,7 +310,58 @@ const SKILL_MODULE_KEYS = new Set([
 const CHAPTER_PACK_KEYS = new Set(['notes', 'quiz']);
 const CHAPTER_NOTE_KEYS = new Set(['heading', 'points']);
 
-function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; value: unknown } | { ok: false } {
+export function validatePreferencesValue(rawVal: unknown): { ok: true; value: AppPreferences } | { ok: false } {
+  if (containsForbiddenProtoKey(rawVal)) {
+    return { ok: false };
+  }
+  let parsed = rawVal;
+  if (typeof rawVal === 'string') {
+    try {
+      parsed = JSON.parse(rawVal);
+    } catch {
+      return { ok: false };
+    }
+    if (containsForbiddenProtoKey(parsed)) {
+      return { ok: false };
+    }
+  }
+  if (!isPlainObject(parsed)) return { ok: false };
+  const lang = typeof parsed.language === 'string' && isValidLanguageCode(parsed.language)
+    ? parsed.language
+    : DEFAULT_PREFERENCES.language;
+  return {
+    ok: true,
+    value: {
+      themeMode: parsed.themeMode === 'genz' ? 'genz' : 'millennial',
+      language: lang,
+      voiceGuidance:
+        typeof parsed.voiceGuidance === 'boolean'
+          ? parsed.voiceGuidance
+          : DEFAULT_PREFERENCES.voiceGuidance,
+      highContrast:
+        typeof parsed.highContrast === 'boolean'
+          ? parsed.highContrast
+          : DEFAULT_PREFERENCES.highContrast,
+      dyslexiaFont:
+        typeof parsed.dyslexiaFont === 'boolean'
+          ? parsed.dyslexiaFont
+          : DEFAULT_PREFERENCES.dyslexiaFont,
+      reducedMotion:
+        typeof parsed.reducedMotion === 'boolean'
+          ? parsed.reducedMotion
+          : DEFAULT_PREFERENCES.reducedMotion,
+      textScale:
+        typeof parsed.textScale === 'number' &&
+        Number.isFinite(parsed.textScale) &&
+        parsed.textScale >= 0.85 &&
+        parsed.textScale <= 1.4
+          ? parsed.textScale
+          : DEFAULT_PREFERENCES.textScale,
+    },
+  };
+}
+
+export function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; value: unknown } | { ok: false } {
   if (containsForbiddenProtoKey(rawVal)) {
     return { ok: false };
   }
@@ -1808,6 +1859,7 @@ const LEARNER_KEY_PREFIXES = [
   STORAGE_KEYS.AI_CONSENT,
   STORAGE_KEYS.SHARED_DEVICE,
   STORAGE_KEYS.AI_SAVED_AT,
+  'swayam-sync-',
 ];
 
 export function countLearnerSessionKeys(): number {

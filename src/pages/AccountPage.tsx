@@ -10,6 +10,7 @@ import {
   User,
 } from 'lucide-react';
 import AccountsDisabledCard from '../components/AccountsDisabledCard';
+import { SyncStatusChip } from '../components/SyncStatusBar';
 import {
   AUTH_CHANGED_EVENT,
   buildAccountDataExport,
@@ -289,6 +290,7 @@ export default function AccountPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <SyncStatusChip language={language} />
             <span className="chip text-xs">
               {snapshot.emailVerified
                 ? t('account.emailVerifiedYes', language)
