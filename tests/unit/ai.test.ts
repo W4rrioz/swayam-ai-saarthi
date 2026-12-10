@@ -262,9 +262,11 @@ describe('photo-doubt image extraction and session consent', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'doubt.png', {
-      type: 'image/png',
-    });
+    const pngFile = new File(
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])],
+      'doubt.png',
+      { type: 'image/png' }
+    );
     const res = await extractDoubtFromPhoto(pngFile, { language: 'hi' });
 
     expect(res.usedFallback).toBe(false);

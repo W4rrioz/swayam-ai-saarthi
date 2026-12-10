@@ -1,6 +1,7 @@
 import type {
   AppPreferences,
   AssessmentScore,
+  BlackboardSolution,
   ChapterPack,
   ClassLevel,
   CoachPlan,
@@ -13,6 +14,11 @@ import type {
   SkillPlan,
   StudyPlanTask,
 } from '../types/app';
+import {
+  isValidLanguageCode,
+  sanitizeInlineText,
+  sanitizeMultilineText,
+} from '../../shared/prompts';
 import {
   normalizeMistakeEntry,
   scheduleMistakeReview,
@@ -95,41 +101,233 @@ export type ParseBackupResult =
       detail?: string;
     };
 
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function stripForbiddenKey(value: unknown): unknown {
+function containsForbiddenProtoKey(value: unknown): boolean {
   if (Array.isArray(value)) {
-    return value.map(stripForbiddenKey);
+    return value.some(containsForbiddenProtoKey);
   }
-  if (isPlainObject(value)) {
-    const clean: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (k === 'geminiApiKeyOptional' || k === '__proto__' || k === 'constructor') continue;
-      clean[k] = stripForbiddenKey(v);
+  if (value && typeof value === 'object') {
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (FORBIDDEN_PROTO_KEYS.has(key)) return true;
+      const child = (value as Record<string, unknown>)[key];
+      if (containsForbiddenProtoKey(child)) return true;
     }
-    return clean;
   }
-  return value;
+  return false;
 }
 
+function hasOnlyAllowedKeys(
+  obj: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  ignoreLegacyKeys: ReadonlySet<string> = new Set(['geminiApiKeyOptional'])
+): boolean {
+  for (const key of Object.keys(obj)) {
+    if (ignoreLegacyKeys.has(key)) continue;
+    if (!allowed.has(key)) return false;
+  }
+  return true;
+}
+
+function cleanStr(val: unknown, maxLen: number): string | null {
+  if (typeof val !== 'string' || val.length > maxLen) return null;
+  return sanitizeInlineText(val).slice(0, maxLen);
+}
+
+function cleanNonEmptyStr(val: unknown, maxLen: number): string | null {
+  const cleaned = cleanStr(val, maxLen);
+  return cleaned && cleaned.length > 0 ? cleaned : null;
+}
+
+function cleanOptionalStr(val: unknown, maxLen: number): string | undefined | null {
+  if (val === undefined) return undefined;
+  return cleanStr(val, maxLen);
+}
+
+function cleanStrArray(val: unknown, maxItems: number, maxLen: number): string[] | null {
+  if (!Array.isArray(val) || val.length > maxItems) return null;
+  const out: string[] = [];
+  for (const item of val) {
+    const s = cleanStr(item, maxLen);
+    if (s === null) return null;
+    out.push(s);
+  }
+  return out;
+}
+
+function isFiniteInRange(val: unknown, min: number, max: number): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max;
+}
+
+const BOARD_KEYS = new Set(['given', 'formula', 'steps', 'answer', 'tip']);
+const BOARD_STEP_KEYS = new Set(['board', 'say']);
+
+function validateBoardObject(val: unknown): BlackboardSolution | null {
+  if (!isPlainObject(val) || !hasOnlyAllowedKeys(val, BOARD_KEYS)) return null;
+  const given = cleanStrArray(val.given, 20, 400);
+  const formula = cleanStr(val.formula, 400);
+  const answer = cleanStr(val.answer, 400);
+  const tip = cleanOptionalStr(val.tip, 400);
+  if (!given || formula === null || answer === null || tip === null) return null;
+  if (!Array.isArray(val.steps) || val.steps.length > 30) return null;
+  const steps: Array<{ board: string; say: string }> = [];
+  for (const st of val.steps) {
+    if (!isPlainObject(st) || !hasOnlyAllowedKeys(st, BOARD_STEP_KEYS)) return null;
+    const board = cleanStr(st.board, 500);
+    const say = cleanStr(st.say, 500);
+    if (board === null || say === null) return null;
+    steps.push({ board, say });
+  }
+  return { given, formula, steps, answer, ...(tip !== undefined ? { tip } : {}) };
+}
+
+const QUIZ_QUESTION_KEYS = new Set(['question', 'options', 'correctIndex', 'explanation']);
+
+function validateQuizQuestionsList(
+  val: unknown,
+  maxItems: number
+): Array<{ question: string; options: string[]; correctIndex: number; explanation: string }> | null {
+  if (!Array.isArray(val) || val.length > maxItems) return null;
+  const out: Array<{ question: string; options: string[]; correctIndex: number; explanation: string }> = [];
+  for (const item of val) {
+    if (!isPlainObject(item) || !hasOnlyAllowedKeys(item, QUIZ_QUESTION_KEYS)) return null;
+    const question = cleanNonEmptyStr(item.question, 600);
+    const options = cleanStrArray(item.options, 6, 300);
+    const explanation = cleanStr(item.explanation, 800);
+    if (
+      !question ||
+      !options ||
+      options.length < 2 ||
+      explanation === null ||
+      !isFiniteInRange(item.correctIndex, 0, options.length - 1) ||
+      !Number.isInteger(item.correctIndex)
+    ) {
+      return null;
+    }
+    out.push({ question, options, correctIndex: item.correctIndex, explanation });
+  }
+  return out;
+}
+
+const CHAT_MSG_KEYS = new Set(['id', 'role', 'text', 'board', 'usedFallback', 'timestamp']);
+const TASK_KEYS = new Set(['id', 'title', 'subjectOrSkill', 'date', 'minutes', 'done', 'priority', 'notes']);
+const EXAM_TARGET_KEYS = new Set(['name', 'date']);
+const COACH_MARK_KEYS = new Set(['subject', 'scored', 'max']);
+const COACH_PROFILE_KEYS = new Set([
+  'mode',
+  'level',
+  'stream',
+  'marks',
+  'interests',
+  'goal',
+  'city',
+  'language',
+  'budget',
+  'learningMode',
+  'updatedAt',
+]);
+const COACH_PLAN_KEYS = new Set([
+  'generatedAt',
+  'isOfflineTemplate',
+  'snapshot',
+  'strengths',
+  'focusAreas',
+  'nextActions',
+  'encouragement',
+  'timeManagement',
+  'subjects',
+  'weeklySchedule',
+  'quizzes',
+  'recommendedCourses',
+  'careerPaths',
+]);
+const COACH_FOCUS_KEYS = new Set(['subject', 'why', 'firstStep']);
+const COACH_SUBJECT_KEYS = new Set(['subject', 'scored', 'max', 'percent', 'band', 'note']);
+const COACH_WEEKLY_KEYS = new Set(['day', 'focus', 'task', 'minutes']);
+const COACH_COURSE_KEYS = new Set(['title', 'reason', 'courseSlug', 'isFree']);
+const COACH_CAREER_KEYS = new Set(['title', 'fitReason', 'nextStep', 'horizon']);
+const PROGRESS_KEYS = new Set([
+  'enrolledCourseSlugs',
+  'completedLessonIds',
+  'lessonNotes',
+  'lessonBookmarks',
+  'chapterQuizScores',
+  'badges',
+  'dailyStreak',
+  'assessmentScores',
+  'mistakes',
+]);
+const QUIZ_RESULT_KEYS = new Set(['best', 'total', 'lastAttemptAt']);
+const BADGE_KEYS = new Set(['id', 'title', 'description', 'earnedAt']);
+const STREAK_KEYS = new Set(['count', 'lastDate']);
+const ASSESSMENT_SCORE_KEYS = new Set(['assessmentId', 'title', 'score', 'total', 'takenAt']);
+const MISTAKE_KEYS = new Set([
+  'id',
+  'source',
+  'topic',
+  'question',
+  'chosenAnswer',
+  'correctAnswer',
+  'explanation',
+  'createdAt',
+  'reviewed',
+  'box',
+  'nextReviewAt',
+]);
+const SKILL_PLAN_KEYS = new Set([
+  'slug',
+  'skill',
+  'level',
+  'goal',
+  'overview',
+  'keyTopics',
+  'summarySheet',
+  'schemaVersion',
+  'isAiCustom',
+  'modules',
+  'createdAt',
+]);
+const SKILL_MODULE_KEYS = new Set([
+  'index',
+  'title',
+  'minutes',
+  'concept',
+  'topics',
+  'summaryNotes',
+  'exampleSnippet',
+  'commonMistake',
+  'practiceTask',
+  'checkQuestion',
+]);
+const CHAPTER_PACK_KEYS = new Set(['notes', 'quiz']);
+const CHAPTER_NOTE_KEYS = new Set(['heading', 'points']);
+
 function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; value: unknown } | { ok: false } {
-  const cleaned = stripForbiddenKey(rawVal);
+  if (containsForbiddenProtoKey(rawVal)) {
+    return { ok: false };
+  }
 
   if (key === STORAGE_KEYS.MY_CLASS_LAST) {
-    if (typeof cleaned !== 'string' || cleaned.trim().length === 0 || cleaned.length > 120) {
+    if (typeof rawVal !== 'string' || rawVal.trim().length === 0 || rawVal.length > 120) {
       return { ok: false };
     }
-    return { ok: true, value: cleaned };
+    const clean = sanitizeInlineText(rawVal);
+    return clean.length > 0 && clean.length <= 120 ? { ok: true, value: clean } : { ok: false };
   }
 
   // Allow stringified JSON values inside backup entries for JSON-backed keys, parsing explicitly.
-  let parsed = cleaned;
-  if (typeof cleaned === 'string') {
+  let parsed = rawVal;
+  if (typeof rawVal === 'string') {
     try {
-      parsed = stripForbiddenKey(JSON.parse(cleaned));
+      parsed = JSON.parse(rawVal);
     } catch {
+      return { ok: false };
+    }
+    if (containsForbiddenProtoKey(parsed)) {
       return { ok: false };
     }
   }
@@ -141,40 +339,561 @@ function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; va
     return { ok: false };
   }
 
-  if (key === STORAGE_KEYS.PLANNER_TASKS || key === STORAGE_KEYS.SARTHI_CHAT) {
-    return Array.isArray(parsed) ? { ok: true, value: parsed } : { ok: false };
+  if (key === STORAGE_KEYS.SARTHI_CHAT) {
+    if (!Array.isArray(parsed) || parsed.length > 200) return { ok: false };
+    const cleanMessages: SarthiChatMessage[] = [];
+    for (const item of parsed) {
+      if (!isPlainObject(item) || !hasOnlyAllowedKeys(item, CHAT_MSG_KEYS)) return { ok: false };
+      const id = cleanNonEmptyStr(item.id, 120);
+      if (!id || (item.role !== 'user' && item.role !== 'assistant')) return { ok: false };
+      if (typeof item.text !== 'string' || item.text.length > 4000) return { ok: false };
+      const text = sanitizeMultilineText(item.text).slice(0, 4000);
+      const timestamp = cleanStr(item.timestamp, 64);
+      if (timestamp === null) return { ok: false };
+      if (item.usedFallback !== undefined && typeof item.usedFallback !== 'boolean') {
+        return { ok: false };
+      }
+      let board: BlackboardSolution | undefined;
+      if (item.board !== undefined) {
+        const checkedBoard = validateBoardObject(item.board);
+        if (!checkedBoard) return { ok: false };
+        board = checkedBoard;
+      }
+      cleanMessages.push({
+        id,
+        role: item.role,
+        text,
+        ...(board ? { board } : {}),
+        ...(item.usedFallback !== undefined ? { usedFallback: item.usedFallback } : {}),
+        timestamp,
+      });
+    }
+    return { ok: true, value: cleanMessages };
+  }
+
+  if (key === STORAGE_KEYS.PLANNER_TASKS) {
+    if (!Array.isArray(parsed) || parsed.length > 500) return { ok: false };
+    const tasks: StudyPlanTask[] = [];
+    for (const item of parsed) {
+      if (!isPlainObject(item) || !hasOnlyAllowedKeys(item, TASK_KEYS)) return { ok: false };
+      const id = cleanNonEmptyStr(item.id, 120);
+      const title = cleanNonEmptyStr(item.title, 200);
+      const subjectOrSkill = cleanStr(item.subjectOrSkill, 150);
+      const date = cleanNonEmptyStr(item.date, 32);
+      const notes = cleanOptionalStr(item.notes, 500);
+      if (
+        !id ||
+        !title ||
+        subjectOrSkill === null ||
+        !date ||
+        !isFiniteInRange(item.minutes, 0, 1440) ||
+        typeof item.done !== 'boolean' ||
+        (item.priority !== 'high' && item.priority !== 'medium' && item.priority !== 'low') ||
+        notes === null
+      ) {
+        return { ok: false };
+      }
+      tasks.push({
+        id,
+        title,
+        subjectOrSkill,
+        date,
+        minutes: item.minutes,
+        done: item.done,
+        priority: item.priority,
+        ...(notes !== undefined ? { notes } : {}),
+      });
+    }
+    return { ok: true, value: tasks };
   }
 
   if (key === STORAGE_KEYS.EXAM_TARGET) {
+    if (!isPlainObject(parsed) || !hasOnlyAllowedKeys(parsed, EXAM_TARGET_KEYS)) {
+      return { ok: false };
+    }
+    const name = cleanStr(parsed.name, 120);
+    const date = cleanStr(parsed.date, 32);
+    if (name === null || date === null) return { ok: false };
+    return { ok: true, value: { name, date } };
+  }
+
+  if (key === STORAGE_KEYS.COACH_PROFILE) {
+    if (parsed === null) return { ok: true, value: null };
+    if (!isPlainObject(parsed) || !hasOnlyAllowedKeys(parsed, COACH_PROFILE_KEYS)) {
+      return { ok: false };
+    }
+    if (parsed.mode !== 'school' && parsed.mode !== 'college' && parsed.mode !== 'skill') {
+      return { ok: false };
+    }
+    const level = cleanNonEmptyStr(parsed.level, 80);
+    const stream = cleanOptionalStr(parsed.stream, 120);
+    const interests = cleanStrArray(parsed.interests, 25, 150);
+    const goal = cleanStr(parsed.goal, 500);
+    const city = cleanStr(parsed.city, 100);
+    const updatedAt = cleanStr(parsed.updatedAt, 64);
     if (
-      !isPlainObject(parsed) ||
-      typeof parsed.name !== 'string' ||
-      parsed.name.length > 120 ||
-      typeof parsed.date !== 'string' ||
-      parsed.date.length > 32
+      !level ||
+      stream === null ||
+      !Array.isArray(parsed.marks) ||
+      parsed.marks.length > 30 ||
+      !interests ||
+      goal === null ||
+      city === null ||
+      !isValidLanguageCode(parsed.language) ||
+      (parsed.budget !== 'free' &&
+        parsed.budget !== 'under-1000' &&
+        parsed.budget !== 'under-3000' &&
+        parsed.budget !== 'any') ||
+      (parsed.learningMode !== 'online' &&
+        parsed.learningMode !== 'offline' &&
+        parsed.learningMode !== 'hybrid' &&
+        parsed.learningMode !== 'any') ||
+      updatedAt === null
     ) {
       return { ok: false };
     }
-    return { ok: true, value: { name: parsed.name, date: parsed.date } };
+    const marks: CoachProfile['marks'] = [];
+    for (const m of parsed.marks) {
+      if (!isPlainObject(m) || !hasOnlyAllowedKeys(m, COACH_MARK_KEYS)) return { ok: false };
+      const subject = cleanNonEmptyStr(m.subject, 100);
+      if (!subject || !isFiniteInRange(m.scored, 0, 10000) || !isFiniteInRange(m.max, 1, 10000)) {
+        return { ok: false };
+      }
+      marks.push({ subject, scored: m.scored, max: m.max });
+    }
+    return {
+      ok: true,
+      value: {
+        mode: parsed.mode,
+        level,
+        ...(stream !== undefined ? { stream } : {}),
+        marks,
+        interests,
+        goal,
+        city,
+        language: parsed.language,
+        budget: parsed.budget,
+        learningMode: parsed.learningMode,
+        updatedAt,
+      },
+    };
   }
 
-  if (key === STORAGE_KEYS.COACH_PROFILE || key === STORAGE_KEYS.COACH_PLAN) {
-    return parsed === null || isPlainObject(parsed) ? { ok: true, value: parsed } : { ok: false };
+  if (key === STORAGE_KEYS.COACH_PLAN) {
+    if (parsed === null) return { ok: true, value: null };
+    if (!isPlainObject(parsed) || !hasOnlyAllowedKeys(parsed, COACH_PLAN_KEYS)) {
+      return { ok: false };
+    }
+    const generatedAt = cleanStr(parsed.generatedAt, 64);
+    if (
+      generatedAt === null ||
+      (parsed.isOfflineTemplate !== undefined && typeof parsed.isOfflineTemplate !== 'boolean') ||
+      !isPlainObject(parsed.snapshot) ||
+      !hasOnlyAllowedKeys(parsed.snapshot, new Set(['overallPercent', 'summary']))
+    ) {
+      return { ok: false };
+    }
+    const summary = cleanStr(parsed.snapshot.summary, 1000);
+    if (
+      summary === null ||
+      (parsed.snapshot.overallPercent !== null && !isFiniteInRange(parsed.snapshot.overallPercent, 0, 100))
+    ) {
+      return { ok: false };
+    }
+    const strengths = cleanStrArray(parsed.strengths, 20, 300);
+    const nextActions = cleanStrArray(parsed.nextActions, 20, 300);
+    const timeManagement = cleanStrArray(parsed.timeManagement, 20, 300);
+    const encouragement = cleanStr(parsed.encouragement, 600);
+    const quizzes = validateQuizQuestionsList(parsed.quizzes, 20);
+    if (
+      !strengths ||
+      !nextActions ||
+      !timeManagement ||
+      encouragement === null ||
+      !quizzes ||
+      !Array.isArray(parsed.focusAreas) ||
+      parsed.focusAreas.length > 20 ||
+      !Array.isArray(parsed.subjects) ||
+      parsed.subjects.length > 30 ||
+      !Array.isArray(parsed.weeklySchedule) ||
+      parsed.weeklySchedule.length > 21 ||
+      !Array.isArray(parsed.recommendedCourses) ||
+      parsed.recommendedCourses.length > 20 ||
+      !Array.isArray(parsed.careerPaths) ||
+      parsed.careerPaths.length > 12
+    ) {
+      return { ok: false };
+    }
+    const focusAreas: CoachPlan['focusAreas'] = [];
+    for (const f of parsed.focusAreas) {
+      if (!isPlainObject(f) || !hasOnlyAllowedKeys(f, COACH_FOCUS_KEYS)) return { ok: false };
+      const subject = cleanNonEmptyStr(f.subject, 120);
+      const why = cleanStr(f.why, 400);
+      const firstStep = cleanStr(f.firstStep, 400);
+      if (!subject || why === null || firstStep === null) return { ok: false };
+      focusAreas.push({ subject, why, firstStep });
+    }
+    const subjects: CoachPlan['subjects'] = [];
+    for (const s of parsed.subjects) {
+      if (!isPlainObject(s) || !hasOnlyAllowedKeys(s, COACH_SUBJECT_KEYS)) return { ok: false };
+      const subject = cleanNonEmptyStr(s.subject, 120);
+      const note = cleanStr(s.note, 400);
+      if (
+        !subject ||
+        note === null ||
+        !isFiniteInRange(s.scored, 0, 10000) ||
+        !isFiniteInRange(s.max, 1, 10000) ||
+        !isFiniteInRange(s.percent, 0, 100) ||
+        (s.band !== 'strong' && s.band !== 'steady' && s.band !== 'focus')
+      ) {
+        return { ok: false };
+      }
+      subjects.push({ subject, scored: s.scored, max: s.max, percent: s.percent, band: s.band, note });
+    }
+    const weeklySchedule: CoachPlan['weeklySchedule'] = [];
+    for (const w of parsed.weeklySchedule) {
+      if (!isPlainObject(w) || !hasOnlyAllowedKeys(w, COACH_WEEKLY_KEYS)) return { ok: false };
+      const day = cleanNonEmptyStr(w.day, 60);
+      const focus = cleanStr(w.focus, 150);
+      const task = cleanStr(w.task, 400);
+      if (!day || focus === null || task === null || !isFiniteInRange(w.minutes, 0, 1440)) {
+        return { ok: false };
+      }
+      weeklySchedule.push({ day, focus, task, minutes: w.minutes });
+    }
+    const recommendedCourses: CoachPlan['recommendedCourses'] = [];
+    for (const c of parsed.recommendedCourses) {
+      if (!isPlainObject(c) || !hasOnlyAllowedKeys(c, COACH_COURSE_KEYS)) return { ok: false };
+      const title = cleanNonEmptyStr(c.title, 200);
+      const reason = cleanStr(c.reason, 400);
+      const courseSlug = cleanOptionalStr(c.courseSlug, 120);
+      if (!title || reason === null || courseSlug === null || typeof c.isFree !== 'boolean') {
+        return { ok: false };
+      }
+      recommendedCourses.push({
+        title,
+        reason,
+        ...(courseSlug !== undefined ? { courseSlug } : {}),
+        isFree: c.isFree,
+      });
+    }
+    const careerPaths: CoachPlan['careerPaths'] = [];
+    for (const cp of parsed.careerPaths) {
+      if (!isPlainObject(cp) || !hasOnlyAllowedKeys(cp, COACH_CAREER_KEYS)) return { ok: false };
+      const title = cleanNonEmptyStr(cp.title, 200);
+      const fitReason = cleanStr(cp.fitReason, 400);
+      const nextStep = cleanStr(cp.nextStep, 400);
+      const horizon = cleanStr(cp.horizon, 120);
+      if (!title || fitReason === null || nextStep === null || horizon === null) return { ok: false };
+      careerPaths.push({ title, fitReason, nextStep, horizon });
+    }
+    return {
+      ok: true,
+      value: {
+        generatedAt,
+        ...(parsed.isOfflineTemplate !== undefined
+          ? { isOfflineTemplate: parsed.isOfflineTemplate }
+          : {}),
+        snapshot: { overallPercent: parsed.snapshot.overallPercent, summary },
+        strengths,
+        focusAreas,
+        nextActions,
+        encouragement,
+        timeManagement,
+        subjects,
+        weeklySchedule,
+        quizzes,
+        recommendedCourses,
+        careerPaths,
+      },
+    };
   }
 
-  if (
-    key === STORAGE_KEYS.PROGRESS ||
-    key === STORAGE_KEYS.MENTOR_PLANS ||
-    key === STORAGE_KEYS.MENTOR_PROGRESS
-  ) {
-    return isPlainObject(parsed) ? { ok: true, value: parsed } : { ok: false };
+  if (key === STORAGE_KEYS.PROGRESS) {
+    if (!isPlainObject(parsed) || !hasOnlyAllowedKeys(parsed, PROGRESS_KEYS)) return { ok: false };
+    const enrolledCourseSlugs = cleanStrArray(parsed.enrolledCourseSlugs, 200, 120);
+    const completedLessonIds = cleanStrArray(parsed.completedLessonIds, 1000, 120);
+    const lessonBookmarks = cleanStrArray(parsed.lessonBookmarks, 500, 120);
+    if (!enrolledCourseSlugs || !completedLessonIds || !lessonBookmarks) return { ok: false };
+    if (!isPlainObject(parsed.lessonNotes) || Object.keys(parsed.lessonNotes).length > 500) {
+      return { ok: false };
+    }
+    const lessonNotes: Record<string, string> = {};
+    for (const [noteKey, noteVal] of Object.entries(parsed.lessonNotes)) {
+      if (noteKey.length > 120) return { ok: false };
+      const cleanNote = cleanStr(noteVal, 2000);
+      if (cleanNote === null) return { ok: false };
+      lessonNotes[sanitizeInlineText(noteKey)] = cleanNote;
+    }
+    if (
+      !isPlainObject(parsed.chapterQuizScores) ||
+      Object.keys(parsed.chapterQuizScores).length > 500
+    ) {
+      return { ok: false };
+    }
+    const chapterQuizScores: LearningProgress['chapterQuizScores'] = {};
+    for (const [ck, cv] of Object.entries(parsed.chapterQuizScores)) {
+      if (ck.length > 120 || !isPlainObject(cv) || !hasOnlyAllowedKeys(cv, QUIZ_RESULT_KEYS)) {
+        return { ok: false };
+      }
+      const lastAttemptAt = cleanStr(cv.lastAttemptAt, 64);
+      if (
+        !isFiniteInRange(cv.best, 0, 1000) ||
+        !isFiniteInRange(cv.total, 0, 1000) ||
+        lastAttemptAt === null
+      ) {
+        return { ok: false };
+      }
+      chapterQuizScores[sanitizeInlineText(ck)] = {
+        best: cv.best,
+        total: cv.total,
+        lastAttemptAt,
+      };
+    }
+    if (!Array.isArray(parsed.badges) || parsed.badges.length > 100) return { ok: false };
+    const badges: EarnedBadge[] = [];
+    for (const b of parsed.badges) {
+      if (!isPlainObject(b) || !hasOnlyAllowedKeys(b, BADGE_KEYS)) return { ok: false };
+      const id = cleanNonEmptyStr(b.id, 100);
+      const title = cleanNonEmptyStr(b.title, 150);
+      const description = cleanStr(b.description, 400);
+      const earnedAt = cleanStr(b.earnedAt, 64);
+      if (!id || !title || description === null || earnedAt === null) return { ok: false };
+      badges.push({ id, title, description, earnedAt });
+    }
+    if (
+      !isPlainObject(parsed.dailyStreak) ||
+      !hasOnlyAllowedKeys(parsed.dailyStreak, STREAK_KEYS) ||
+      !isFiniteInRange(parsed.dailyStreak.count, 0, 10000) ||
+      (parsed.dailyStreak.lastDate !== null &&
+        typeof parsed.dailyStreak.lastDate !== 'string')
+    ) {
+      return { ok: false };
+    }
+    const lastDate =
+      parsed.dailyStreak.lastDate === null
+        ? null
+        : cleanStr(parsed.dailyStreak.lastDate, 32);
+    if (parsed.dailyStreak.lastDate !== null && lastDate === null) return { ok: false };
+    if (!Array.isArray(parsed.assessmentScores) || parsed.assessmentScores.length > 200) {
+      return { ok: false };
+    }
+    const assessmentScores: AssessmentScore[] = [];
+    for (const a of parsed.assessmentScores) {
+      if (!isPlainObject(a) || !hasOnlyAllowedKeys(a, ASSESSMENT_SCORE_KEYS)) return { ok: false };
+      const assessmentId = cleanNonEmptyStr(a.assessmentId, 120);
+      const title = cleanNonEmptyStr(a.title, 200);
+      const takenAt = cleanStr(a.takenAt, 64);
+      if (
+        !assessmentId ||
+        !title ||
+        !isFiniteInRange(a.score, 0, 1000) ||
+        !isFiniteInRange(a.total, 0, 1000) ||
+        takenAt === null
+      ) {
+        return { ok: false };
+      }
+      assessmentScores.push({
+        assessmentId,
+        title,
+        score: a.score,
+        total: a.total,
+        takenAt,
+      });
+    }
+    if (!Array.isArray(parsed.mistakes) || parsed.mistakes.length > 120) {
+      return { ok: false };
+    }
+    const mistakes: MistakeEntry[] = [];
+    for (const m of parsed.mistakes) {
+      if (!isPlainObject(m) || !hasOnlyAllowedKeys(m, MISTAKE_KEYS)) return { ok: false };
+      const id = cleanNonEmptyStr(m.id, 120);
+      const topic = cleanStr(m.topic, 200);
+      const question = cleanStr(m.question, 1000);
+      const chosenAnswer = cleanStr(m.chosenAnswer, 400);
+      const correctAnswer = cleanStr(m.correctAnswer, 400);
+      const explanation = cleanStr(m.explanation, 1000);
+      const createdAt = cleanStr(m.createdAt, 64);
+      const nextReviewAt = cleanOptionalStr(m.nextReviewAt, 64);
+      if (
+        !id ||
+        (m.source !== 'chapter-quiz' &&
+          m.source !== 'assessment' &&
+          m.source !== 'daily-question' &&
+          m.source !== 'practice') ||
+        topic === null ||
+        question === null ||
+        chosenAnswer === null ||
+        correctAnswer === null ||
+        explanation === null ||
+        createdAt === null ||
+        typeof m.reviewed !== 'boolean' ||
+        (m.box !== undefined && (!isFiniteInRange(m.box, 1, 5) || !Number.isInteger(m.box))) ||
+        nextReviewAt === null
+      ) {
+        return { ok: false };
+      }
+      mistakes.push({
+        id,
+        source: m.source,
+        topic,
+        question,
+        chosenAnswer,
+        correctAnswer,
+        explanation,
+        createdAt,
+        reviewed: m.reviewed,
+        ...(m.box !== undefined ? { box: m.box } : {}),
+        ...(nextReviewAt !== undefined ? { nextReviewAt } : {}),
+      });
+    }
+    return {
+      ok: true,
+      value: {
+        enrolledCourseSlugs,
+        completedLessonIds,
+        lessonNotes,
+        lessonBookmarks,
+        chapterQuizScores,
+        badges,
+        dailyStreak: { count: parsed.dailyStreak.count, lastDate },
+        assessmentScores,
+        mistakes,
+      },
+    };
+  }
+
+  if (key === STORAGE_KEYS.MENTOR_PLANS) {
+    if (!isPlainObject(parsed) || Object.keys(parsed).length > 60) return { ok: false };
+    const cleanPlans: Record<string, SkillPlan> = {};
+    for (const [slugKey, rawPlan] of Object.entries(parsed)) {
+      if (
+        slugKey.length === 0 ||
+        slugKey.length > 100 ||
+        !isPlainObject(rawPlan) ||
+        !hasOnlyAllowedKeys(rawPlan, SKILL_PLAN_KEYS)
+      ) {
+        return { ok: false };
+      }
+      const slug = cleanNonEmptyStr(rawPlan.slug, 100);
+      const skill = cleanNonEmptyStr(rawPlan.skill, 150);
+      const goal = cleanOptionalStr(rawPlan.goal, 500);
+      const overview = cleanStr(rawPlan.overview, 1500);
+      const keyTopics = rawPlan.keyTopics !== undefined ? cleanStrArray(rawPlan.keyTopics, 20, 120) : undefined;
+      const summarySheet =
+        rawPlan.summarySheet !== undefined ? cleanStrArray(rawPlan.summarySheet, 15, 400) : undefined;
+      const createdAt = cleanStr(rawPlan.createdAt, 64);
+      if (
+        !slug ||
+        !skill ||
+        (rawPlan.level !== 'beginner' &&
+          rawPlan.level !== 'intermediate' &&
+          rawPlan.level !== 'advanced') ||
+        goal === null ||
+        overview === null ||
+        keyTopics === null ||
+        summarySheet === null ||
+        (rawPlan.schemaVersion !== undefined && !isFiniteInRange(rawPlan.schemaVersion, 1, 10)) ||
+        (rawPlan.isAiCustom !== undefined && typeof rawPlan.isAiCustom !== 'boolean') ||
+        !Array.isArray(rawPlan.modules) ||
+        rawPlan.modules.length > 20 ||
+        createdAt === null
+      ) {
+        return { ok: false };
+      }
+      const modules: SkillPlan['modules'] = [];
+      for (const m of rawPlan.modules) {
+        if (!isPlainObject(m) || !hasOnlyAllowedKeys(m, SKILL_MODULE_KEYS)) return { ok: false };
+        const title = cleanNonEmptyStr(m.title, 200);
+        const concept = cleanStr(m.concept, 1000);
+        const topics = m.topics !== undefined ? cleanStrArray(m.topics, 12, 150) : undefined;
+        const summaryNotes =
+          m.summaryNotes !== undefined ? cleanStrArray(m.summaryNotes, 12, 500) : undefined;
+        const exampleSnippet = cleanOptionalStr(m.exampleSnippet, 1000);
+        const commonMistake = cleanOptionalStr(m.commonMistake, 500);
+        const practiceTask = cleanStr(m.practiceTask, 500);
+        const checkQuestion = cleanStr(m.checkQuestion, 500);
+        if (
+          !isFiniteInRange(m.index, 0, 50) ||
+          !title ||
+          !isFiniteInRange(m.minutes, 1, 600) ||
+          concept === null ||
+          topics === null ||
+          summaryNotes === null ||
+          exampleSnippet === null ||
+          commonMistake === null ||
+          practiceTask === null ||
+          checkQuestion === null
+        ) {
+          return { ok: false };
+        }
+        modules.push({
+          index: m.index,
+          title,
+          minutes: m.minutes,
+          concept,
+          ...(topics !== undefined ? { topics } : {}),
+          ...(summaryNotes !== undefined ? { summaryNotes } : {}),
+          ...(exampleSnippet !== undefined ? { exampleSnippet } : {}),
+          ...(commonMistake !== undefined ? { commonMistake } : {}),
+          practiceTask,
+          checkQuestion,
+        });
+      }
+      cleanPlans[sanitizeInlineText(slugKey)] = {
+        slug,
+        skill,
+        level: rawPlan.level,
+        ...(goal !== undefined ? { goal } : {}),
+        overview,
+        ...(keyTopics !== undefined ? { keyTopics } : {}),
+        ...(summarySheet !== undefined ? { summarySheet } : {}),
+        ...(rawPlan.schemaVersion !== undefined ? { schemaVersion: rawPlan.schemaVersion } : {}),
+        ...(rawPlan.isAiCustom !== undefined ? { isAiCustom: rawPlan.isAiCustom } : {}),
+        modules,
+        createdAt,
+      };
+    }
+    return { ok: true, value: cleanPlans };
+  }
+
+  if (key === STORAGE_KEYS.MENTOR_PROGRESS) {
+    if (!isPlainObject(parsed) || Object.keys(parsed).length > 60) return { ok: false };
+    const cleanProgress: Record<string, number[]> = {};
+    for (const [slugKey, indices] of Object.entries(parsed)) {
+      if (
+        slugKey.length > 100 ||
+        !Array.isArray(indices) ||
+        indices.length > 40 ||
+        !indices.every((idx) => isFiniteInRange(idx, 0, 50) && Number.isInteger(idx))
+      ) {
+        return { ok: false };
+      }
+      cleanProgress[sanitizeInlineText(slugKey)] = [...indices];
+    }
+    return { ok: true, value: cleanProgress };
   }
 
   if (key.startsWith(STORAGE_KEYS.CLASS_PACK_PREFIX)) {
-    if (!isPlainObject(parsed) || !Array.isArray(parsed.notes) || !Array.isArray(parsed.quiz)) {
+    if (
+      !isPlainObject(parsed) ||
+      !hasOnlyAllowedKeys(parsed, CHAPTER_PACK_KEYS) ||
+      !Array.isArray(parsed.notes) ||
+      parsed.notes.length > 15
+    ) {
       return { ok: false };
     }
-    return { ok: true, value: parsed };
+    const notes: ChapterPack['notes'] = [];
+    for (const n of parsed.notes) {
+      if (!isPlainObject(n) || !hasOnlyAllowedKeys(n, CHAPTER_NOTE_KEYS)) return { ok: false };
+      const heading = cleanNonEmptyStr(n.heading, 200);
+      const points = cleanStrArray(n.points, 12, 500);
+      if (!heading || !points) return { ok: false };
+      notes.push({ heading, points });
+    }
+    const quiz = validateQuizQuestionsList(parsed.quiz, 20);
+    if (!quiz) return { ok: false };
+    return { ok: true, value: { notes, quiz } };
   }
 
   return { ok: false };
@@ -183,6 +902,21 @@ function validateLearnerEntryValue(key: string, rawVal: unknown): { ok: true; va
 /**
  * Exports all learner-session keys as a versioned JSON backup object, excluding preferences and any API key.
  */
+function stripLegacyKeysForExport(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripLegacyKeysForExport);
+  }
+  if (isPlainObject(value)) {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'geminiApiKeyOptional' || FORBIDDEN_PROTO_KEYS.has(k)) continue;
+      clean[k] = stripLegacyKeysForExport(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
 export function exportLearnerBackup(): LearnerBackupData {
   const schemaVersion = runMigrations();
   const data: Record<string, unknown> = {};
@@ -200,7 +934,7 @@ export function exportLearnerBackup(): LearnerBackupData {
         }
         try {
           const parsed = JSON.parse(raw) as unknown;
-          data[key] = stripForbiddenKey(parsed);
+          data[key] = stripLegacyKeysForExport(parsed);
         } catch {
           // Skip corrupt values rather than exporting invalid JSON.
         }
@@ -233,6 +967,10 @@ export function parseLearnerBackup(rawText: string): ParseBackupResult {
     return { ok: false, errorCode: 'INVALID_JSON' };
   }
 
+  if (containsForbiddenProtoKey(parsedOuter)) {
+    return { ok: false, errorCode: 'INVALID_FORMAT' };
+  }
+
   if (!isPlainObject(parsedOuter) || !isPlainObject(parsedOuter.data)) {
     return { ok: false, errorCode: 'INVALID_FORMAT' };
   }
@@ -250,7 +988,11 @@ export function parseLearnerBackup(rawText: string): ParseBackupResult {
   const validData: Record<string, unknown> = {};
   const ignoredKeys: string[] = [];
 
-  for (const [key, value] of Object.entries(parsedOuter.data)) {
+  for (const key of Object.getOwnPropertyNames(parsedOuter.data)) {
+    const value = parsedOuter.data[key];
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      return { ok: false, errorCode: 'INVALID_FORMAT' };
+    }
     if (!isWhitelistedLearnerKey(key)) {
       ignoredKeys.push(key);
       continue;
@@ -285,6 +1027,7 @@ export function parseLearnerBackup(rawText: string): ParseBackupResult {
  */
 export function applyLearnerBackup(backup: LearnerBackupData): number {
   if (!isBrowser()) return 0;
+  if (containsForbiddenProtoKey(backup)) return 0;
 
   let written = 0;
   try {
@@ -294,9 +1037,9 @@ export function applyLearnerBackup(backup: LearnerBackupData): number {
       }
     }
 
-    for (const [key, value] of Object.entries(backup.data)) {
+    for (const key of Object.getOwnPropertyNames(backup.data)) {
       if (!isWhitelistedLearnerKey(key)) continue;
-      const checked = validateLearnerEntryValue(key, value);
+      const checked = validateLearnerEntryValue(key, backup.data[key]);
       if (!checked.ok) continue;
 
       if (key === STORAGE_KEYS.MY_CLASS_LAST && typeof checked.value === 'string') {

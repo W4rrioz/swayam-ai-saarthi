@@ -37,6 +37,31 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+          message: 'Do not use dangerouslySetInnerHTML in src/; render plain text React nodes only.',
+        },
+        {
+          selector: 'NewExpression[callee.name="Function"]',
+          message: 'Do not use new Function in src/.',
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { property: 'innerHTML', message: 'Do not access innerHTML in src/.' },
+        { property: 'outerHTML', message: 'Do not access outerHTML in src/.' },
+        { property: 'insertAdjacentHTML', message: 'Do not use insertAdjacentHTML in src/.' },
+        { object: 'document', property: 'write', message: 'Do not use document.write in src/.' },
+      ],
+    },
+  },
+  {
     // Untouched legacy files keep existing React Compiler / hook-deps rules as warnings
     // so we avoid mass edits outside Phase 7 scope.
     files: [

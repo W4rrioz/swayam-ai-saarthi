@@ -3,6 +3,7 @@ import {
   PromptValidationError,
   buildPrompt,
   isValidAiAction,
+  validateAiJsonOutput,
 } from '../shared/prompts';
 import { AiProviderError, resolveAiProvider } from '../shared/provider';
 import {
@@ -124,6 +125,16 @@ export async function handleGeminiRequest(
       apiKey,
       model: modelOverride ?? process.env.GEMINI_MODEL,
     });
+    if (built.expectJson) {
+      const outputCheck = validateAiJsonOutput(body.action, result.text);
+      if (!outputCheck.ok) {
+        res.status(502).json({
+          error: 'Received an unexpected response from the AI service. Please try again.',
+          code: 'BAD_RESPONSE',
+        });
+        return;
+      }
+    }
     res.status(200).json({ text: result.text });
   } catch (err) {
     if (err instanceof AiProviderError) {

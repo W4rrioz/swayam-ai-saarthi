@@ -326,4 +326,46 @@ describe('api/gemini handleGeminiRequest', () => {
     expect(mentorGuideMock.body?.support).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('rejects spoofed image magic bytes with 400 and invalid JSON model output with 502 BAD_RESPONSE', async () => {
+    const spoofMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'marksheet',
+          payload: { image: { mimeType: 'image/png', data: 'QUJDRA==' } },
+        },
+      }),
+      spoofMock.res,
+      'test-key'
+    );
+    expect(spoofMock.statusCode).toBe(400);
+    expect(spoofMock.body?.code).toBe('INVALID_INPUT');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Not valid JSON board output' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+
+    const badJsonMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'chat-board',
+          payload: { question: 'Solve 2x = 10', language: 'en' },
+        },
+      }),
+      badJsonMock.res,
+      'test-key'
+    );
+    expect(badJsonMock.statusCode).toBe(502);
+    expect(badJsonMock.body?.code).toBe('BAD_RESPONSE');
+  });
 });
