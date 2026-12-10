@@ -13,8 +13,11 @@ import {
 } from '../shared/safety';
 import {
   createRateLimiter,
+  enforceDailyAiCap,
   enforceRateLimit,
   parseJsonRequestBody,
+  requireJsonContentType,
+  resolvePositiveIntEnv,
   type VercelRequestLike,
   type VercelResponseLike,
 } from '../shared/serverHttp';
@@ -28,9 +31,13 @@ interface GeminiRequestBody {
   payload?: unknown;
 }
 
+// Schools, cyber cafés, and mobile carriers often share public IPs across many students,
+// so the owner may need to set a higher AI_RATE_LIMIT_PER_MIN value in production.
+const DEFAULT_AI_RATE_LIMIT_PER_MIN = 20;
+
 const geminiRateLimiter = createRateLimiter({
   prefix: 'swayam:ratelimit:gemini',
-  maxRequests: 20,
+  maxRequests: () => resolvePositiveIntEnv(process.env.AI_RATE_LIMIT_PER_MIN, DEFAULT_AI_RATE_LIMIT_PER_MIN),
   windowMs: 60_000,
   windowStr: '1 m',
 });
@@ -71,8 +78,15 @@ export async function handleGeminiRequest(
     return;
   }
 
-  const allowed = await enforceRateLimit(req, res, geminiRateLimiter);
+  if (!requireJsonContentType(req, res)) return;
+
+  const allowed = await enforceRateLimit(req, res, geminiRateLimiter, {
+    requireDistributedInProd: true,
+  });
   if (!allowed) return;
+
+  const underDailyCap = await enforceDailyAiCap(res);
+  if (!underDailyCap) return;
 
   const parsedBody = parseJsonRequestBody(req, res, MAX_REQUEST_BODY_BYTES);
   if (!parsedBody) return;

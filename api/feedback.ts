@@ -8,6 +8,7 @@ import {
   createRateLimiter,
   enforceRateLimit,
   parseJsonRequestBody,
+  requireJsonContentType,
   type VercelRequestLike,
   type VercelResponseLike,
 } from '../shared/serverHttp';
@@ -32,6 +33,8 @@ export async function handleFeedbackRequest(
     res.status(405).json({ error: 'Method not allowed. Use POST.', code: 'INVALID_INPUT' });
     return;
   }
+
+  if (!requireJsonContentType(req, res)) return;
 
   const allowed = await enforceRateLimit(req, res, feedbackRateLimiter);
   if (!allowed) return;

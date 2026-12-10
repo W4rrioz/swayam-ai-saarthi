@@ -41,10 +41,15 @@ function createMockRes() {
 let ipCounter = 1;
 function uniqueIpReq(partial: Partial<VercelRequestLike>): VercelRequestLike {
   ipCounter += 1;
+  const { headers: partialHeaders, ...rest } = partial;
   return {
     method: 'POST',
-    headers: { 'x-forwarded-for': `198.51.100.${ipCounter}, 10.0.0.1` },
-    ...partial,
+    ...rest,
+    headers: {
+      'x-real-ip': `198.51.100.${ipCounter}`,
+      'content-type': 'application/json',
+      ...partialHeaders,
+    },
   };
 }
 
@@ -188,7 +193,7 @@ describe('api/gemini handleGeminiRequest', () => {
       await handleGeminiRequest(
         {
           method: 'POST',
-          headers: { 'x-forwarded-for': `${sharedIp}, 127.0.0.1` },
+          headers: { 'x-real-ip': sharedIp, 'content-type': 'application/json' },
           body: { action: 'chat', payload: { question: 'Hello', language: 'en' } },
         },
         m.res,
@@ -201,7 +206,7 @@ describe('api/gemini handleGeminiRequest', () => {
     await handleGeminiRequest(
       {
         method: 'POST',
-        headers: { 'x-forwarded-for': sharedIp },
+        headers: { 'x-real-ip': sharedIp, 'content-type': 'application/json' },
         body: { action: 'chat', payload: { question: 'Hello again', language: 'en' } },
       },
       throttled.res,
@@ -367,5 +372,110 @@ describe('api/gemini handleGeminiRequest', () => {
     );
     expect(badJsonMock.statusCode).toBe(502);
     expect(badJsonMock.body?.code).toBe('BAD_RESPONSE');
+  });
+
+  it('requires Content-Type application/json on POST (otherwise 415)', async () => {
+    const mockNoCt = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': '198.51.100.250' },
+        body: { action: 'chat', payload: { question: 'Hello', language: 'en' } },
+      },
+      mockNoCt.res,
+      'test-key'
+    );
+    expect(mockNoCt.statusCode).toBe(415);
+
+    const mockTextCt = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': '198.51.100.251', 'content-type': 'text/plain' },
+        body: '{"action":"chat"}',
+      },
+      mockTextCt.res,
+      'test-key'
+    );
+    expect(mockTextCt.statusCode).toBe(415);
+  });
+
+  it('returns 503 SERVICE_MISCONFIGURED in Vercel production when Upstash env is missing unless ALLOW_IN_MEMORY_RATE_LIMIT=true', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('RATE_LIMIT_SALT', 'test-salt-for-prod-check');
+    vi.stubEnv('UPSTASH_REDIS_REST_URL', '');
+    vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', '');
+
+    const blocked = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hello', language: 'en' } } }),
+      blocked.res,
+      'test-key'
+    );
+    expect(blocked.statusCode).toBe(503);
+    expect(blocked.body?.code).toBe('SERVICE_MISCONFIGURED');
+
+    vi.stubEnv('ALLOW_IN_MEMORY_RATE_LIMIT', 'true');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Allowed with opt-in override' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    const optedIn = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hello', language: 'en' } } }),
+      optedIn.res,
+      'test-key'
+    );
+    expect(optedIn.statusCode).toBe(200);
+  });
+
+  it('supports configurable AI_RATE_LIMIT_PER_MIN', async () => {
+    vi.stubEnv('AI_RATE_LIMIT_PER_MIN', '2');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+      )
+    );
+
+    const ip = '203.0.113.199';
+    for (let i = 0; i < 2; i += 1) {
+      const m = createMockRes();
+      await handleGeminiRequest(
+        {
+          method: 'POST',
+          headers: { 'x-real-ip': ip, 'content-type': 'application/json' },
+          body: { action: 'chat', payload: { question: 'Hi', language: 'en' } },
+        },
+        m.res,
+        'test-key'
+      );
+      expect(m.statusCode).toBe(200);
+    }
+
+    const third = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ip, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'Hi 3', language: 'en' } },
+      },
+      third.res,
+      'test-key'
+    );
+    expect(third.statusCode).toBe(429);
+    expect(third.body?.code).toBe('RATE_LIMITED');
   });
 });

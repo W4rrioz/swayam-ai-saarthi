@@ -18,7 +18,7 @@ export interface VercelResponseLike {
 
 export interface RateLimitConfig {
   prefix: string;
-  maxRequests: number;
+  maxRequests: number | (() => number);
   windowMs: number;
   windowStr: `${number} s` | `${number} m` | `${number} h` | `${number} d`;
 }
@@ -32,7 +32,12 @@ export interface RateLimiter {
   checkRateLimit: (identifier: string) => Promise<RateLimitResult>;
 }
 
+const STRICTER_FALLBACK_MAX_PER_MIN = 5;
+const DEFAULT_AI_DAILY_REQUEST_CAP = 3000;
+
 const utf8Encoder = new TextEncoder();
+let ephemeralInstanceSalt: string | null = null;
+let loggedMissingSaltInProd = false;
 
 export function utf8ByteLength(text: string): number {
   return utf8Encoder.encode(text).byteLength;
@@ -60,32 +65,128 @@ export function getHeader(
   return undefined;
 }
 
+export function resolvePositiveIntEnv(
+  envValue: string | undefined,
+  fallback: number,
+  min = 1
+): number {
+  if (!envValue) return fallback;
+  const parsed = Number(envValue.trim());
+  if (!Number.isInteger(parsed) || parsed < min) return fallback;
+  return parsed;
+}
+
+export function isUpstashConfigured(): boolean {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  return Boolean(url && token);
+}
+
+/**
+ * Derives client IP safely:
+ * - On Vercel (`VERCEL` set): uses `x-vercel-forwarded-for`.
+ * - Outside Vercel (or fallback): uses `x-real-ip` by default.
+ * - Trusts first `x-forwarded-for` entry ONLY when `TRUST_PROXY_XFF=true`.
+ */
 export function getClientIp(req: VercelRequestLike): string {
-  const xff = getHeader(req.headers, 'x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
+  const vercelFlag = process.env.VERCEL?.trim().toLowerCase();
+  const isVercel = Boolean(vercelFlag && vercelFlag !== '0' && vercelFlag !== 'false');
+
+  if (isVercel) {
+    const vercelIp = getHeader(req.headers, 'x-vercel-forwarded-for')?.split(',')[0]?.trim();
+    if (vercelIp) return vercelIp;
   }
+
+  if (process.env.TRUST_PROXY_XFF === 'true') {
+    const xff = getHeader(req.headers, 'x-forwarded-for')?.split(',')[0]?.trim();
+    if (xff) return xff;
+  }
+
   const realIp = getHeader(req.headers, 'x-real-ip')?.trim();
   if (realIp) return realIp;
+
   const remote = req.socket?.remoteAddress?.trim();
   if (remote) return remote;
+
   return 'unknown';
 }
 
+function getOrCreateEphemeralSalt(): string {
+  if (!ephemeralInstanceSalt) {
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    ephemeralInstanceSalt = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return ephemeralInstanceSalt;
+}
+
+function getRateLimitSalt(): string {
+  const configured = process.env.RATE_LIMIT_SALT?.trim();
+  if (configured) return configured;
+
+  const isProd =
+    process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
+  if (isProd && !loggedMissingSaltInProd) {
+    loggedMissingSaltInProd = true;
+    console.error(
+      '[swayam] RATE_LIMIT_SALT is missing in production; using an ephemeral per-instance salt.'
+    );
+  }
+  return getOrCreateEphemeralSalt();
+}
+
+/**
+ * Returns a truncated hex HMAC-SHA-256 of the client IP keyed by RATE_LIMIT_SALT
+ * so raw IPs are never persisted or transmitted to external stores.
+ */
+export async function hashClientIp(ip: string): Promise<string> {
+  const salt = getRateLimitSalt();
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    utf8Encoder.encode(salt),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await globalThis.crypto.subtle.sign('HMAC', key, utf8Encoder.encode(ip));
+  const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `ip_${hex.slice(0, 24)}`;
+}
+
+let cachedRedisKey: string | null = null;
+let cachedRedisClient: Redis | null = null;
+
+function getUpstashRedisClient(): Redis | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+
+  const cacheKey = `${url}\0${token}`;
+  if (cachedRedisClient && cachedRedisKey === cacheKey) {
+    return cachedRedisClient;
+  }
+  cachedRedisClient = new Redis({ url, token });
+  cachedRedisKey = cacheKey;
+  return cachedRedisClient;
+}
+
 export function createRateLimiter(config: RateLimitConfig): RateLimiter {
-  // Best-effort in-memory rate limiter for local dev only; on serverless without
-  // Upstash Redis, cold starts and concurrent instances do not share memory.
+  // Best-effort in-memory rate limiter for local dev or fallback when Redis is unavailable.
   const memoryRateStore = new Map<string, number[]>();
   let cachedUpstashKey: string | null = null;
   let cachedUpstashLimiter: Ratelimit | null = null;
 
-  function checkMemoryRateLimit(identifier: string): RateLimitResult {
+  function resolveMaxRequests(): number {
+    return typeof config.maxRequests === 'function' ? config.maxRequests() : config.maxRequests;
+  }
+
+  function checkMemoryRateLimit(identifier: string, limitOverride?: number): RateLimitResult {
+    const limit = Math.max(1, limitOverride ?? resolveMaxRequests());
     const now = Date.now();
     const windowStart = now - config.windowMs;
     const recent = (memoryRateStore.get(identifier) ?? []).filter((ts) => ts > windowStart);
 
-    if (recent.length >= config.maxRequests) {
+    if (recent.length >= limit) {
       memoryRateStore.set(identifier, recent);
       const reset = recent[0] + config.windowMs;
       return { success: false, reset };
@@ -113,15 +214,16 @@ export function createRateLimiter(config: RateLimitConfig): RateLimiter {
     const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
     if (!url || !token) return null;
 
-    const cacheKey = `${url}\0${token}`;
+    const maxRequests = resolveMaxRequests();
+    const cacheKey = `${url}\0${token}\0${config.prefix}\0${maxRequests}\0${config.windowStr}`;
     if (cachedUpstashLimiter && cachedUpstashKey === cacheKey) {
       return cachedUpstashLimiter;
     }
 
-    const redis = new Redis({ url, token });
+    const redis = getUpstashRedisClient() ?? new Redis({ url, token });
     cachedUpstashLimiter = new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(config.maxRequests, config.windowStr),
+      limiter: Ratelimit.slidingWindow(maxRequests, config.windowStr),
       prefix: config.prefix,
     });
     cachedUpstashKey = cacheKey;
@@ -136,7 +238,9 @@ export function createRateLimiter(config: RateLimitConfig): RateLimiter {
           const res = await upstash.limit(identifier);
           return { success: res.success, reset: res.reset };
         } catch {
-          // Fall back to in-memory limiter if Upstash is temporarily unreachable
+          // If Upstash fails at runtime, fall back to a stricter 5 req/min in-memory limit.
+          const stricterCap = Math.min(resolveMaxRequests(), STRICTER_FALLBACK_MAX_PER_MIN);
+          return checkMemoryRateLimit(identifier, stricterCap);
         }
       }
       return checkMemoryRateLimit(identifier);
@@ -147,10 +251,25 @@ export function createRateLimiter(config: RateLimitConfig): RateLimiter {
 export async function enforceRateLimit(
   req: VercelRequestLike,
   res: VercelResponseLike,
-  limiter: RateLimiter
+  limiter: RateLimiter,
+  options?: { requireDistributedInProd?: boolean }
 ): Promise<boolean> {
+  if (
+    options?.requireDistributedInProd &&
+    process.env.VERCEL_ENV === 'production' &&
+    !isUpstashConfigured() &&
+    process.env.ALLOW_IN_MEMORY_RATE_LIMIT !== 'true'
+  ) {
+    res.status(503).json({
+      error: 'AI rate-limiting service is not configured on the server.',
+      code: 'SERVICE_MISCONFIGURED',
+    });
+    return false;
+  }
+
   const clientIp = getClientIp(req);
-  const rate = await limiter.checkRateLimit(clientIp);
+  const hashedIp = await hashClientIp(clientIp);
+  const rate = await limiter.checkRateLimit(hashedIp);
   if (rate.success) return true;
 
   const retryAfterSeconds = Math.max(1, Math.ceil((rate.reset - Date.now()) / 1000));
@@ -160,6 +279,84 @@ export async function enforceRateLimit(
     code: 'RATE_LIMITED',
   });
   return false;
+}
+
+const memoryDailyCounters = new Map<string, number>();
+
+export function secondsUntilNextUtcMidnight(nowMs = Date.now()): number {
+  const now = new Date(nowMs);
+  const nextMidnight = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(1, Math.ceil((nextMidnight - nowMs) / 1000));
+}
+
+/**
+ * Enforces a global daily request ceiling across all users using an Upstash UTC-date counter
+ * (`AI_DAILY_REQUEST_CAP`, default 3000), returning 429 RATE_LIMITED until next UTC midnight.
+ */
+export async function enforceDailyAiCap(res: VercelResponseLike): Promise<boolean> {
+  const cap = resolvePositiveIntEnv(
+    process.env.AI_DAILY_REQUEST_CAP,
+    DEFAULT_AI_DAILY_REQUEST_CAP,
+    0
+  );
+  const utcDay = new Date().toISOString().slice(0, 10);
+  const counterKey = `swayam:ai:daily:${utcDay}`;
+
+  let currentCount: number | null = null;
+  const redis = getUpstashRedisClient();
+  if (redis) {
+    try {
+      currentCount = await redis.incr(counterKey);
+      if (currentCount === 1) {
+        await redis.expire(counterKey, 90_000).catch(() => {});
+      }
+    } catch {
+      currentCount = null;
+    }
+  }
+
+  if (currentCount === null) {
+    // Clean stale UTC-day keys from memory cache
+    for (const key of memoryDailyCounters.keys()) {
+      if (key !== counterKey) memoryDailyCounters.delete(key);
+    }
+    const prev = memoryDailyCounters.get(counterKey) ?? 0;
+    currentCount = prev + 1;
+    memoryDailyCounters.set(counterKey, currentCount);
+  }
+
+  if (currentCount > cap) {
+    const retryAfter = secondsUntilNextUtcMidnight();
+    res.setHeader('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error:
+        'Sarthi has reached its daily shared AI capacity for today. Please try again tomorrow, or keep using offline chapter notes and quizzes.',
+      code: 'RATE_LIMITED',
+    });
+    return false;
+  }
+
+  return true;
+}
+
+export function requireJsonContentType(req: VercelRequestLike, res: VercelResponseLike): boolean {
+  const contentType = getHeader(req.headers, 'content-type') ?? '';
+  if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(contentType.trim())) {
+    res.status(415).json({
+      error: 'Unsupported Media Type. Content-Type must be application/json.',
+      code: 'INVALID_INPUT',
+    });
+    return false;
+  }
+  return true;
 }
 
 export function parseJsonRequestBody(
