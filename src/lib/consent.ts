@@ -7,7 +7,7 @@ import {
 // Bump CONSENT_VERSION whenever the consent disclosure copy changes so learners are asked again.
 export const CONSENT_VERSION = 1;
 
-// {{OWNER: parental consent approach, lawyer to advise before 13 May 2027}}
+// OWNER: verifiable parental consent approach, lawyer to advise before 13 May 2027 (see docs/OWNER_ACTIONS.md)
 const AI_CONSENT_DECLINED_SESSION_KEY = 'swayam-ai-consent-declined';
 
 export interface AiConsentRecord {

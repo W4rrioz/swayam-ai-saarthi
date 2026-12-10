@@ -2,13 +2,13 @@
 
 This document tracks every business, legal, operational, and third-party decision that cannot be automated in code and must be completed by the repository owner before a public release to Indian school students (ages 13–18).
 
-Related code placeholders can be listed anytime via:
+Related code placeholders and empty `OWNER_CONFIG` fields can be checked anytime via:
 
 ```bash
 npm run legal:check
 ```
 
-Run `npm run legal:check -- --strict` once every item below is filled in.
+To launch into production: fill all fields in `src/config/owner.ts` (`OWNER_CONFIG`) and resolve any remaining placeholders, then `prebuild` (`npm run build`) and `npm run legal:check -- --if-production` / `--strict` will pass and generate `public/.well-known/security.txt`.
 
 ---
 
@@ -33,13 +33,13 @@ Run `npm run legal:check -- --strict` once every item below is filled in.
   - *Why:* Currently `README.md` states all rights reserved with no `LICENSE` file; open-source or public deployment needs a clear `LICENSE`, and operating a minor-facing service through a registered organisation limits personal liability and simplifies statutory registrations.
 
 - **(f) Engage an Indian lawyer to review `/privacy`, `/terms`, and the parental-consent approach before 13 May 2027**
-  - *Why:* Digital Personal Data Protection Act (DPDPA) obligations around verifiable parental consent and minor data practices are time-sensitive ahead of May 2027. Have qualified Indian counsel review `src/pages/PrivacyPage.tsx`, `src/pages/TermsPage.tsx`, and the `ConsentVerificationProvider` design in `src/lib/consent.ts`. (`{{OWNER: parental consent approach, lawyer to advise before 13 May 2027}}`, `{{OWNER: governing law and liability wording, lawyer to draft}}`)
+  - *Why:* Digital Personal Data Protection Act (DPDPA) obligations around verifiable parental consent and minor data practices are time-sensitive ahead of May 2027. Have qualified Indian counsel review `src/pages/PrivacyPage.tsx`, `src/pages/TermsPage.tsx`, and the `ConsentVerificationProvider` design in `src/lib/consent.ts` (`// OWNER: verifiable parental consent approach, lawyer to advise before 13 May 2027`), and draft governing law / liability wording for `OWNER_CONFIG.governingLaw` in `src/config/owner.ts`.
 
 - **(g) Verify helpline numbers and availability before every release**
   - *Why:* Student distress routing in `shared/safety.ts`, `src/components/SupportCard.tsx`, and `src/pages/HelpPage.tsx` displays `14416`, `1800-891-4416`, `1098`, and `112`. Helpline numbers and hours must be verified directly before every release so minors never get disconnected numbers.
 
-- **(h) Fill in grievance, owner, and security contact placeholders**
-  - *Why:* `{{OWNER: grievance officer name, email, response time}}` (`src/pages/PrivacyPage.tsx`), `{{OWNER: name}}` (`README.md`), and `{{OWNER: security contact email}}` / `{{OWNER: production domain}}` (`SECURITY.md`, `public/.well-known/security.txt`) must hold working owner contacts before public use.
+- **(h) Fill `src/config/owner.ts` (`OWNER_CONFIG`) with owner, grievance, domain, and security contacts**
+  - *Why:* Leave `src/config/owner.ts` empty during development (the UI shows neutral pre-launch fallbacks and skips `security.txt`), and fill `ownerName`, `grievanceName`, `grievanceEmail`, `grievanceResponseTime`, `securityEmail`, `productionDomain`, and `governingLaw` before launch. Production builds (`VERCEL_ENV=production` or `CI_STRICT_LEGAL=true`) fail until all `OWNER_CONFIG` fields are filled and `public/.well-known/security.txt` can be generated at build time.
 
 - **(i) Provision the Upstash Redis database and configure production environment variables**
   - *Why:* In `VERCEL_ENV=production`, `/api/gemini` refuses requests with `503 SERVICE_MISCONFIGURED` unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured (or `ALLOW_IN_MEMORY_RATE_LIMIT=true` is intentionally opted in). Configure `RATE_LIMIT_SALT` (strong random 32+ byte secret), `GEMINI_API_KEY`, `AI_ENABLED`, `AI_DAILY_REQUEST_CAP`, `AI_DAILY_PER_IP_CAP` (raise if schools/cyber cafés share IPs), and `AI_RATE_LIMIT_PER_MIN` in Vercel Project Settings.

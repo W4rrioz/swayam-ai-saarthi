@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Shield } from 'lucide-react';
+import { OWNER_CONFIG, type OwnerConfig } from '../config/owner';
 import { CONSENT_VERSION } from '../lib/consent';
 import { t } from '../lib/i18n';
 import { STORAGE_KEYS } from '../lib/storage';
@@ -7,9 +8,20 @@ import { useAppLanguage } from '../lib/useLanguage';
 
 export const PRIVACY_LAST_UPDATED = '2026-12-10';
 
-export default function PrivacyPage() {
+export interface PrivacyPageProps {
+  owner?: OwnerConfig;
+}
+
+// OWNER: verifiable parental consent approach to be confirmed with Indian counsel before 13 May 2027 (see docs/OWNER_ACTIONS.md).
+export default function PrivacyPage({ owner = OWNER_CONFIG }: PrivacyPageProps) {
   const language = useAppLanguage();
   const storageKeyList = Object.values(STORAGE_KEYS);
+
+  const ownerName = owner.ownerName.trim();
+  const grievanceName = owner.grievanceName.trim();
+  const grievanceEmail = owner.grievanceEmail.trim();
+  const grievanceResponseTime = owner.grievanceResponseTime.trim();
+  const hasGrievanceContact = Boolean(grievanceName || grievanceEmail || grievanceResponseTime);
 
   return (
     <div className="container-x py-8 max-w-4xl space-y-6">
@@ -87,16 +99,52 @@ export default function PrivacyPage() {
         <p className="text-sm text-[var(--color-ink-soft)] leading-relaxed">
           {t('privacy.parentsBody', language)}
         </p>
-        <p className="text-xs text-[var(--color-ink-mute)]">
-          {'{{OWNER: parental consent approach, lawyer to advise before 13 May 2027}}'}
-        </p>
       </section>
 
       <section className="panel p-5 sm:p-6 space-y-2">
         <h2 className="type-md">{t('privacy.grievanceTitle', language)}</h2>
-        <p className="text-sm text-[var(--color-ink-soft)]">
-          {'{{OWNER: grievance officer name, email, response time}}'}
-        </p>
+        {hasGrievanceContact || ownerName ? (
+          <div className="text-sm text-[var(--color-ink-soft)] space-y-1">
+            {ownerName && (
+              <p>
+                <span className="font-semibold text-[var(--color-ink)]">
+                  {t('privacy.operatorLabel', language)}{' '}
+                </span>
+                {ownerName}
+              </p>
+            )}
+            {grievanceName && (
+              <p>
+                <span className="font-semibold text-[var(--color-ink)]">
+                  {t('privacy.grievanceNameLabel', language)}{' '}
+                </span>
+                {grievanceName}
+              </p>
+            )}
+            {grievanceEmail && (
+              <p>
+                <span className="font-semibold text-[var(--color-ink)]">
+                  {t('privacy.grievanceEmailLabel', language)}{' '}
+                </span>
+                <a href={`mailto:${grievanceEmail}`} className="underline text-[var(--color-peacock)]">
+                  {grievanceEmail}
+                </a>
+              </p>
+            )}
+            {grievanceResponseTime && (
+              <p>
+                <span className="font-semibold text-[var(--color-ink)]">
+                  {t('privacy.grievanceResponseLabel', language)}{' '}
+                </span>
+                {grievanceResponseTime}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--color-ink-soft)]">
+            {t('privacy.grievancePending', language)}
+          </p>
+        )}
       </section>
     </div>
   );

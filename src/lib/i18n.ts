@@ -2595,6 +2595,14 @@ export const UI_STRINGS = {
     hi: '18 वर्ष से कम आयु के विद्यार्थियों को लाइव AI चालू करने से पहले माता-पिता, अभिभावक या शिक्षक से पूछना चाहिए और अपना नाम, फ़ोन नंबर या स्कूल ID नहीं लिखना चाहिए। अभिभावक सेटिंग्स में कभी भी डेटा देख या हटा सकते हैं।',
   },
   'privacy.grievanceTitle': { en: '8. Contact & Grievance Officer', hi: '8. संपर्क और शिकायत अधिकारी' },
+  'privacy.grievancePending': {
+    en: 'Grievance officer and contact details will be added here before public launch.',
+    hi: 'सार्वजनिक लॉन्च से पहले शिकायत अधिकारी और संपर्क विवरण यहाँ जोड़े जाएँगे।',
+  },
+  'privacy.grievanceNameLabel': { en: 'Grievance Officer:', hi: 'शिकायत अधिकारी:' },
+  'privacy.grievanceEmailLabel': { en: 'Email:', hi: 'ईमेल:' },
+  'privacy.grievanceResponseLabel': { en: 'Response time:', hi: 'प्रतिक्रिया समय:' },
+  'privacy.operatorLabel': { en: 'Operated by:', hi: 'संचालक:' },
   'terms.kicker': { en: 'Terms of Use', hi: 'उपयोग की शर्तें' },
   'terms.title': { en: 'Terms of Use (Template)', hi: 'उपयोग की शर्तें (टेम्पलेट)' },
   'terms.intro': {
@@ -2634,6 +2642,11 @@ export const UI_STRINGS = {
     hi: 'कोई अकाउंट बनाने की आवश्यकता नहीं है। साझा कंप्यूटर विकल्प अस्थायी चैट को केवल उसी टैब तक सीमित रखता है और व्यक्तिगत डिवाइस पर AI डेटा 14 दिनों में स्वतः मिट जाता है।',
   },
   'about.independenceTitle': { en: 'Independent Status', hi: 'स्वतंत्र स्थिति' },
+  'about.ownerHeading': { en: 'Project Operator & Contact', hi: 'परियोजना संचालक और संपर्क' },
+  'about.ownerPending': {
+    en: 'Operator and contact details will be added here before public launch.',
+    hi: 'सार्वजनिक लॉन्च से पहले संचालक और संपर्क विवरण यहाँ जोड़े जाएँगे।',
+  },
   'about.linksHeading': { en: 'Transparency & Support Links', hi: 'पारदर्शिता और सहायता लिंक' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 

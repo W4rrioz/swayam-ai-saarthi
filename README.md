@@ -76,15 +76,15 @@ Available scripts:
 - `npm run build` — typecheck and build production assets + service worker into `dist/`.
 - `npm run preview` — preview production build locally.
 - `node scripts/check-youtube.mjs` — check unique YouTube IDs in `src/data/**` via oEmbed and write `reports/youtube-check.json` without editing data.
-- `npm run legal:check` — list remaining owner-action placeholders (pass `--strict` to exit non-zero until resolved).
+- `npm run legal:check` — scan `src/`, `public/`, `scripts/`, and `src/config/owner.ts` for owner placeholders or empty `OWNER_CONFIG` fields (also runs via `prebuild` with `--if-production`, failing builds only when `VERCEL_ENV=production` or `CI_STRICT_LEGAL=true`).
 
 ## Legal, Safety & Transparency Pages
 
-- `/privacy` — plain-language Privacy Policy template (all `STORAGE_KEYS`, server/AI data flow, IP hashing, parent/guardian notes, `{{OWNER: grievance officer name, email, response time}}`).
-- `/terms` — Terms of Use template (AI limits, non-professional advice disclaimer, sample data notice, `{{OWNER: governing law and liability wording, lawyer to draft}}`).
-- `/about` — independent-project statement and transparency links.
+- `/privacy` — plain-language Privacy Policy template (all `STORAGE_KEYS`, server/AI data flow, IP hashing, parent/guardian notes, reading grievance/operator contacts from `src/config/owner.ts`).
+- `/terms` — Terms of Use template (AI limits, non-professional advice disclaimer, sample data notice, and optional governing-law wording from `src/config/owner.ts`).
+- `/about` — independent-project statement, operator contact section (`src/config/owner.ts`), and transparency links.
 - `/help` — student support and confidential India distress helpline directory (`Tele-MANAS 14416`, `Childline 1098`, `112`).
-- See [docs/OWNER_ACTIONS.md](docs/OWNER_ACTIONS.md) for required pre-launch legal, operational, and environment setup actions.
+- See [docs/OWNER_ACTIONS.md](docs/OWNER_ACTIONS.md) for required pre-launch legal, operational, and environment setup actions. To launch into production, fill every field in `src/config/owner.ts` so `prebuild` generates `public/.well-known/security.txt` and `--if-production` checks pass.
 
 ## Vercel Deployment
 
@@ -94,7 +94,8 @@ Available scripts:
    - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (recommended for distributed per-IP rate limiting across serverless instances).
    - `GEMINI_MODEL` (optional).
 3. Ensure a spending cap and API key restrictions are set in Google Cloud / Google AI Studio before publishing.
-4. Deploy (`vercel.json` handles `/api/*` routing alongside SPA rewrites and excludes `/sw.js`, `/registerSW.js`, `/workbox-*.js`, `/manifest.webmanifest`, `/offline.html`, and `/favicon.svg`).
+4. Ensure all fields in `src/config/owner.ts` (`OWNER_CONFIG`) are filled before setting `VERCEL_ENV=production` (`prebuild` enforces `check-placeholders.mjs --if-production` and generates `public/.well-known/security.txt`).
+5. Deploy (`vercel.json` handles `/api/*` routing alongside SPA rewrites and excludes `/sw.js`, `/registerSW.js`, `/workbox-*.js`, `/manifest.webmanifest`, `/offline.html`, `/theme-init.js`, `/.well-known/*`, and `/favicon.svg`).
 
 ## Security & Trust Notes
 
@@ -107,4 +108,4 @@ Available scripts:
 ## License & Ownership
 
 - **License:** No license has been chosen yet. All rights are reserved by the repository owner until an explicit `LICENSE` file is added.
-- **Owner:** {{OWNER: name}}
+- **Owner:** Fill `ownerName` in `src/config/owner.ts` before launch (`{{OWNER: name}}`).

@@ -4,8 +4,8 @@ Thank you for helping keep **स्वYAM** and its student learners safe.
 
 ## Reporting a Vulnerability
 
-- **Contact:** {{OWNER: security contact email and response window}}
-- Look also at `/.well-known/security.txt`.
+- **Contact:** Security contact details are configured in `src/config/owner.ts` and will be added here and at `/.well-known/security.txt` before public launch.
+- Look also at `/.well-known/security.txt` once generated for a configured deployment.
 - Please do **not** open public GitHub issues for suspected security vulnerabilities before giving maintainers time to investigate.
 
 ## Guidelines for Reporters
