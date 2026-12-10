@@ -21,7 +21,8 @@ export default function AiErrorBanner({
   if (!error) return null;
 
   const lang = language ?? loadPreferences().language;
-  const isInfo = error.code === 'NO_KEY' || error.code === 'AI_DISABLED';
+  const isInfo =
+    error.code === 'NO_KEY' || error.code === 'AI_DISABLED' || error.code === 'CONSENT_REQUIRED';
   const message = getFriendlyAiErrorMessage(error);
 
   return (

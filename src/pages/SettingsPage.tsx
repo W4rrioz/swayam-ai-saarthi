@@ -11,17 +11,24 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode, ThemeMode } from '../types/app';
+import {
+  consentGate,
+  withdrawAiConsent,
+  type AiConsentStatus,
+} from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   MAX_BACKUP_FILE_BYTES,
   applyLearnerBackup,
   countLearnerSessionKeys,
   exportLearnerBackup,
+  isSharedComputerMode,
   loadPreferences,
   loadProgress,
   parseLearnerBackup,
   resetLearnerSession,
   savePreferences,
+  setSharedComputerMode,
   type LearnerBackupData,
 } from '../lib/storage';
 import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
@@ -29,6 +36,9 @@ import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/
 export default function SettingsPage() {
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
   const [progress, setProgress] = useState(() => loadProgress());
+  const [sharedDevice, setSharedDevice] = useState<boolean>(() => isSharedComputerMode());
+  const [consentStatus, setConsentStatus] = useState<AiConsentStatus>(() => consentGate.getStatus());
+  const [consentWithdrawnDone, setConsentWithdrawnDone] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
@@ -46,6 +56,8 @@ export default function SettingsPage() {
       const latest = loadPreferences();
       setPrefs(latest);
       setProgress(loadProgress());
+      setSharedDevice(isSharedComputerMode());
+      setConsentStatus(consentGate.getStatus());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -60,12 +72,28 @@ export default function SettingsPage() {
     setPrefs(next);
   };
 
+  const handleToggleSharedDevice = () => {
+    const next = !sharedDevice;
+    setSharedComputerMode(next);
+    setSharedDevice(next);
+    setConsentStatus(consentGate.getStatus());
+  };
+
+  const handleWithdrawAiConsent = () => {
+    withdrawAiConsent();
+    setConsentStatus(consentGate.getStatus());
+    setConsentWithdrawnDone(true);
+  };
+
   const handleResetProgress = () => {
     resetLearnerSession();
     setConfirmReset(false);
     setResetDone(true);
+    setConsentWithdrawnDone(false);
     setPendingImport(null);
     setBackupNotice(null);
+    setSharedDevice(isSharedComputerMode());
+    setConsentStatus(consentGate.getStatus());
     setProgress(loadProgress());
   };
 
@@ -406,6 +434,66 @@ export default function SettingsPage() {
               {t('settings.storedLocallyPart2', lang)} <code>sessionStorage</code>{' '}
               {t('settings.storedLocallyPart3', lang)}
             </p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2 pt-2">
+          <div className="tonal p-4 space-y-2.5 flex flex-col justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+                  {t('settings.sharedDeviceHeading', lang)}
+                </h3>
+                <span className="chip text-[11px]">
+                  {sharedDevice
+                    ? t('settings.sharedYesBadge', lang)
+                    : t('settings.sharedNoBadge', lang)}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+                {t('settings.sharedDeviceDesc', lang)}
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={handleToggleSharedDevice}
+                className="btn-ghost py-1.5 px-3 text-xs"
+              >
+                {sharedDevice
+                  ? t('settings.sharedToggleToNo', lang)
+                  : t('settings.sharedToggleToYes', lang)}
+              </button>
+            </div>
+          </div>
+
+          <div className="tonal p-4 space-y-2.5 flex flex-col justify-between">
+            <div className="space-y-1">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+                {t('settings.aiConsentHeading', lang)}
+              </h3>
+              <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+                {consentStatus.granted
+                  ? t('settings.aiConsentActive', lang, { version: consentStatus.requiredVersion })
+                  : t('settings.aiConsentInactive', lang)}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!consentStatus.granted}
+                onClick={handleWithdrawAiConsent}
+                className="btn-ghost py-1.5 px-3 text-xs disabled:opacity-50"
+              >
+                {t('settings.withdrawConsentBtn', lang)}
+              </button>
+              {consentWithdrawnDone && (
+                <p className="text-xs text-[var(--color-emeraldx-500)] flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  {t('settings.withdrawConsentDone', lang)}
+                </p>
+              )}
+            </div>
           </div>
         </div>
 

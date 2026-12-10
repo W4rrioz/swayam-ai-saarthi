@@ -21,6 +21,7 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
@@ -32,12 +33,15 @@ import { COURSES } from '../data/courses';
 import {
   AiError,
   buildCoachPlan,
+  buildFallbackCoachPlan,
   checkServerAiAvailable,
   extractMarksheetFromImage,
   getFriendlyAiErrorMessage,
   isAiError,
   isLiveAiAvailable,
 } from '../lib/ai';
+import { detectPayloadCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t, type UiStringKey } from '../lib/i18n';
 import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
 import {
@@ -173,6 +177,8 @@ export function CoachPage() {
   const [generating, setGenerating] = useState<boolean>(false);
   const [planError, setPlanError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
+  const [pendingConsentAction, setPendingConsentAction] = useState<'plan' | 'ocr' | null>(null);
   const [activeTab, setActiveTab] = useState<CoachTabId>('overview');
 
   const extractAbortRef = useRef<AbortController | null>(null);
@@ -217,6 +223,11 @@ export function CoachPage() {
 
   const handleRequestMarksheetUpload = () => {
     if (extracting) return;
+    if (!hasValidAiConsent()) {
+      setPendingConsentAction('ocr');
+      setShowConsentGate(true);
+      return;
+    }
     if (hasImageUploadConsent()) {
       setOcrConsentGiven(true);
       marksheetInputRef.current?.click();
@@ -346,6 +357,14 @@ export function CoachPage() {
     };
 
     saveCoachProfile(profile);
+
+    if (detectPayloadCrisis('coach-plan', profile) !== 'high' && !hasValidAiConsent()) {
+      planAbortRef.current = null;
+      setGenerating(false);
+      setPendingConsentAction('plan');
+      setShowConsentGate(true);
+      return;
+    }
 
     try {
       const result = await buildCoachPlan(profile, { signal: controller.signal });
@@ -686,6 +705,27 @@ export function CoachPage() {
                 </div>
               </div>
 
+              {showConsentGate && pendingConsentAction === 'ocr' && (
+                <AiConsentGatePanel
+                  language={language}
+                  compact
+                  onGranted={() => {
+                    setShowConsentGate(false);
+                    setPendingConsentAction(null);
+                    if (hasImageUploadConsent()) {
+                      setOcrConsentGiven(true);
+                      marksheetInputRef.current?.click();
+                    } else {
+                      setShowOcrConsentModal(true);
+                    }
+                  }}
+                  onDeclineOffline={() => {
+                    setShowConsentGate(false);
+                    setPendingConsentAction(null);
+                  }}
+                />
+              )}
+
               {showOcrConsentModal && !ocrConsentGiven && (
                 <ImageUploadConsentPanel
                   purpose="marksheet"
@@ -910,6 +950,31 @@ export function CoachPage() {
                 </div>
               </div>
 
+              {showConsentGate && pendingConsentAction === 'plan' && (
+                <AiConsentGatePanel
+                  language={language}
+                  compact
+                  onGranted={() => {
+                    setShowConsentGate(false);
+                    setPendingConsentAction(null);
+                    void handleGeneratePlan();
+                  }}
+                  onDeclineOffline={() => {
+                    setShowConsentGate(false);
+                    setPendingConsentAction(null);
+                    const offlineProfile = loadCoachProfile();
+                    if (offlineProfile) {
+                      const offlinePlan = buildFallbackCoachPlan(offlineProfile);
+                      saveCoachPlan(offlinePlan);
+                      setPlan(offlinePlan);
+                      setUsedFallback(true);
+                      setShowWizard(false);
+                      setActiveTab('overview');
+                      setQuizAnswers({});
+                    }
+                  }}
+                />
+              )}
               {supportText && <SupportCard language={language} customText={supportText} />}
               <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 

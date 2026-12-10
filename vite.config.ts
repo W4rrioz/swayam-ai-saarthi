@@ -207,8 +207,8 @@ export default defineConfig(({ mode }) => {
       manifest: false,
       includeAssets: ['favicon.svg', 'offline.html', 'manifest.webmanifest'],
       workbox: {
-        // Precache only the app shell; includeAssets adds favicon, offline page, and manifest.
-        globPatterns: ['index.html', 'assets/index-*.{js,css}'],
+        // Precache app shell and self-hosted fonts; includeAssets adds favicon, offline page, and manifest.
+        globPatterns: ['index.html', 'assets/index-*.{js,css}', 'assets/*.woff2'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
         cleanupOutdatedCaches: true,

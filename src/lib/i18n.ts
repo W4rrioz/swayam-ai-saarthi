@@ -535,8 +535,8 @@ export const UI_STRINGS = {
     hi: 'अभी {records} स्थानीय रिकॉर्ड सहेजे हैं ({courses} कोर्स, {lessons} पूरे पाठ, {badges} बैज)। थीम, भाषा और सुगम्यता सेटिंग्स सुरक्षित रहेंगी।',
   },
   'settings.resetButton': {
-    en: 'Reset all learning progress',
-    hi: 'सारी अध्ययन प्रगति रीसेट करें',
+    en: 'Clear everything on this device',
+    hi: 'इस डिवाइस से सब कुछ साफ़ करें',
   },
   'settings.resetConfirmTitle': {
     en: 'Are you sure you want to clear all learning progress?',
@@ -2448,6 +2448,90 @@ export const UI_STRINGS = {
   'help.disclaimerNote': {
     en: 'स्वYAM is an educational study companion and is not an emergency medical or counselling service. Call 112 in immediate danger.',
     hi: 'स्वYAM केवल एक पढ़ाई सहायक ऐप है और यह आपातकालीन चिकित्सा या काउंसलिंग सेवा नहीं है। तुरंत खतरे में 112 पर कॉल करें।',
+  },
+  'chat.clearChats': {
+    en: 'Clear my chats',
+    hi: 'मेरी चैट मिटाएँ',
+  },
+  'coach.ocrRedactTip': {
+    en: 'Privacy tip: Hide or crop out your full name, roll number, and school name before uploading if you can.',
+    hi: 'गोपनीयता सुझाव: हो सके तो अपलोड करने से पहले अपना पूरा नाम, रोल नंबर और स्कूल का नाम छिपा लें या क्रॉप कर दें।',
+  },
+  'aiConsent.title': {
+    en: 'Before using Sarthi Live AI',
+    hi: 'सारथी लाइव AI उपयोग करने से पहले',
+  },
+  'aiConsent.whatSent': {
+    en: 'What is sent: Your question (and a photo only if you choose one) goes to our server and then to Google’s AI service to write an answer. We do not save your questions on our server.',
+    hi: 'क्या भेजा जाता है: उत्तर बनाने के लिए आपका प्रश्न (और यदि आप चुनें तो केवल वह फ़ोटो) हमारे सर्वर और फिर Google की AI सेवा पर जाता है। हम आपके प्रश्न सर्वर पर सहेजते नहीं हैं।',
+  },
+  'aiConsent.doNotType': {
+    en: 'Please do not type your full name, phone number, home address, school ID, or secrets. Ask a parent, guardian, or teacher if you are unsure.',
+    hi: 'कृपया अपना पूरा नाम, फ़ोन नंबर, घर का पता, स्कूल ID या कोई गोपनीय जानकारी न लिखें। यदि आप सुनिश्चित नहीं हैं तो माता-पिता, अभिभावक या शिक्षक से पूछें।',
+  },
+  'aiConsent.sharedQuestion': {
+    en: 'Are you using a shared computer (cyber café, school lab, or library)?',
+    hi: 'क्या आप किसी साझा कंप्यूटर (साइबर कैफ़े, स्कूल लैब या लाइब्रेरी) का उपयोग कर रहे हैं?',
+  },
+  'aiConsent.sharedYes': {
+    en: 'Yes, shared computer (keep chats in this tab only — cleared when closed)',
+    hi: 'हाँ, साझा कंप्यूटर (चैट केवल इसी टैब में रखें — बंद करते ही मिट जाए)',
+  },
+  'aiConsent.sharedNo': {
+    en: 'No, my own device (expire saved AI chats automatically after 14 days)',
+    hi: 'नहीं, मेरा अपना डिवाइस (सहेजी गई AI चैट 14 दिनों में स्वतः हट जाएँ)',
+  },
+  'aiConsent.acceptBtn': {
+    en: 'I understand, turn on AI',
+    hi: 'मैं समझ गया/गई, AI चालू करें',
+  },
+  'aiConsent.declineBtn': {
+    en: 'No thanks, use offline mode',
+    hi: 'नहीं धन्यवाद, ऑफ़लाइन मोड चुनें',
+  },
+  'settings.sharedDeviceHeading': {
+    en: 'Shared Computer vs. Personal Device',
+    hi: 'साझा कंप्यूटर बनाम व्यक्तिगत डिवाइस',
+  },
+  'settings.sharedDeviceDesc': {
+    en: 'Choose how AI chats and generated study plans stay on this browser. On shared devices, data uses sessionStorage only and disappears when the tab closes; on personal devices, AI chats and AI-generated packs/plans expire automatically after 14 days.',
+    hi: 'चुनें कि AI चैट और बनी हुई अध्ययन योजनाएँ इस ब्राउज़र में कैसे रहेंगी। साझा कंप्यूटर पर डेटा केवल sessionStorage में रहता है और टैब बंद होते ही मिट जाता है; व्यक्तिगत डिवाइस पर यह 14 दिनों बाद स्वतः हट जाता है।',
+  },
+  'settings.sharedYesBadge': {
+    en: 'Shared computer mode active (sessionStorage only)',
+    hi: 'साझा कंप्यूटर मोड सक्रिय (केवल sessionStorage)',
+  },
+  'settings.sharedNoBadge': {
+    en: 'Personal device mode (14-day localStorage auto-expiry)',
+    hi: 'व्यक्तिगत डिवाइस मोड (14-दिन में स्वतः समाप्ति)',
+  },
+  'settings.sharedToggleToYes': {
+    en: 'Switch to shared computer (this tab only)',
+    hi: 'साझा कंप्यूटर मोड चुनें (केवल यह टैब)',
+  },
+  'settings.sharedToggleToNo': {
+    en: 'Switch to personal device (14-day limit)',
+    hi: 'व्यक्तिगत डिवाइस चुनें (14-दिन सीमा)',
+  },
+  'settings.aiConsentHeading': {
+    en: 'Live AI Permission',
+    hi: 'लाइव AI अनुमति',
+  },
+  'settings.aiConsentActive': {
+    en: 'Live AI notice accepted on this browser (version {version}).',
+    hi: 'इस ब्राउज़र में लाइव AI सूचना स्वीकार की गई है (संस्करण {version})।',
+  },
+  'settings.aiConsentInactive': {
+    en: 'Live AI is currently paused until you accept the AI notice before asking.',
+    hi: 'जब तक आप पूछने से पहले AI सूचना स्वीकार नहीं करते, लाइव AI रुका हुआ है।',
+  },
+  'settings.withdrawConsentBtn': {
+    en: 'Withdraw AI consent',
+    hi: 'AI अनुमति वापस लें',
+  },
+  'settings.withdrawConsentDone': {
+    en: 'AI consent withdrawn and saved Sarthi chats cleared.',
+    hi: 'AI अनुमति वापस ले ली गई है और सहेजी गई सारथी चैट मिटा दी गई हैं।',
   },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 

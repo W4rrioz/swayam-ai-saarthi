@@ -30,6 +30,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
@@ -51,6 +52,8 @@ import {
   isAiError,
   isLiveAiAvailable,
 } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   loadMentorPlan,
@@ -279,6 +282,9 @@ export function MentorDetailPage() {
   const [askingMentor, setAskingMentor] = useState<boolean>(false);
   const [mentorError, setMentorError] = useState<AiError | null>(null);
   const [mentorSupportText, setMentorSupportText] = useState<string | null>(null);
+  const [showPlanConsentGate, setShowPlanConsentGate] = useState<boolean>(false);
+  const [showMentorConsentGate, setShowMentorConsentGate] = useState<boolean>(false);
+  const [pendingMentorQuestion, setPendingMentorQuestion] = useState<string | null>(null);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -413,7 +419,7 @@ export function MentorDetailPage() {
       setHighlightedTopic(null);
     }
 
-    if (autoFetchedCustomSlugsRef.current.has(slug)) {
+    if (autoFetchedCustomSlugsRef.current.has(slug) || (!hasValidAiConsent() && detectCrisis(targetGoal ?? '') !== 'high')) {
       saveMentorPlan(slug, starter);
       setGeneratingPlan(false);
       return;
@@ -543,6 +549,11 @@ export function MentorDetailPage() {
   const handleGenerateCustomRoadmap = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (generatingPlan) return;
+    if (detectCrisis(goal) !== 'high' && !hasValidAiConsent()) {
+      setShowPlanConsentGate(true);
+      setPlanError(null);
+      return;
+    }
     planAbortRef.current?.abort();
     const controller = new AbortController();
     planAbortRef.current = controller;
@@ -667,6 +678,13 @@ export function MentorDetailPage() {
     async (rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed || !activeModule || askingMentor) return;
+
+      if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+        setPendingMentorQuestion(trimmed);
+        setShowMentorConsentGate(true);
+        setMentorError(null);
+        return;
+      }
 
       mentorAbortRef.current?.abort();
       const controller = new AbortController();
@@ -976,6 +994,17 @@ export function MentorDetailPage() {
             </div>
           )}
 
+          {showPlanConsentGate && (
+            <AiConsentGatePanel
+              language={language}
+              compact
+              onGranted={() => {
+                setShowPlanConsentGate(false);
+                void handleGenerateCustomRoadmap();
+              }}
+              onDeclineOffline={() => setShowPlanConsentGate(false)}
+            />
+          )}
           {planSupportText && <SupportCard language={language} customText={planSupportText} compact />}
           <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
 
@@ -1583,7 +1612,25 @@ export function MentorDetailPage() {
                     })}
                   </h3>
                 </div>
-                <span className="datum">{t('mentorDetail.guidesWithHints', language)}</span>
+                <div className="flex items-center gap-2">
+                  {(chatsByModule[activeModIdx] ?? []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCancelMentor();
+                        stopSpeaking();
+                        setSpeakingId(null);
+                        setMentorError(null);
+                        setMentorSupportText(null);
+                        setChatsByModule((prev) => ({ ...prev, [activeModIdx]: [] }));
+                      }}
+                      className="btn-ghost !py-1 !px-2.5 !text-xs"
+                    >
+                      {t('chat.clearChats', language)}
+                    </button>
+                  )}
+                  <span className="datum">{t('mentorDetail.guidesWithHints', language)}</span>
+                </div>
               </div>
 
               {moduleQuickPrompts.length > 0 && (
@@ -1676,6 +1723,24 @@ export function MentorDetailPage() {
                 )}
               </div>
 
+              {showMentorConsentGate && (
+                <AiConsentGatePanel
+                  language={language}
+                  compact
+                  onGranted={() => {
+                    setShowMentorConsentGate(false);
+                    const nextQ = pendingMentorQuestion;
+                    setPendingMentorQuestion(null);
+                    if (nextQ) {
+                      void sendToSocraticMentor(nextQ);
+                    }
+                  }}
+                  onDeclineOffline={() => {
+                    setShowMentorConsentGate(false);
+                    setPendingMentorQuestion(null);
+                  }}
+                />
+              )}
               {mentorSupportText && <SupportCard language={language} customText={mentorSupportText} compact />}
               <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} language={language} />
 

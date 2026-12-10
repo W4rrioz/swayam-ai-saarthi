@@ -478,4 +478,85 @@ describe('api/gemini handleGeminiRequest', () => {
     expect(third.statusCode).toBe(429);
     expect(third.body?.code).toBe('RATE_LIMITED');
   });
+
+  it('never logs prompts, images, history, or raw client IPs to console.* during success or error paths', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const secretQuestion = 'PRIVATE_STUDENT_QUESTION_9911';
+    const secretHistory = 'PRIVATE_HISTORY_TURN_8822';
+    const secretIp = '203.0.113.177';
+    const validPng = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2));
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Safe answer.' }] } }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: { message: 'Upstream fail' } }), { status: 500 })
+        )
+    );
+
+    const chatMock = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': secretIp, 'content-type': 'application/json' },
+        body: {
+          action: 'chat',
+          payload: {
+            question: secretQuestion,
+            language: 'en',
+            history: [{ role: 'user', text: secretHistory }],
+          },
+        },
+      },
+      chatMock.res,
+      'test-key'
+    );
+    expect(chatMock.statusCode).toBe(200);
+
+    const imgMock = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': secretIp, 'content-type': 'application/json' },
+        body: {
+          action: 'marksheet',
+          payload: { image: { mimeType: 'image/png', data: validPng } },
+        },
+      },
+      imgMock.res,
+      'test-key'
+    );
+    expect(imgMock.statusCode).toBe(502);
+
+    const allConsoleOutput = [
+      ...logSpy.mock.calls,
+      ...infoSpy.mock.calls,
+      ...warnSpy.mock.calls,
+      ...errSpy.mock.calls,
+    ]
+      .flat()
+      .map(String)
+      .join(' ');
+
+    expect(allConsoleOutput).not.toContain(secretQuestion);
+    expect(allConsoleOutput).not.toContain(secretHistory);
+    expect(allConsoleOutput).not.toContain(validPng);
+    expect(allConsoleOutput).not.toContain(secretIp);
+
+    logSpy.mockRestore();
+    infoSpy.mockRestore();
+    warnSpy.mockRestore();
+    errSpy.mockRestore();
+  });
 });

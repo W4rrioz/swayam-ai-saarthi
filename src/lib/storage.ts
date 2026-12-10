@@ -39,12 +39,16 @@ export const STORAGE_KEYS = {
   MENTOR_PLANS: 'swayam-mentor-plans',
   MENTOR_PROGRESS: 'swayam-mentor-progress',
   SARTHI_CHAT: 'swayam-sarthi-chat',
+  AI_CONSENT: 'swayam-ai-consent',
+  SHARED_DEVICE: 'swayam-shared-device',
+  AI_SAVED_AT: 'swayam-ai-saved-at',
   HELPER_COUNT: 'swyam.helper.count',
   HELPER_DAY: 'swyam.helper.day',
 } as const;
 
 export const CURRENT_STORAGE_SCHEMA_VERSION = 3;
 export const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
+export const AI_DATA_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 const EXACT_LEARNER_KEYS = new Set<string>([
   STORAGE_KEYS.PROGRESS,
@@ -1412,12 +1416,207 @@ export function saveLastChapterId(chapterId: string): void {
   localStorage.setItem(STORAGE_KEYS.MY_CLASS_LAST, chapterId);
 }
 
+function isAiDerivedKey(key: string): boolean {
+  return (
+    key === STORAGE_KEYS.SARTHI_CHAT ||
+    key === STORAGE_KEYS.COACH_PLAN ||
+    key === STORAGE_KEYS.MENTOR_PLANS ||
+    key.startsWith(STORAGE_KEYS.CLASS_PACK_PREFIX)
+  );
+}
+
+export function isSharedComputerMode(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    if (sessionStorage.getItem(STORAGE_KEYS.SHARED_DEVICE) === 'yes') {
+      return true;
+    }
+    if (localStorage.getItem(STORAGE_KEYS.SHARED_DEVICE) === 'no') {
+      return false;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+export function hasAnsweredSharedComputerQuestion(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    if (sessionStorage.getItem(STORAGE_KEYS.SHARED_DEVICE) === 'yes') return true;
+    const saved = localStorage.getItem(STORAGE_KEYS.SHARED_DEVICE);
+    return saved === 'no';
+  } catch {
+    return false;
+  }
+}
+
+function readAiSavedAtMap(): Record<string, number> {
+  if (!isBrowser()) return {};
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.AI_SAVED_AT);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeAiSavedAtMap(map: Record<string, number>): void {
+  if (!isBrowser()) return;
+  try {
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.AI_SAVED_AT);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.AI_SAVED_AT, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getAiDataSavedAt(key: string): number | null {
+  const map = readAiSavedAtMap();
+  return typeof map[key] === 'number' ? map[key] : null;
+}
+
+export function setSharedComputerMode(shared: boolean): void {
+  if (!isBrowser()) return;
+  try {
+    if (shared) {
+      sessionStorage.setItem(STORAGE_KEYS.SHARED_DEVICE, 'yes');
+      localStorage.removeItem(STORAGE_KEYS.SHARED_DEVICE);
+
+      // Move any existing AI chat / AI-derived keys & consent to sessionStorage so nothing remains on disk.
+      const localKeys = Object.keys(localStorage);
+      for (const k of localKeys) {
+        if (isAiDerivedKey(k) || k === STORAGE_KEYS.AI_CONSENT) {
+          const val = localStorage.getItem(k);
+          if (val !== null && sessionStorage.getItem(k) === null) {
+            sessionStorage.setItem(k, val);
+          }
+          localStorage.removeItem(k);
+        }
+      }
+      localStorage.removeItem(STORAGE_KEYS.AI_SAVED_AT);
+    } else {
+      sessionStorage.removeItem(STORAGE_KEYS.SHARED_DEVICE);
+      localStorage.setItem(STORAGE_KEYS.SHARED_DEVICE, 'no');
+
+      // Move session-held AI items into localStorage with a fresh savedAt if present
+      const now = Date.now();
+      const map = readAiSavedAtMap();
+      for (const k of Object.keys(sessionStorage)) {
+        if (isAiDerivedKey(k) || k === STORAGE_KEYS.AI_CONSENT) {
+          const val = sessionStorage.getItem(k);
+          if (val !== null && localStorage.getItem(k) === null) {
+            localStorage.setItem(k, val);
+            if (isAiDerivedKey(k)) {
+              map[k] = now;
+            }
+          }
+          sessionStorage.removeItem(k);
+        }
+      }
+      writeAiSavedAtMap(map);
+    }
+    window.dispatchEvent(new CustomEvent('swayam:storage-updated', { detail: { key: 'shared-device' } }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function purgeExpiredAiData(nowMs = Date.now()): number {
+  if (!isBrowser() || isSharedComputerMode()) return 0;
+
+  let purged = 0;
+  try {
+    const map = readAiSavedAtMap();
+    let mapChanged = false;
+    for (const key of Object.keys(localStorage)) {
+      if (!isAiDerivedKey(key)) continue;
+      const savedAt = map[key];
+      if (typeof savedAt === 'number') {
+        if (nowMs - savedAt > AI_DATA_TTL_MS) {
+          localStorage.removeItem(key);
+          delete map[key];
+          mapChanged = true;
+          purged += 1;
+        }
+      } else {
+        // Legacy pre-TTL entries begin their 14-day retention window on first read/migration.
+        map[key] = nowMs;
+        mapChanged = true;
+      }
+    }
+
+    for (const key of Object.keys(map)) {
+      if (localStorage.getItem(key) === null) {
+        delete map[key];
+        mapChanged = true;
+      }
+    }
+
+    if (mapChanged) {
+      writeAiSavedAtMap(map);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return purged;
+}
+
+function readAiDerivedJson<T>(key: string, fallback: T): T {
+  if (!isBrowser()) return fallback;
+  try {
+    if (isSharedComputerMode()) {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return fallback;
+      return JSON.parse(raw) as T;
+    }
+
+    purgeExpiredAiData();
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeAiDerivedJson<T>(key: string, value: T): void {
+  if (!isBrowser()) return;
+  try {
+    const serialized = JSON.stringify(value);
+    if (isSharedComputerMode()) {
+      sessionStorage.setItem(key, serialized);
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, serialized);
+      const map = readAiSavedAtMap();
+      map[key] = Date.now();
+      writeAiSavedAtMap(map);
+    }
+    window.dispatchEvent(new CustomEvent('swayam:storage-updated', { detail: { key } }));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
 export function loadCachedChapterPack(chapterId: string): ChapterPack | null {
-  return readJson<ChapterPack | null>(`${STORAGE_KEYS.CLASS_PACK_PREFIX}${chapterId}`, null);
+  return readAiDerivedJson<ChapterPack | null>(`${STORAGE_KEYS.CLASS_PACK_PREFIX}${chapterId}`, null);
 }
 
 export function saveCachedChapterPack(chapterId: string, pack: ChapterPack): void {
-  writeJson(`${STORAGE_KEYS.CLASS_PACK_PREFIX}${chapterId}`, pack);
+  writeAiDerivedJson(`${STORAGE_KEYS.CLASS_PACK_PREFIX}${chapterId}`, pack);
 }
 
 // ---------------- Study Planner ----------------
@@ -1488,24 +1687,24 @@ export function saveCoachProfile(profile: CoachProfile): void {
 }
 
 export function loadCoachPlan(): CoachPlan | null {
-  return readJson<CoachPlan | null>(STORAGE_KEYS.COACH_PLAN, null);
+  return readAiDerivedJson<CoachPlan | null>(STORAGE_KEYS.COACH_PLAN, null);
 }
 
 export function saveCoachPlan(plan: CoachPlan): void {
-  writeJson(STORAGE_KEYS.COACH_PLAN, plan);
+  writeAiDerivedJson(STORAGE_KEYS.COACH_PLAN, plan);
 }
 
 // ---------------- Self-Paced Skill Mentor ----------------
 
 export function loadMentorPlan(slug: string): SkillPlan | null {
-  const map = readJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
+  const map = readAiDerivedJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
   return map[slug] ?? null;
 }
 
 export function saveMentorPlan(slug: string, plan: SkillPlan): void {
-  const map = readJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
+  const map = readAiDerivedJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
   map[slug] = plan;
-  writeJson(STORAGE_KEYS.MENTOR_PLANS, map);
+  writeAiDerivedJson(STORAGE_KEYS.MENTOR_PLANS, map);
 }
 
 export function loadMentorProgress(slug: string): number[] {
@@ -1525,7 +1724,7 @@ export function toggleMentorModule(slug: string, moduleIndex: number, done: bool
 }
 
 export function listAllMentorPlans(): Array<{ slug: string; plan: SkillPlan; doneCount: number }> {
-  const plans = readJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
+  const plans = readAiDerivedJson<Record<string, SkillPlan>>(STORAGE_KEYS.MENTOR_PLANS, {});
   const progress = readJson<Record<string, number[]>>(STORAGE_KEYS.MENTOR_PROGRESS, {});
   return Object.entries(plans).map(([slug, plan]) => ({
     slug,
@@ -1537,11 +1736,35 @@ export function listAllMentorPlans(): Array<{ slug: string; plan: SkillPlan; don
 // ---------------- Ask Sarthi Chat History ----------------
 
 export function loadSarthiChat(): SarthiChatMessage[] {
-  return readJson<SarthiChatMessage[]>(STORAGE_KEYS.SARTHI_CHAT, []);
+  const list = readAiDerivedJson<SarthiChatMessage[]>(STORAGE_KEYS.SARTHI_CHAT, []);
+  if (!Array.isArray(list)) return [];
+  const cutoff = Date.now() - AI_DATA_TTL_MS;
+  return list.filter((msg) => {
+    const ts = Date.parse(msg.timestamp);
+    return !Number.isFinite(ts) || ts >= cutoff;
+  });
 }
 
 export function saveSarthiChat(messages: SarthiChatMessage[]): void {
-  writeJson(STORAGE_KEYS.SARTHI_CHAT, messages.slice(-40));
+  writeAiDerivedJson(STORAGE_KEYS.SARTHI_CHAT, messages.slice(-40));
+}
+
+export function clearSarthiChat(): void {
+  if (!isBrowser()) return;
+  try {
+    localStorage.removeItem(STORAGE_KEYS.SARTHI_CHAT);
+    sessionStorage.removeItem(STORAGE_KEYS.SARTHI_CHAT);
+    const map = readAiSavedAtMap();
+    if (map[STORAGE_KEYS.SARTHI_CHAT] !== undefined) {
+      delete map[STORAGE_KEYS.SARTHI_CHAT];
+      writeAiSavedAtMap(map);
+    }
+    window.dispatchEvent(
+      new CustomEvent('swayam:storage-updated', { detail: { key: STORAGE_KEYS.SARTHI_CHAT } })
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 // ---------------- Cyber-Café Helper Mode & Session Reset ----------------
@@ -1582,6 +1805,9 @@ const LEARNER_KEY_PREFIXES = [
   STORAGE_KEYS.MENTOR_PLANS,
   STORAGE_KEYS.MENTOR_PROGRESS,
   STORAGE_KEYS.SARTHI_CHAT,
+  STORAGE_KEYS.AI_CONSENT,
+  STORAGE_KEYS.SHARED_DEVICE,
+  STORAGE_KEYS.AI_SAVED_AT,
 ];
 
 export function countLearnerSessionKeys(): number {
@@ -1710,6 +1936,8 @@ export function runMigrations(): number {
       // Never throw or delete corrupt preference data
     }
   }
+
+  purgeExpiredAiData();
 
   if (storedVersion < CURRENT_STORAGE_SCHEMA_VERSION) {
     try {

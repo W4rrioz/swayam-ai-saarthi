@@ -31,6 +31,7 @@ import {
   getHomeDailyQuestionForLevel,
   getHomeSubjectsForLevel,
 } from '../lib/homeSummary';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
 import AiDisclaimer from '../components/AiDisclaimer';
 import AiErrorBanner from '../components/AiErrorBanner';
 import AiFeedbackButtons from '../components/AiFeedbackButtons';
@@ -44,9 +45,12 @@ import {
   isAiError,
   isLiveAiAvailable,
 } from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   addMistake,
+  clearSarthiChat,
   loadPreferences,
   loadProgress,
   loadSarthiChat,
@@ -177,6 +181,8 @@ export default function HomePage() {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
+  const [showConsentGate, setShowConsentGate] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -242,6 +248,13 @@ export default function HomePage() {
   const sendChatQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed || chatLoading) return;
+
+    if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+      setPendingQuestion(trimmed);
+      setShowConsentGate(true);
+      setChatError(null);
+      return;
+    }
 
     chatAbortRef.current?.abort();
     const controller = new AbortController();
@@ -358,8 +371,9 @@ export default function HomePage() {
     stopSpeaking();
     setSpeakingId(null);
     setChatError(null);
+    setSupportText(null);
     setChatMessages([]);
-    saveSarthiChat([]);
+    clearSarthiChat();
   };
 
   const handleExplainDailyInHomeChat = () => {
@@ -565,7 +579,7 @@ export default function HomePage() {
                       to="/settings"
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink-soft)] hover:border-[var(--color-saffron-400)]"
                     >
-                      Offline Guide · Add Key in Settings
+                      Offline Mode · Open Settings
                     </Link>
                   )}
                 </div>
@@ -594,10 +608,10 @@ export default function HomePage() {
                   type="button"
                   onClick={handleClearChat}
                   className="btn-ghost py-1.5 px-3 text-xs"
-                  aria-label="Clear chat history"
+                  aria-label={t('chat.clearChats', lang)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Clear
+                  {t('chat.clearChats', lang)}
                 </button>
               )}
 
@@ -742,6 +756,24 @@ export default function HomePage() {
                   Cancel
                 </button>
               </div>
+            )}
+            {showConsentGate && (
+              <AiConsentGatePanel
+                language={lang}
+                compact
+                onGranted={() => {
+                  setShowConsentGate(false);
+                  const nextQ = pendingQuestion;
+                  setPendingQuestion(null);
+                  if (nextQ) {
+                    void sendChatQuestion(nextQ);
+                  }
+                }}
+                onDeclineOffline={() => {
+                  setShowConsentGate(false);
+                  setPendingQuestion(null);
+                }}
+              />
             )}
             {supportText && <SupportCard language={lang} customText={supportText} compact />}
             <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} language={lang} />

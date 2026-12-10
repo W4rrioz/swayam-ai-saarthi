@@ -29,6 +29,7 @@ import {
   detectCrisis,
   detectPayloadCrisis,
 } from '../../shared/safety';
+import { hasValidAiConsent } from './consent';
 import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
@@ -199,6 +200,7 @@ export function cleanPack(raw: unknown): ChapterPack | null {
 export type AiErrorCode =
   | 'NO_KEY'
   | 'AI_DISABLED'
+  | 'CONSENT_REQUIRED'
   | 'RATE_LIMITED'
   | 'NETWORK'
   | 'TIMEOUT'
@@ -245,6 +247,8 @@ export function getFriendlyAiErrorMessage(
     case 'NO_KEY':
     case 'AI_DISABLED':
       return 'Live AI is switched off right now.';
+    case 'CONSENT_REQUIRED':
+      return 'Please review and turn on Live AI permissions before sending a question, or continue in offline mode.';
     case 'RATE_LIMITED':
       return retryAfter
         ? `Too many AI requests in a short time. Please wait about ${retryAfter} seconds and try again.`
@@ -343,6 +347,12 @@ async function executeGeminiOnce(
     const message =
       err instanceof PromptValidationError ? err.message : 'Invalid AI request payload.';
     throw new AiError('BAD_RESPONSE', message, { status: 400 });
+  }
+
+  if (!hasValidAiConsent()) {
+    throw new AiError('CONSENT_REQUIRED', getFriendlyAiErrorMessage('CONSENT_REQUIRED'), {
+      status: 403,
+    });
   }
 
   let res: Response;
@@ -446,7 +456,8 @@ async function requestGeminiDetailed(
         aiErr.status !== undefined &&
         aiErr.status >= 500 &&
         aiErr.code !== 'NO_KEY' &&
-        aiErr.code !== 'AI_DISABLED';
+        aiErr.code !== 'AI_DISABLED' &&
+        aiErr.code !== 'CONSENT_REQUIRED';
       const shouldRetry =
         attempt === 0 &&
         (aiErr.code === 'NETWORK' || aiErr.code === 'TIMEOUT' || isTransient5xx);
@@ -890,7 +901,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-async function prepareImageForAi(
+export async function prepareImageForAi(
   file: File
 ): Promise<{ mimeType: AllowedImageMimeType; data: string }> {
   const mimeType = normalizeImageMime(file.type);
@@ -926,15 +937,9 @@ async function prepareImageForAi(
       throw new Error('Selected image has invalid dimensions.');
     }
 
+    // Always re-encode through an offscreen canvas (never upload raw bytes directly)
+    // so camera EXIF, device model, and GPS tags are stripped cleanly before upload.
     const scale = Math.min(1, MAX_UPLOAD_IMAGE_DIMENSION / Math.max(width, height));
-    if (scale === 1 && file.size <= 1_500_000) {
-      const dataUrl = await readFileAsDataUrl(file);
-      const data = dataUrl.split(',')[1] ?? '';
-      if (data && data.length <= MAX_IMAGE_BASE64_LENGTH) {
-        return { mimeType, data };
-      }
-    }
-
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
     const canvas = document.createElement('canvas');
@@ -1096,7 +1101,7 @@ export async function extractDoubtFromPhoto(
   };
 }
 
-function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
+export function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
   const validMarks = profile.marks.filter((m) => m.subject.trim() && m.max > 0);
   const subjects = validMarks.map((m) => {
     const percent = Math.round((m.scored / m.max) * 100);

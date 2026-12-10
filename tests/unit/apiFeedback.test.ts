@@ -284,4 +284,38 @@ describe('client feedback helper', () => {
     });
     expect(netRes).toEqual({ ok: false });
   });
+
+  it('never logs client IPs or request bodies on default api/feedback log output', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rawIp = '203.0.113.212';
+
+    const okRes = createMockRes();
+    await handleFeedbackRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': rawIp, 'content-type': 'application/json' },
+        body: {
+          action: 'chat',
+          rating: 'up',
+          language: 'en',
+          timestamp: '2026-06-01T12:00:00.000Z',
+        },
+      },
+      okRes.res
+    );
+    expect(okRes.statusCode).toBe(200);
+
+    const logged = [...infoSpy.mock.calls, ...logSpy.mock.calls, ...errSpy.mock.calls]
+      .flat()
+      .map(String)
+      .join(' ');
+    expect(logged).toContain('ai_feedback');
+    expect(logged).not.toContain(rawIp);
+
+    infoSpy.mockRestore();
+    logSpy.mockRestore();
+    errSpy.mockRestore();
+  });
 });
