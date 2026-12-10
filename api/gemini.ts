@@ -85,9 +85,6 @@ export async function handleGeminiRequest(
   });
   if (!allowed) return;
 
-  const underDailyCap = await enforceDailyAiCap(res);
-  if (!underDailyCap) return;
-
   const parsedBody = parseJsonRequestBody(req, res, MAX_REQUEST_BODY_BYTES);
   if (!parsedBody) return;
 
@@ -128,6 +125,19 @@ export async function handleGeminiRequest(
     });
     return;
   }
+
+  if (provider.id === 'gemini' && !apiKey) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured on the server.',
+      code: 'NO_KEY',
+    });
+    return;
+  }
+
+  // Enforce per-IP and global daily caps only after validation & crisis short-circuit,
+  // right before invoking the upstream AI provider.
+  const underDailyCap = await enforceDailyAiCap(res, req);
+  if (!underDailyCap) return;
 
   try {
     const result = await provider.generate({

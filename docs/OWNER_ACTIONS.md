@@ -39,7 +39,7 @@ Run `npm run legal:check -- --strict` once every item below is filled in.
   - *Why:* `{{OWNER: grievance officer name, email, response time}}` (`src/pages/PrivacyPage.tsx`), `{{OWNER: name}}` (`README.md`), and `{{OWNER: security contact email}}` / `{{OWNER: production domain}}` (`SECURITY.md`, `public/.well-known/security.txt`) must hold working owner contacts before public use.
 
 - **(i) Provision the Upstash Redis database and configure production environment variables**
-  - *Why:* In `VERCEL_ENV=production`, `/api/gemini` refuses requests with `503 SERVICE_MISCONFIGURED` unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured (or `ALLOW_IN_MEMORY_RATE_LIMIT=true` is intentionally opted in). Configure `RATE_LIMIT_SALT` (strong random 32+ byte secret), `GEMINI_API_KEY`, `AI_ENABLED`, `AI_DAILY_REQUEST_CAP`, and `AI_RATE_LIMIT_PER_MIN` in Vercel Project Settings.
+  - *Why:* In `VERCEL_ENV=production`, `/api/gemini` refuses requests with `503 SERVICE_MISCONFIGURED` unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured (or `ALLOW_IN_MEMORY_RATE_LIMIT=true` is intentionally opted in). Configure `RATE_LIMIT_SALT` (strong random 32+ byte secret), `GEMINI_API_KEY`, `AI_ENABLED`, `AI_DAILY_REQUEST_CAP`, `AI_DAILY_PER_IP_CAP` (raise if schools/cyber cafés share IPs), and `AI_RATE_LIMIT_PER_MIN` in Vercel Project Settings.
 
 - **(j) Re-run a full security, accessibility, and legal review after completing (a)–(i)**
   - *Why:* Re-verify `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run test:e2e`, `npm run legal:check -- --strict`, and `npm audit` on the final deployment configuration.

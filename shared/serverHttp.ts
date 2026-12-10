@@ -34,6 +34,10 @@ export interface RateLimiter {
 
 const STRICTER_FALLBACK_MAX_PER_MIN = 5;
 const DEFAULT_AI_DAILY_REQUEST_CAP = 3000;
+// Schools, cyber cafés, and mobile carriers share public IPs across many students,
+// so the owner may need to raise AI_DAILY_PER_IP_CAP in production.
+const DEFAULT_AI_DAILY_PER_IP_CAP = 400;
+const DAILY_KEY_TTL_SECONDS = 90_000; // ~25 hours so UTC-day counters outlive the full day safely
 
 const utf8Encoder = new TextEncoder();
 let ephemeralInstanceSalt: string | null = null;
@@ -282,6 +286,7 @@ export async function enforceRateLimit(
 }
 
 const memoryDailyCounters = new Map<string, number>();
+const memoryPerIpDailyCounters = new Map<string, number>();
 
 export function secondsUntilNextUtcMidnight(nowMs = Date.now()): number {
   const now = new Date(nowMs);
@@ -297,43 +302,73 @@ export function secondsUntilNextUtcMidnight(nowMs = Date.now()): number {
   return Math.max(1, Math.ceil((nextMidnight - nowMs) / 1000));
 }
 
+async function incrementDailyCounter(
+  redisKey: string,
+  memoryStore: Map<string, number>,
+  utcDay: string
+): Promise<number> {
+  const redis = getUpstashRedisClient();
+  if (redis) {
+    try {
+      const count = await redis.incr(redisKey);
+      if (count === 1) {
+        await redis.expire(redisKey, DAILY_KEY_TTL_SECONDS).catch(() => {});
+      }
+      return count;
+    } catch {
+      // Fall back to process-local counter if Upstash errors transiently
+    }
+  }
+
+  for (const existingKey of memoryStore.keys()) {
+    if (!existingKey.endsWith(`:${utcDay}`)) {
+      memoryStore.delete(existingKey);
+    }
+  }
+  const prev = memoryStore.get(redisKey) ?? 0;
+  const next = prev + 1;
+  memoryStore.set(redisKey, next);
+  return next;
+}
+
 /**
- * Enforces a global daily request ceiling across all users using an Upstash UTC-date counter
- * (`AI_DAILY_REQUEST_CAP`, default 3000), returning 429 RATE_LIMITED until next UTC midnight.
+ * Enforces first a per-client UTC-day ceiling (`AI_DAILY_PER_IP_CAP`, default 400, keyed by salted
+ * IP hash + UTC date), and only if that passes, increments and enforces the global UTC-day
+ * ceiling (`AI_DAILY_REQUEST_CAP`, default 3000).
  */
-export async function enforceDailyAiCap(res: VercelResponseLike): Promise<boolean> {
-  const cap = resolvePositiveIntEnv(
+export async function enforceDailyAiCap(
+  res: VercelResponseLike,
+  req?: VercelRequestLike
+): Promise<boolean> {
+  const perIpCap = resolvePositiveIntEnv(
+    process.env.AI_DAILY_PER_IP_CAP,
+    DEFAULT_AI_DAILY_PER_IP_CAP,
+    0
+  );
+  const globalCap = resolvePositiveIntEnv(
     process.env.AI_DAILY_REQUEST_CAP,
     DEFAULT_AI_DAILY_REQUEST_CAP,
     0
   );
   const utcDay = new Date().toISOString().slice(0, 10);
-  const counterKey = `swayam:ai:daily:${utcDay}`;
+  const clientHash = await hashClientIp(getClientIp(req ?? {}));
+  const perIpKey = `swayam:ai:daily:ip:${clientHash}:${utcDay}`;
 
-  let currentCount: number | null = null;
-  const redis = getUpstashRedisClient();
-  if (redis) {
-    try {
-      currentCount = await redis.incr(counterKey);
-      if (currentCount === 1) {
-        await redis.expire(counterKey, 90_000).catch(() => {});
-      }
-    } catch {
-      currentCount = null;
-    }
+  const ipCount = await incrementDailyCounter(perIpKey, memoryPerIpDailyCounters, utcDay);
+  if (ipCount > perIpCap) {
+    const retryAfter = secondsUntilNextUtcMidnight();
+    res.setHeader('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error:
+        "Your network has used today's shared AI question limit. Offline chapter notes and quizzes still work — please try again tomorrow.",
+      code: 'RATE_LIMITED',
+    });
+    return false;
   }
 
-  if (currentCount === null) {
-    // Clean stale UTC-day keys from memory cache
-    for (const key of memoryDailyCounters.keys()) {
-      if (key !== counterKey) memoryDailyCounters.delete(key);
-    }
-    const prev = memoryDailyCounters.get(counterKey) ?? 0;
-    currentCount = prev + 1;
-    memoryDailyCounters.set(counterKey, currentCount);
-  }
-
-  if (currentCount > cap) {
+  const globalKey = `swayam:ai:daily:${utcDay}`;
+  const globalCount = await incrementDailyCounter(globalKey, memoryDailyCounters, utcDay);
+  if (globalCount > globalCap) {
     const retryAfter = secondsUntilNextUtcMidnight();
     res.setHeader('Retry-After', String(retryAfter));
     res.status(429).json({

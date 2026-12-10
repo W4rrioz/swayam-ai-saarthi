@@ -39,7 +39,9 @@ describe('shared/serverHttp WP5 IP derivation, HMAC hashing, Upstash fallback & 
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.doUnmock('@upstash/redis');
     vi.doUnmock('@upstash/ratelimit');
@@ -217,5 +219,217 @@ describe('shared/serverHttp WP5 IP derivation, HMAC hashing, Upstash fallback & 
     const expectedMidnightDelta = secondsUntilNextUtcMidnight();
     expect(retryHeader).toBeGreaterThanOrEqual(1);
     expect(retryHeader).toBeLessThanOrEqual(expectedMidnightDelta + 2);
+  });
+
+  it('does not increment per-IP or global daily counters on junk or crisis requests, enforces per-IP daily cap independently, and rolls over at UTC midnight', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T23:55:00.000Z'));
+
+    const store = new Map<string, number>();
+    const expireSpy = vi.fn(async (_key: string, _seconds: number) => 1 as const);
+
+    class MockRedis {
+      async incr(key: string) {
+        const next = (store.get(key) ?? 0) + 1;
+        store.set(key, next);
+        return next;
+      }
+      async expire(key: string, seconds: number) {
+        return expireSpy(key, seconds);
+      }
+    }
+    class MockRatelimit {
+      static slidingWindow() {
+        return {};
+      }
+      async limit() {
+        return { success: true, reset: Date.now() + 60_000 };
+      }
+    }
+
+    vi.doMock('@upstash/redis', () => ({ Redis: MockRedis }));
+    vi.doMock('@upstash/ratelimit', () => ({ Ratelimit: MockRatelimit }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Helpful study answer' }] } }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+      )
+    );
+
+    vi.stubEnv('AI_ENABLED', 'true');
+    vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://mock.upstash.io');
+    vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'mock-token');
+    vi.stubEnv('RATE_LIMIT_SALT', 'wp-a-salt');
+    vi.stubEnv('AI_DAILY_PER_IP_CAP', '2');
+    vi.stubEnv('AI_DAILY_REQUEST_CAP', '10');
+
+    const { handleGeminiRequest } = await import('../../api/gemini');
+    const ipA = '198.51.100.10';
+    const ipB = '198.51.100.20';
+
+    // 1. Junk requests and crisis short-circuit must leave BOTH counters completely untouched
+    const wrongCt = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'text/plain' },
+        body: '{}',
+      },
+      wrongCt.res,
+      'test-key'
+    );
+    expect(wrongCt.statusCode).toBe(415);
+
+    const invalidJson = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: '{not-json',
+      },
+      invalidJson.res,
+      'test-key'
+    );
+    expect(invalidJson.statusCode).toBe(400);
+
+    const oversize = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: {
+          'x-real-ip': ipA,
+          'content-type': 'application/json',
+          'content-length': String(4_000_000),
+        },
+        body: '{}',
+      },
+      oversize.res,
+      'test-key'
+    );
+    expect(oversize.statusCode).toBe(413);
+
+    const unknownAction = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'unknown-action', payload: { question: 'hi' } },
+      },
+      unknownAction.res,
+      'test-key'
+    );
+    expect(unknownAction.statusCode).toBe(400);
+
+    const invalidPayload = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: '   ', language: 'en' } },
+      },
+      invalidPayload.res,
+      'test-key'
+    );
+    expect(invalidPayload.statusCode).toBe(400);
+
+    const crisisReq = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'I want to kill myself', language: 'en' } },
+      },
+      crisisReq.res,
+      'test-key'
+    );
+    expect(crisisReq.statusCode).toBe(200);
+    expect(crisisReq.body?.support).toBe(true);
+
+    expect(store.size).toBe(0);
+
+    // 2. Valid requests increment both per-IP and global daily counters
+    const day1 = '2026-12-10';
+    const globalKeyDay1 = `swayam:ai:daily:${day1}`;
+    const ok1 = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'Explain gravity', language: 'en' } },
+      },
+      ok1.res,
+      'test-key'
+    );
+    expect(ok1.statusCode).toBe(200);
+    expect(store.get(globalKeyDay1)).toBe(1);
+    const ipAKeyDay1 = Array.from(store.keys()).find((k) => k.startsWith('swayam:ai:daily:ip:') && k.endsWith(`:${day1}`));
+    expect(ipAKeyDay1).toBeDefined();
+    expect(store.get(ipAKeyDay1!)).toBe(1);
+    expect(expireSpy).toHaveBeenCalledWith(ipAKeyDay1!, 90_000);
+
+    const ok2 = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'Explain friction', language: 'en' } },
+      },
+      ok2.res,
+      'test-key'
+    );
+    expect(ok2.statusCode).toBe(200);
+    expect(store.get(ipAKeyDay1!)).toBe(2);
+    expect(store.get(globalKeyDay1)).toBe(2);
+
+    // 3. Exceeding per-IP cap returns 429 RATE_LIMITED and does NOT increment global counter
+    const cappedIpA = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'One too many', language: 'en' } },
+      },
+      cappedIpA.res,
+      'test-key'
+    );
+    expect(cappedIpA.statusCode).toBe(429);
+    expect(cappedIpA.body?.code).toBe('RATE_LIMITED');
+    expect(String(cappedIpA.body?.error).toLowerCase()).toContain('offline');
+    expect(Number(cappedIpA.getHeader('retry-after'))).toBe(300);
+    expect(store.get(globalKeyDay1)).toBe(2);
+
+    // 4. Another IP is NOT blocked when ipA exceeds its daily cap
+    const okIpB = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipB, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'Explain cells', language: 'en' } },
+      },
+      okIpB.res,
+      'test-key'
+    );
+    expect(okIpB.statusCode).toBe(200);
+    expect(store.get(globalKeyDay1)).toBe(3);
+
+    // 5. Advancing past UTC midnight rolls over counters cleanly
+    vi.setSystemTime(new Date('2026-12-11T00:01:00.000Z'));
+    const nextDay = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-real-ip': ipA, 'content-type': 'application/json' },
+        body: { action: 'chat', payload: { question: 'New day question', language: 'en' } },
+      },
+      nextDay.res,
+      'test-key'
+    );
+    expect(nextDay.statusCode).toBe(200);
+    expect(store.get('swayam:ai:daily:2026-12-11')).toBe(1);
   });
 });
