@@ -1,23 +1,92 @@
 # स्वYAM — AI Study Companion & Skill Learning
 
-No-login learning platform for Class 8–12 students and skill learners, powered by Google Gemini (`/api/gemini`).
+No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects and practical vocational/tech skills), powered by Google Gemini (`gemini-3.5-flash-lite`) with offline-first local persistence.
 
-## Included Features
-- Floating **Ask Sarthi** AI assistant & main-screen AI Study Chatbot
-- **Class 8–12 Subject Tutor** with animated **Sarthi Chalkboard** & on-demand quizzes
-- **AI Student Study & Career Coach** (with marksheet OCR & 6-tab study roadmap)
-- **Self-Paced AI Skill Mentor** (22 skill pathways + Socratic Q&A)
-- **My Class** (Class 8–12 YouTube lessons, notes, badges & daily question streak)
-- **Course Catalog, Search, Comparison & YouTube Player** (40 courses)
-- **My Learning** (progress tracking, notes, bookmarks, assessments & Mistakes Notebook)
-- **Exam Study & Timetable Planner**
-- **Cyber-Café Helper Mode** (one-click session reset)
-- **Voice Guidance**, multi-language support, and Millennial / GenZ themes
+## Screenshots
+
+- TODO: Add Home & Ask Sarthi chatbot screenshot
+- TODO: Add Class 8–12 Study Hub & Sarthi Chalkboard screenshot
+- TODO: Add AI Study & Career Coach (6-tab roadmap + marksheet upload) screenshot
+- TODO: Add Mobile & GenZ dark theme screenshots
+
+## Features
+
+- **Ask Sarthi & Home Study Chatbot:** Conversational Q&A with automatic step-by-step animated **Sarthi Chalkboard** (`SarthiChalkboard`) for numericals, cancellation support, honest offline fallback linking to `/my-class` notes, and visible AI mistake disclaimer.
+- **Class 8–12 Study Hub (`/my-class` & `/sarthi`):** Subject/chapter browser across Classes 8–12, curated YouTube chapter videos (with direct **Open on YouTube** fallback links), revision notes, chapter quizzes, daily practice streak, printable practice tests, and Mistakes Notebook logging.
+- **AI Study & Career Coach (`/coach`):** Optional marksheet photo extraction (client-side image downscaling, MIME/size checks, per-session consent before upload, no image persistence) and a 6-tab study/career roadmap, clearly badged when falling back to an offline template.
+- **Self-Paced Skill Mentor (`/mentor`):** 22 vocational & tech skill pathways with checklists, Socratic mentor hints, and customizable plans.
+- **Free Skill Courses (`/courses`, `/learn/:slug`):** 40 curated courses with search, multi-filter comparison, lesson notes, bookmarks, and timed assessments.
+- **Exam Study Planner (`/planner`):** Exam target countdown and automated study tasks from weak/unattempted chapters.
+- **Cyber-Café Helper Mode (`/helper`):** Shared-computer learner counter and one-click session reset (preserves accessibility, language, theme, and optional local API key).
+- **Accessibility & Multilingual UI (`/settings`):** Millennial Paper and GenZ Dark Poster themes, voice guidance (Web Speech TTS/STT), high-contrast mode, dyslexia-friendly font, reduced motion, text scaling, `ur` RTL support, full English + Hindi UI (`hi`) with automatic English fallback for unreviewed strings in other supported Indian languages, plus JSON backup export/import (API key excluded). See [docs/SYNC_AND_PARENT_LINK_DESIGN.md](docs/SYNC_AND_PARENT_LINK_DESIGN.md) for cross-device sync and parent/teacher link architecture & privacy trade-offs.
+- **Resilient Offline PWA:** App-shell precaching, offline fallback page (`/offline.html`), root + route `ErrorBoundary` (never auto-deletes user data), and non-destructive `localStorage` schema migrations.
+
+## Architecture
+
+- **Frontend:** React 19, Vite 6, TypeScript (`strict: true`), Tailwind CSS 4, React Router 7, Lucide icons, `vite-plugin-pwa` (Workbox).
+- **Shared AI Contracts (`shared/`):**
+  - `shared/config.ts` — single source of truth for `DEFAULT_GEMINI_MODEL` (`gemini-3.5-flash-lite`), `GEMINI_MODEL` server override resolution, per-action `thinkingLevel`, and `maxOutputTokens`.
+  - `shared/prompts.ts` — server-owned prompt builder (`buildPrompt(action, payload)`), strict input/length/MIME/base64 validators, shared minor-safety `SAFETY_PREAMBLE`, and `GEMINI_SAFETY_SETTINGS`.
+- **Server Proxy & Local Middleware:**
+  - `api/gemini.ts` — Vercel serverless handler (`GET` status check, `POST` validated AI action proxy, `x-goog-api-key` header auth, optional Upstash Redis sliding-window rate limiting with in-memory dev fallback, redacted upstream error codes).
+  - `api/feedback.ts` — rate-limited thumbs up/down feedback endpoint accepting allowlisted metadata only (`action`, `rating`, `language`, optional `classLevel`, `timestamp`), rejecting unexpected fields such as question text.
+  - `vite.config.ts` — local dev `/api/gemini` and `/api/feedback` middleware, plus PWA manifest/service worker config and `ANALYZE=true` bundle visualizer.
+- **Client Persistence (`src/lib/storage.ts`):** `localStorage`-based persistence with `runMigrations()` executed before render (`CURRENT_STORAGE_SCHEMA_VERSION = 2`), safe corrupt-JSON fallback defaults, whitelisted backup export/import, and optional BYO Gemini key (`geminiApiKeyOptional`) kept strictly in the local browser.
+
+## Environment Variables
+
+| Variable                   | Required    | Side        | Default / Behavior                                                      | Purpose                                                                         |
+| -------------------------- | ----------- | ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini` unless BYO key is set in Settings) | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
+| `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
+| `UPSTASH_REDIS_REST_URL`   | Optional    | Server only | Unset (uses best-effort per-instance memory limiter)                    | Upstash Redis REST endpoint for distributed per-IP rate limiting in production. |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional    | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
+| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. |
+| `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
+
+Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.
 
 ## Local Development
+
 ```bash
 cp .env.example .env
-# Add your GEMINI_API_KEY in .env
-npm install
+# Edit .env and add your server-side GEMINI_API_KEY (never commit .env)
+
+npm ci
 npm run dev
 ```
+
+Available scripts:
+
+- `npm run dev` — start Vite dev server with `/api/gemini` middleware at `http://localhost:5173`.
+- `npm run typecheck` — run strict TypeScript checking (`tsc --noEmit`).
+- `npm run lint` — run ESLint 9 flat config checks across the workspace.
+- `npm run format:check` — verify Prettier formatting (ignores `src/data/**`).
+- `npm test` — run Vitest unit & API handler tests (`jsdom`).
+- `npm run test:e2e` — run Playwright smoke test (`tests/e2e/smoke.spec.ts`).
+- `npm run build` — typecheck and build production assets + service worker into `dist/`.
+- `npm run preview` — preview production build locally.
+- `node scripts/check-youtube.mjs` — check unique YouTube IDs in `src/data/**` via oEmbed and write `reports/youtube-check.json` without editing data.
+
+## Vercel Deployment
+
+1. Import the repository into Vercel as a Vite project (Node.js 22 runtime recommended).
+2. Configure environment variables in Vercel Project Settings:
+   - `GEMINI_API_KEY` (required for shared `/api/gemini` AI features).
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (recommended for distributed per-IP rate limiting across serverless instances).
+   - `GEMINI_MODEL` (optional).
+3. Ensure a spending cap and API key restrictions are set in Google Cloud / Google AI Studio before publishing.
+4. Deploy (`vercel.json` handles `/api/*` routing alongside SPA rewrites and excludes `/sw.js`, `/registerSW.js`, `/workbox-*.js`, `/manifest.webmanifest`, `/offline.html`, and `/favicon.svg`).
+
+## Security & Trust Notes
+
+- Prompts are constructed server-side from typed actions (`chat`, `chat-board`, `class-tutor-board`, `class-tutor-text`, `chapter-pack`, `marksheet`, `photo-doubt`, `coach-plan`, `mentor-plan`, `mentor-guide`); arbitrary system/user prompts are rejected (`400 INVALID_INPUT`).
+- All payloads are bounds-checked (`question <= 2000`, `history <= 10`, request body `< 4.5 MB` Vercel limit), and images are restricted to JPEG/PNG/WebP with client-side downscaling before upload.
+- Upstream Gemini errors are mapped to safe typed codes (`NO_KEY`, `RATE_LIMITED`, `NETWORK`, `TIMEOUT`, `UPSTREAM`, `BLOCKED`, `BAD_RESPONSE`) without leaking raw upstream errors or secrets.
+- Every system prompt includes minor-appropriate guidance and prompt-injection resilience rules, paired with Gemini `safetySettings` and a visible in-UI disclaimer reminding students to verify answers with textbooks or teachers.
+- Settings progress export/import strictly excludes `swayam-preferences` and `geminiApiKeyOptional`, caps import file size (`2 MB`), validates schema version & entry types, and requires confirmation before overwriting.
+
+## License & Ownership
+
+- TODO: Add project owner / maintainer details.
+- TODO: Choose and add an appropriate open-source `LICENSE` file and update this section.

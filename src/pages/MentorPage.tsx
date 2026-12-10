@@ -16,7 +16,9 @@ import {
   SKILL_TOPICS,
   getSkillSyllabus,
 } from '../data/skills';
+import { t } from '../lib/i18n';
 import { listAllMentorPlans } from '../lib/storage';
+import { useAppLanguage } from '../lib/useLanguage';
 
 function toSkillSlug(input: string): string {
   return (
@@ -36,6 +38,7 @@ function formatTotalMinutes(minutes: number): string {
 }
 
 export function MentorPage() {
+  const lang = useAppLanguage();
   const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [query, setQuery] = useState<string>('');
@@ -104,32 +107,33 @@ export function MentorPage() {
     <div className="container-x py-8 space-y-8">
       {/* Header */}
       <header className="space-y-2 max-w-3xl">
-        <span className="kicker">Self-Paced AI Skill Mentor</span>
-        <h1 className="type-xl">Learn Any Skill, Module by Module</h1>
+        <span className="kicker">{t('mentor.kicker', lang)}</span>
+        <h1 className="type-xl">{t('mentor.title', lang)}</h1>
         <p className="type-lede">
-          Pick from {SKILL_TOPICS.length} guided skills across {SKILL_CATEGORIES.length} tracks —
-          each with an instant full syllabus, topic breakdown, and quick revision notes — or type
-          any custom skill you want to learn.
+          {t('mentor.subtitle', lang, {
+            topics: SKILL_TOPICS.length,
+            categories: SKILL_CATEGORIES.length,
+          })}
         </p>
       </header>
 
       {/* Custom Skill Launcher */}
-      <section className="panel p-5 sm:p-6 space-y-4" aria-label="Custom skill mentor launcher">
+      <section className="panel p-5 sm:p-6 space-y-4" aria-label={t('mentor.customLauncherAria', lang)}>
         <div className="flex items-center gap-2">
           <Sparkles className="h-5 w-5 text-[var(--color-saffron-500)]" />
-          <h2 className="type-md">Start a Custom Skill Roadmap</h2>
+          <h2 className="type-md">{t('mentor.customHeading', lang)}</h2>
         </div>
 
         <form onSubmit={handleLaunchCustomSkill} className="grid gap-3 md:grid-cols-12">
           <div className="md:col-span-5">
             <label htmlFor="custom-skill-name" className="sr-only">
-              Custom skill name
+              {t('mentor.customNameLabel', lang)}
             </label>
             <input
               id="custom-skill-name"
               type="text"
               className="input"
-              placeholder="Enter any skill (e.g. SQL Joins, Spoken English, Excel Macros)…"
+              placeholder={t('mentor.customNamePlaceholder', lang)}
               value={customSkill}
               onChange={(e) => setCustomSkill(e.target.value)}
             />
@@ -137,7 +141,7 @@ export function MentorPage() {
 
           <div className="md:col-span-2">
             <label htmlFor="custom-skill-level" className="sr-only">
-              Starting level
+              {t('mentor.startingLevelLabel', lang)}
             </label>
             <select
               id="custom-skill-level"
@@ -147,21 +151,21 @@ export function MentorPage() {
                 setCustomLevel(e.target.value as 'beginner' | 'intermediate' | 'advanced')
               }
             >
-              <option value="beginner">Beginner</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
+              <option value="beginner">{t('mentor.level.beginner', lang)}</option>
+              <option value="intermediate">{t('mentor.level.intermediate', lang)}</option>
+              <option value="advanced">{t('mentor.level.advanced', lang)}</option>
             </select>
           </div>
 
           <div className="md:col-span-3">
             <label htmlFor="custom-skill-goal" className="sr-only">
-              Optional goal
+              {t('mentor.optionalGoalLabel', lang)}
             </label>
             <input
               id="custom-skill-goal"
               type="text"
               className="input"
-              placeholder="Goal (optional)"
+              placeholder={t('mentor.optionalGoalPlaceholder', lang)}
               value={customGoal}
               onChange={(e) => setCustomGoal(e.target.value)}
             />
@@ -173,7 +177,7 @@ export function MentorPage() {
               disabled={!customSkill.trim()}
               className="btn-primary w-full h-full"
             >
-              Launch
+              {t('mentor.launchBtn', lang)}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -182,13 +186,15 @@ export function MentorPage() {
 
       {/* Previously Started Mentor Plans */}
       {startedPlans.length > 0 && (
-        <section className="space-y-3" aria-label="Started skill plans">
+        <section className="space-y-3" aria-label={t('mentor.startedAria', lang)}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <PlayCircle className="h-4 w-4 text-[var(--color-saffron-500)]" />
-              <h2 className="type-md">Continue Your Active Mentors</h2>
+              <h2 className="type-md">{t('mentor.continueActiveHeading', lang)}</h2>
             </div>
-            <span className="datum">{startedPlans.length} saved on device</span>
+            <span className="datum">
+              {t('mentor.savedOnDevice', lang, { count: startedPlans.length })}
+            </span>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -205,13 +211,13 @@ export function MentorPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="chip-accent capitalize">{plan.level}</span>
                       <span className="datum">
-                        {doneCount}/{plan.modules.length} modules
+                        {t('mentor.modulesProgress', lang, { done: doneCount, total: plan.modules.length })}
                       </span>
                     </div>
                     <h3 className="text-lg font-semibold">{plan.skill}</h3>
                     {plan.goal && (
                       <p className="text-xs text-[var(--color-ink-soft)] line-clamp-2">
-                        Goal: {plan.goal}
+                        {t('mentor.goalPrefix', lang)} {plan.goal}
                       </p>
                     )}
                   </div>
@@ -224,8 +230,8 @@ export function MentorPage() {
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-saffron-600)]">
-                      <span>{pct}% complete</span>
-                      <span>Resume →</span>
+                      <span>{t('mentor.pctComplete', lang, { pct })}</span>
+                      <span>{t('mentor.resumeLink', lang)}</span>
                     </div>
                   </div>
                 </Link>
@@ -236,27 +242,27 @@ export function MentorPage() {
       )}
 
       {/* Search & 5 Category Filter Pills */}
-      <section className="space-y-4" aria-label="Skill catalog">
+      <section className="space-y-4" aria-label={t('mentor.catalogAria', lang)}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
             <Search className="h-4 w-4 text-[var(--color-ink-mute)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               className="input !pl-10"
-              placeholder="Search skills, syllabus topics, or tools…"
+              placeholder={t('mentor.searchPlaceholder', lang)}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
 
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Skill categories">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('mentor.categoriesAria', lang)}>
             <button
               type="button"
               className="filter-pill"
               aria-pressed={selectedCategory === 'All'}
               onClick={() => setSelectedCategory('All')}
             >
-              All ({SKILL_TOPICS.length})
+              {t('mentor.allCount', lang, { count: SKILL_TOPICS.length })}
             </button>
             {SKILL_CATEGORIES.map((cat) => (
               <button
@@ -288,9 +294,9 @@ export function MentorPage() {
         {/* Skills Grid */}
         {filteredTopics.length === 0 ? (
           <div className="panel p-8 text-center space-y-3">
-            <p className="font-semibold">No matching skill found for “{query}”.</p>
+            <p className="font-semibold">{t('mentor.noMatch', lang, { query })}</p>
             <p className="text-sm text-[var(--color-ink-soft)]">
-              You can launch a custom AI Mentor roadmap for “{query}” right now!
+              {t('mentor.noMatchHint', lang, { query })}
             </p>
             <button
               type="button"
@@ -301,7 +307,7 @@ export function MentorPage() {
               }
               className="btn-primary"
             >
-              Start Mentor for “{query}”
+              {t('mentor.startCustomBtn', lang, { query })}
             </button>
           </div>
         ) : (
@@ -325,7 +331,7 @@ export function MentorPage() {
                         {moduleCount && (
                           <span className="chip !text-[11px]">
                             <BookOpenCheck className="h-3 w-3 text-[var(--color-peacock)]" />
-                            {moduleCount} modules
+                            {t('mentor.modulesCount', lang, { count: moduleCount })}
                           </span>
                         )}
                         {details && <span className="chip-accent">{details.level}</span>}
@@ -346,14 +352,17 @@ export function MentorPage() {
 
                     {previewTopics.length > 0 && (
                       <div className="space-y-1.5">
-                        <span className="datum block">Topics Preview</span>
+                        <span className="datum block">{t('mentor.topicsPreview', lang)}</span>
                         <div className="flex flex-wrap gap-1.5">
                           {previewTopics.slice(0, 4).map((item) => (
                             <Link
                               key={item}
                               to={`/mentor/${encodeURIComponent(topic.slug)}?topic=${encodeURIComponent(item)}`}
                               className="chip !text-[11px] !py-0.5 !px-2 hover:border-[var(--color-saffron-400)] hover:text-[var(--color-saffron-600)] transition-colors"
-                              title={`Open ${topic.name} syllabus at ${item}`}
+                              title={t('mentor.openTopicTitle', lang, {
+                                name: topic.name,
+                                topic: item,
+                              })}
                             >
                               {item}
                             </Link>
@@ -363,7 +372,7 @@ export function MentorPage() {
                               to={`/mentor/${encodeURIComponent(topic.slug)}`}
                               className="chip !text-[11px] !py-0.5 !px-2 hover:border-[var(--color-saffron-400)]"
                             >
-                              +{previewTopics.length - 4} more
+                              {t('mentor.moreCount', lang, { count: previewTopics.length - 4 })}
                             </Link>
                           )}
                         </div>
@@ -375,8 +384,11 @@ export function MentorPage() {
                     <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-ink-mute)]">
                       <Clock className="h-3.5 w-3.5" />
                       {coreMinutes > 0
-                        ? `${formatTotalMinutes(coreMinutes)} syllabus · ${topic.estimatedHours}h mastery`
-                        : `${topic.estimatedHours} hrs est.`}
+                        ? t('mentor.syllabusHours', lang, {
+                            duration: formatTotalMinutes(coreMinutes),
+                            hours: topic.estimatedHours,
+                          })
+                        : t('mentor.estHours', lang, { hours: topic.estimatedHours })}
                     </span>
 
                     <Link
@@ -384,7 +396,7 @@ export function MentorPage() {
                       className="btn-primary !py-1.5 !px-3.5 !text-xs shrink-0"
                     >
                       <Layers className="h-3.5 w-3.5" />
-                      {activePlan ? 'Continue' : 'Open Syllabus'}
+                      {activePlan ? t('mentor.continueBtn', lang) : t('mentor.openSyllabusBtn', lang)}
                     </Link>
                   </div>
                 </article>

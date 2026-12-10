@@ -16,8 +16,11 @@ import {
   Calendar,
   Bot,
 } from 'lucide-react';
+import AiDisclaimer from './AiDisclaimer';
+import AiErrorBanner from './AiErrorBanner';
+import AiFeedbackButtons from './AiFeedbackButtons';
 import type { BlackboardSolution, LanguageCode, SarthiChatMessage } from '../types/app';
-import { askSarthiChat } from '../lib/ai';
+import { AiError, askSarthiChat, getFriendlyAiErrorMessage, isAiError } from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   loadPreferences,
@@ -130,10 +133,12 @@ export default function AskSarthiFab() {
   const [input, setInput] = useState('');
   const [language, setLanguage] = useState<LanguageCode>(() => loadPreferences().language);
   const [loading, setLoading] = useState(false);
+  const [aiError, setAiError] = useState<AiError | null>(null);
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -158,6 +163,7 @@ export default function AskSarthiFab() {
 
   useEffect(() => {
     return () => {
+      abortRef.current?.abort();
       stopListenRef.current?.();
     };
   }, []);
@@ -167,11 +173,22 @@ export default function AskSarthiFab() {
     savePreferences({ language: nextLang });
   };
 
+  const handleCancelRequest = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+  };
+
   const sendQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed || loading) return;
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setVoiceError(null);
+    setAiError(null);
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -189,29 +206,34 @@ export default function AskSarthiFab() {
         question: trimmed,
         language,
         history: nextHistory,
+        signal: controller.signal,
       });
+      if (res.cancelled) return;
+      if (res.error) {
+        setAiError(res.error);
+      }
       const assistantMsg: SarthiChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         text: res.text,
         board: res.board,
+        usedFallback: res.usedFallback,
         timestamp: new Date().toISOString(),
       };
       const updated = [...nextHistory, assistantMsg];
       setMessages(updated);
       saveSarthiChat(updated);
-    } catch {
-      const fallbackMsg: SarthiChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: 'Sorry, something went wrong while preparing your answer. Please try again.',
-        timestamp: new Date().toISOString(),
-      };
-      const updated = [...nextHistory, fallbackMsg];
-      setMessages(updated);
-      saveSarthiChat(updated);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const typedErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+      setAiError(typedErr);
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -263,8 +285,10 @@ export default function AskSarthiFab() {
   };
 
   const handleClearChat = () => {
+    handleCancelRequest();
     stopSpeaking();
     setSpeakingId(null);
+    setAiError(null);
     setMessages([]);
     saveSarthiChat([]);
   };
@@ -448,44 +472,76 @@ export default function AskSarthiFab() {
                               onOpenFullTutor={() => goToRoute('/sarthi')}
                             />
                           )}
+                          {msg.usedFallback && (
+                            <div className="mt-2 pt-2 border-t border-[var(--color-ink-line)]">
+                              <button
+                                type="button"
+                                onClick={() => goToRoute('/my-class')}
+                                className="btn-text !py-0 !text-xs"
+                              >
+                                Browse Class 8–12 Notes in My Class →
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
 
-                    {msg.role === 'assistant' && isTtsSupported() && (
-                      <button
-                        type="button"
-                        onClick={() => handleSpeakMessage(msg)}
-                        className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-mute)] hover:text-[var(--color-saffron-600)] cursor-pointer"
-                      >
-                        {speakingId === msg.id ? (
-                          <>
-                            <Square className="h-3 w-3 fill-current" />
-                            {t('common.stop', language)}
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="h-3 w-3" />
-                            {t('common.speak', language)}
-                          </>
+                    {msg.role === 'assistant' && (!msg.usedFallback || isTtsSupported()) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 px-0.5">
+                        {isTtsSupported() && (
+                          <button
+                            type="button"
+                            onClick={() => handleSpeakMessage(msg)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink-mute)] hover:text-[var(--color-saffron-600)] cursor-pointer"
+                          >
+                            {speakingId === msg.id ? (
+                              <>
+                                <Square className="h-3 w-3 fill-current" />
+                                {t('common.stop', language)}
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="h-3 w-3" />
+                                {t('common.speak', language)}
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+                        {!msg.usedFallback && (
+                          <AiFeedbackButtons
+                            action={msg.board ? 'chat-board' : 'chat'}
+                            language={language}
+                            compact
+                          />
+                        )}
+                      </div>
                     )}
                   </div>
                 ))
               )}
 
               {loading && (
-                <div className="panel max-w-[85%] px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-2">
-                  <span className="voice-bars scale-75" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  Sarthi is thinking…
+                <div className="panel max-w-[90%] px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="voice-bars scale-75" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    Sarthi is thinking…
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelRequest}
+                    className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
+              <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
               <div ref={scrollEndRef} />
             </div>
 
@@ -532,6 +588,7 @@ export default function AskSarthiFab() {
                   <Send className="h-4 w-4" />
                 </button>
               </div>
+              <AiDisclaimer language={language} className="text-center" />
             </form>
           </div>
         </div>

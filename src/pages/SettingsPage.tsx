@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -10,17 +11,29 @@ import {
   Sparkles,
   Sun,
   Type,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import type { AppPreferences, LanguageCode, ThemeMode } from '../types/app';
-import { askSarthiChat, checkServerGeminiConfigured, hasConfiguredAiKey } from '../lib/ai';
-import { SUPPORTED_LANGUAGES } from '../lib/i18n';
 import {
+  askSarthiChat,
+  checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+} from '../lib/ai';
+import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  applyLearnerBackup,
   countLearnerSessionKeys,
+  exportLearnerBackup,
   loadPreferences,
   loadProgress,
+  parseLearnerBackup,
   resetLearnerSession,
   savePreferences,
+  type LearnerBackupData,
 } from '../lib/storage';
 import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
 
@@ -36,6 +49,16 @@ export default function SettingsPage() {
   const [serverKeyPresent, setServerKeyPresent] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    backup: LearnerBackupData;
+    entryCount: number;
+  } | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const testAbortRef = useRef<AbortController | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,14 +76,12 @@ export default function SettingsPage() {
     window.addEventListener('swayam:session-reset', sync);
     return () => {
       cancelled = true;
+      testAbortRef.current?.abort();
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
 
-  const envKeyPresent = Boolean(
-    (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim()
-  );
   const localKeyPresent = Boolean(prefs.geminiApiKeyOptional?.trim());
   const aiConfigured = hasConfiguredAiKey() || serverKeyPresent;
 
@@ -74,15 +95,22 @@ export default function SettingsPage() {
     updatePref({ geminiApiKeyOptional: cleaned });
     setKeyStatus(
       cleaned
-        ? { type: 'ok', text: 'Local Gemini API key saved on this device.' }
-        : { type: 'info', text: 'Local Gemini API key cleared.' }
+        ? { type: 'ok', text: t('settings.keySaved', prefs.language) }
+        : { type: 'info', text: t('settings.keyCleared', prefs.language) }
     );
   };
 
   const handleClearKey = () => {
     setApiKeyInput('');
     updatePref({ geminiApiKeyOptional: '' });
-    setKeyStatus({ type: 'info', text: 'Local Gemini API key cleared from this browser.' });
+    setKeyStatus({ type: 'info', text: t('settings.keyClearedBrowser', prefs.language) });
+  };
+
+  const handleCancelTest = () => {
+    testAbortRef.current?.abort();
+    testAbortRef.current = null;
+    setTestingKey(false);
+    setKeyStatus({ type: 'info', text: t('settings.testCancelled', prefs.language) });
   };
 
   const handleTestKey = async () => {
@@ -90,31 +118,48 @@ export default function SettingsPage() {
     if (cleaned !== prefs.geminiApiKeyOptional) {
       updatePref({ geminiApiKeyOptional: cleaned });
     }
+    testAbortRef.current?.abort();
+    const controller = new AbortController();
+    testAbortRef.current = controller;
+
     setTestingKey(true);
     setKeyStatus(null);
     try {
       const res = await askSarthiChat({
         question: 'Say hello in one short sentence as Sarthi.',
         language: prefs.language,
+        signal: controller.signal,
       });
+      if (res.cancelled) {
+        setKeyStatus({ type: 'info', text: t('settings.testCancelled', prefs.language) });
+        return;
+      }
       if (!res.usedFallback) {
         setKeyStatus({
           type: 'ok',
-          text: `Live Gemini connection succeeded! Reply: "${res.text.slice(0, 110)}"`,
+          text: t('settings.testSuccess', prefs.language, { reply: res.text.slice(0, 110) }),
         });
       } else {
         setKeyStatus({
           type: 'err',
-          text: 'Could not reach live Gemini with this configuration — offline guide fallback answered instead. Check your key or server GEMINI_API_KEY.',
+          text: res.error
+            ? getFriendlyAiErrorMessage(res.error)
+            : t('settings.testFailedReach', prefs.language),
         });
       }
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted) return;
       setKeyStatus({
         type: 'err',
-        text: 'Connection check failed. Please double-check your API key.',
+        text: isAiError(err)
+          ? getFriendlyAiErrorMessage(err)
+          : t('settings.testFailedCheck', prefs.language),
       });
     } finally {
-      setTestingKey(false);
+      if (testAbortRef.current === controller) {
+        testAbortRef.current = null;
+        setTestingKey(false);
+      }
     }
   };
 
@@ -122,25 +167,93 @@ export default function SettingsPage() {
     resetLearnerSession();
     setConfirmReset(false);
     setResetDone(true);
+    setPendingImport(null);
+    setBackupNotice(null);
     setProgress(loadProgress());
   };
+
+  const handleExportProgress = () => {
+    const backup = exportLearnerBackup();
+    const count = Object.keys(backup.data).length;
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `swayam-progress-${new Date().toLocaleDateString('en-CA')}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setBackupNotice({
+      type: 'ok',
+      text: t('settings.exportDone', prefs.language, { count }),
+    });
+  };
+
+  const handleSelectImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPendingImport(null);
+    setResetDone(false);
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setBackupNotice({ type: 'err', text: t('settings.importErrTooLarge', prefs.language) });
+      return;
+    }
+
+    try {
+      const rawText = await file.text();
+      const parsed = parseLearnerBackup(rawText);
+      if (!parsed.ok) {
+        const msgMap = {
+          TOO_LARGE: t('settings.importErrTooLarge', prefs.language),
+          INVALID_JSON: t('settings.importErrInvalidJson', prefs.language),
+          INVALID_FORMAT: t('settings.importErrFormat', prefs.language),
+          UNSUPPORTED_VERSION: t('settings.importErrVersion', prefs.language),
+          NO_VALID_DATA: t('settings.importErrNoData', prefs.language),
+          INVALID_ENTRY: t('settings.importErrEntry', prefs.language, {
+            key: parsed.detail ?? '',
+          }),
+        } as const;
+        setBackupNotice({ type: 'err', text: msgMap[parsed.errorCode] });
+        return;
+      }
+
+      setBackupNotice(null);
+      setPendingImport({ backup: parsed.backup, entryCount: parsed.entryCount });
+    } catch {
+      setBackupNotice({ type: 'err', text: t('settings.importErrInvalidJson', prefs.language) });
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!pendingImport) return;
+    const written = applyLearnerBackup(pendingImport.backup);
+    setPendingImport(null);
+    setProgress(loadProgress());
+    setBackupNotice({
+      type: 'ok',
+      text: t('settings.importDone', prefs.language, { count: written }),
+    });
+  };
+
+  const lang = prefs.language;
 
   return (
     <div className="container-x py-8 space-y-8 max-w-4xl">
       <div className="space-y-2">
-        <p className="datum">Preferences &amp; Accessibility</p>
-        <h1 className="section-title">Settings</h1>
-        <p className="type-lede">
-          Customize theme, language, voice guidance, accessibility, and optional Gemini AI key —
-          everything is saved locally on this device.
-        </p>
+        <p className="datum">{t('settings.eyebrow', lang)}</p>
+        <h1 className="section-title">{t('settings.title', lang)}</h1>
+        <p className="type-lede">{t('settings.subtitle', lang)}</p>
       </div>
 
       {/* Theme Mode */}
       <section className="card p-6 space-y-4">
         <div>
-          <p className="datum">Appearance</p>
-          <h2 className="type-md mt-0.5">Theme Mode</h2>
+          <p className="datum">{t('settings.appearance', lang)}</p>
+          <h2 className="type-md mt-0.5">{t('settings.themeMode', lang)}</h2>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -148,14 +261,14 @@ export default function SettingsPage() {
             [
               {
                 id: 'millennial',
-                title: 'Millennial Editorial Paper',
-                desc: 'Warm paper ground (#f6f1e7), serif display type, calm contrast for long reading.',
+                title: t('settings.theme.millennial.title', lang),
+                desc: t('settings.theme.millennial.desc', lang),
                 icon: Sun,
               },
               {
                 id: 'genz',
-                title: 'Gen Z Dark Poster',
-                desc: 'High-energy dark canvas (#0d0f15) with crisp poster shadows and vibrant accents.',
+                title: t('settings.theme.genz.title', lang),
+                desc: t('settings.theme.genz.desc', lang),
                 icon: Moon,
               },
             ] as Array<{ id: ThemeMode; title: string; desc: string; icon: typeof Sun }>
@@ -179,7 +292,7 @@ export default function SettingsPage() {
                     <Icon className="h-4 w-4 text-[var(--color-saffron-500)]" />
                     {mode.title}
                   </span>
-                  {active && <span className="chip-accent">Active</span>}
+                  {active && <span className="chip-accent">{t('common.active', lang)}</span>}
                 </div>
                 <p className="mt-1.5 text-xs text-[var(--color-ink-soft)]">{mode.desc}</p>
               </button>
@@ -191,10 +304,10 @@ export default function SettingsPage() {
       {/* Language Picker */}
       <section className="card p-6 space-y-4">
         <div>
-          <p className="datum">Multilingual Support</p>
-          <h2 className="type-md mt-0.5">Preferred Language</h2>
+          <p className="datum">{t('settings.multilingual', lang)}</p>
+          <h2 className="type-md mt-0.5">{t('settings.preferredLanguage', lang)}</h2>
           <p className="text-xs text-[var(--color-ink-soft)] mt-1">
-            Used across navigation labels, Sarthi AI replies, Speech-to-Text, and Voice Guidance.
+            {t('settings.preferredLanguageDesc', lang)}
           </p>
         </div>
 
@@ -224,8 +337,8 @@ export default function SettingsPage() {
       {/* Voice Guidance & Accessibility */}
       <section className="card p-6 space-y-5">
         <div>
-          <p className="datum">Voice &amp; Inclusive Reading</p>
-          <h2 className="type-md mt-0.5">Voice Guidance &amp; Accessibility</h2>
+          <p className="datum">{t('settings.voiceEyebrow', lang)}</p>
+          <h2 className="type-md mt-0.5">{t('settings.voiceTitle', lang)}</h2>
         </div>
 
         <div className="divide-y divide-[var(--color-ink-line)]">
@@ -234,27 +347,23 @@ export default function SettingsPage() {
             <div className="space-y-0.5 max-w-lg">
               <p className="text-sm font-semibold flex items-center gap-2">
                 <Volume2 className="h-4 w-4 text-[var(--color-saffron-500)]" />
-                Voice Guidance &amp; Page Read-Aloud
+                {t('settings.voiceToggleTitle', lang)}
               </p>
               <p className="text-xs text-[var(--color-ink-soft)]">
-                Announces route transitions and shows the Read Page Aloud bar. Browser Speech
-                Synthesis: {isTtsSupported() ? 'Supported' : 'Unavailable'} · Microphone STT:{' '}
-                {isSttSupported() ? 'Supported' : 'Unavailable'}.
+                {t('settings.voiceToggleDesc', lang, {
+                  tts: isTtsSupported() ? t('common.supported', lang) : t('common.unavailable', lang),
+                  stt: isSttSupported() ? t('common.supported', lang) : t('common.unavailable', lang),
+                })}
               </p>
             </div>
             <div className="flex items-center gap-2">
               {isTtsSupported() && (
                 <button
                   type="button"
-                  onClick={() =>
-                    speakText(
-                      'Namaste! Voice guidance is active on Swayam.',
-                      prefs.language
-                    )
-                  }
+                  onClick={() => speakText(t('settings.testVoicePhrase', lang), lang)}
                   className="btn-ghost py-1.5 px-3 text-xs"
                 >
-                  Test Voice
+                  {t('settings.testVoice', lang)}
                 </button>
               )}
               <button
@@ -266,9 +375,8 @@ export default function SettingsPage() {
                   updatePref({ voiceGuidance: !prefs.voiceGuidance });
                 }}
                 className="filter-pill"
-                aria-pressed={prefs.voiceGuidance}
               >
-                {prefs.voiceGuidance ? 'Enabled' : 'Disabled'}
+                {prefs.voiceGuidance ? t('common.enabled', lang) : t('common.disabled', lang)}
               </button>
             </div>
           </div>
@@ -276,20 +384,19 @@ export default function SettingsPage() {
           {/* High Contrast */}
           <div className="py-3.5 flex items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-semibold">High Contrast Mode</p>
+              <p className="text-sm font-semibold">{t('settings.highContrastTitle', lang)}</p>
               <p className="text-xs text-[var(--color-ink-soft)]">
-                Sharpens borders and boosts text contrast for outdoor or low-vision screens.
+                {t('settings.highContrastDesc', lang)}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={prefs.highContrast}
-              aria-pressed={prefs.highContrast}
               onClick={() => updatePref({ highContrast: !prefs.highContrast })}
               className="filter-pill"
             >
-              {prefs.highContrast ? 'On' : 'Off'}
+              {prefs.highContrast ? t('common.on', lang) : t('common.off', lang)}
             </button>
           </div>
 
@@ -298,41 +405,39 @@ export default function SettingsPage() {
             <div className="space-y-0.5">
               <p className="text-sm font-semibold flex items-center gap-2">
                 <Type className="h-4 w-4 text-[var(--color-peacock)]" />
-                Dyslexia-Friendly Typography
+                {t('settings.dyslexiaTitle', lang)}
               </p>
               <p className="text-xs text-[var(--color-ink-soft)]">
-                Increases letter spacing, word spacing, and line height across all pages.
+                {t('settings.dyslexiaDesc', lang)}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={prefs.dyslexiaFont}
-              aria-pressed={prefs.dyslexiaFont}
               onClick={() => updatePref({ dyslexiaFont: !prefs.dyslexiaFont })}
               className="filter-pill"
             >
-              {prefs.dyslexiaFont ? 'On' : 'Off'}
+              {prefs.dyslexiaFont ? t('common.on', lang) : t('common.off', lang)}
             </button>
           </div>
 
           {/* Reduced Motion */}
           <div className="py-3.5 flex items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-semibold">Reduced Motion</p>
+              <p className="text-sm font-semibold">{t('settings.reducedMotionTitle', lang)}</p>
               <p className="text-xs text-[var(--color-ink-soft)]">
-                Minimizes animations and transitions across cards and chalkboard steps.
+                {t('settings.reducedMotionDesc', lang)}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={prefs.reducedMotion}
-              aria-pressed={prefs.reducedMotion}
               onClick={() => updatePref({ reducedMotion: !prefs.reducedMotion })}
               className="filter-pill"
             >
-              {prefs.reducedMotion ? 'On' : 'Off'}
+              {prefs.reducedMotion ? t('common.on', lang) : t('common.off', lang)}
             </button>
           </div>
 
@@ -340,9 +445,9 @@ export default function SettingsPage() {
           <div className="pt-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-semibold">Text Size Scale</p>
+                <p className="text-sm font-semibold">{t('settings.textScaleTitle', lang)}</p>
                 <p className="text-xs text-[var(--color-ink-soft)]">
-                  Adjusts base text size from 90% to 135%.
+                  {t('settings.textScaleDesc', lang)}
                 </p>
               </div>
               <span className="chip-accent">{Math.round(prefs.textScale * 100)}%</span>
@@ -355,7 +460,7 @@ export default function SettingsPage() {
                 step={0.05}
                 value={prefs.textScale}
                 onChange={(e) => updatePref({ textScale: Number(e.target.value) })}
-                aria-label="Text size scale"
+                aria-label={t('settings.textScaleAria', lang)}
                 className="flex-1 min-w-[180px] accent-[var(--color-saffron-500)] cursor-pointer"
               />
               <div className="flex gap-1.5">
@@ -379,27 +484,24 @@ export default function SettingsPage() {
       <section className="card p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="datum">Live AI Configuration</p>
+            <p className="datum">{t('settings.aiEyebrow', lang)}</p>
             <h2 className="type-md mt-0.5 flex items-center gap-2">
               <KeyRound className="h-5 w-5 text-[var(--color-saffron-500)]" />
-              Gemini API Key (Optional)
+              {t('settings.aiTitle', lang)}
             </h2>
             <p className="text-xs text-[var(--color-ink-soft)] mt-1 max-w-xl">
-              स्वYAM works out-of-the-box with built-in offline study fallbacks and server-side{' '}
-              <code>/api/gemini</code>. You can also save your own Gemini API key locally in this
-              browser for direct Gemini 3.5 Flash Lite responses.
+              {t('settings.aiDescPre', lang)} <code>/api/gemini</code>
+              {t('settings.aiDescPost', lang)}
             </p>
           </div>
 
           <span className={aiConfigured ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
             {localKeyPresent
-              ? 'Local Key Active'
+              ? t('settings.localKeyActive', lang)
               : serverKeyPresent
-                ? 'Server Key (.env) Active'
-                : envKeyPresent
-                  ? 'Env Key (.env) Active'
-                  : 'Server / Fallback Mode'}
+                ? t('settings.serverKeyActive', lang)
+                : t('settings.serverFallbackMode', lang)}
           </span>
         </div>
 
@@ -409,33 +511,38 @@ export default function SettingsPage() {
               type={showKey ? 'text' : 'password'}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste AIza... Gemini API key (stored only in this browser)"
-              aria-label="Gemini API key"
+              placeholder={t('settings.apiKeyPlaceholder', lang)}
+              aria-label={t('settings.apiKeyAria', lang)}
               className="input pr-10 text-sm font-mono"
             />
             <button
               type="button"
               onClick={() => setShowKey((s) => !s)}
-              aria-label={showKey ? 'Hide API key' : 'Show API key'}
+              aria-label={showKey ? t('settings.hideKeyAria', lang) : t('settings.showKeyAria', lang)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
             >
               {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
           <button type="button" onClick={handleSaveKey} className="btn-primary py-2.5 text-xs">
-            Save Key
+            {t('settings.saveKey', lang)}
           </button>
-          <button
-            type="button"
-            disabled={testingKey}
-            onClick={handleTestKey}
-            className="btn-ghost py-2.5 text-xs"
-          >
-            {testingKey ? 'Testing…' : 'Test Connection'}
-          </button>
+          {testingKey ? (
+            <button type="button" onClick={handleCancelTest} className="btn-ghost py-2.5 text-xs">
+              {t('settings.cancelTest', lang)}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleTestKey}
+              className="btn-ghost py-2.5 text-xs"
+            >
+              {t('settings.testConnection', lang)}
+            </button>
+          )}
           {localKeyPresent && (
             <button type="button" onClick={handleClearKey} className="btn-ghost py-2.5 text-xs">
-              Clear Key
+              {t('settings.clearKey', lang)}
             </button>
           )}
         </div>
@@ -455,16 +562,150 @@ export default function SettingsPage() {
         )}
       </section>
 
-      {/* Reset All Learning Progress */}
-      <section className="card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Device Storage & Privacy */}
+      <section className="card p-6 space-y-5">
+        <div>
+          <p className="datum">{t('settings.privacyEyebrow', lang)}</p>
+          <h2 className="type-md mt-0.5">{t('settings.privacyTitle', lang)}</h2>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              {t('settings.sentToAiTitle', lang)}
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              {t('settings.sentToAiPart1', lang)} <code>/api/gemini</code>{' '}
+              {t('settings.sentToAiPart2', lang)}{' '}
+              <strong>{t('settings.sentToAiBold', lang)}</strong>
+              {t('settings.sentToAiPart3', lang)}
+            </p>
+          </div>
+
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              {t('settings.storedLocallyTitle', lang)}
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              {t('settings.storedLocallyPart1', lang)} <code>localStorage</code>
+              {t('settings.storedLocallyPart2', lang)} <code>sessionStorage</code>{' '}
+              {t('settings.storedLocallyPart3', lang)}
+            </p>
+          </div>
+
+          <div className="tonal p-4 space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)]">
+              {t('settings.byoKeyTitle', lang)}
+            </h3>
+            <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
+              {t('settings.byoKeyPart1', lang)}{' '}
+              <strong>{t('settings.byoKeyBold', lang)}</strong> {t('settings.byoKeyPart2', lang)}{' '}
+              <code>swayam-preferences</code> {t('settings.byoKeyPart3', lang)}
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[var(--color-ink-line)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="type-md">{t('settings.backupHeading', lang)}</h3>
+              <p className="text-xs text-[var(--color-ink-soft)] mt-1 max-w-xl">
+                {t('settings.backupDesc', lang)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportProgress}
+                className="btn-ghost py-2 text-xs"
+              >
+                <Download className="h-4 w-4" />
+                {t('settings.exportBtn', lang)}
+              </button>
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="btn-ghost py-2 text-xs"
+              >
+                <Upload className="h-4 w-4" />
+                {t('settings.importBtn', lang)}
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleSelectImportFile}
+                aria-label={t('settings.importBtn', lang)}
+                className="sr-only"
+              />
+            </div>
+          </div>
+
+          {pendingImport && (
+            <div className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-sm">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--color-saffron-600)] mt-0.5" />
+                <div>
+                  <p className="font-semibold text-[var(--color-ink)]">
+                    {t('settings.importConfirmTitle', lang)}
+                  </p>
+                  <p className="text-xs text-[var(--color-ink-soft)]">
+                    {t('settings.importConfirmDesc', lang, {
+                      count: pendingImport.entryCount,
+                      version: pendingImport.backup.schemaVersion,
+                    })}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="btn-ghost py-2 text-xs"
+                >
+                  {t('common.cancel', lang)}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  className="btn-primary py-2 text-xs"
+                >
+                  {t('settings.importConfirmBtn', lang)}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {backupNotice && (
+            <div
+              className={`rounded-xl border p-3 text-xs flex items-center gap-2 ${
+                backupNotice.type === 'ok'
+                  ? 'border-[var(--color-emeraldx-500)]/40 bg-[var(--color-emeraldx-500)]/10'
+                  : 'border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10'
+              }`}
+            >
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${
+                  backupNotice.type === 'ok'
+                    ? 'text-[var(--color-emeraldx-500)]'
+                    : 'text-[var(--color-danger)]'
+                }`}
+              />
+              <span>{backupNotice.text}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="pt-4 border-t border-[var(--color-ink-line)] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="datum">Device Storage &amp; Privacy</p>
-            <h2 className="type-md mt-0.5">Reset All Learning Progress</h2>
+            <h3 className="type-md">{t('settings.resetHeading', lang)}</h3>
             <p className="text-xs text-[var(--color-ink-soft)] mt-1">
-              Currently storing {countLearnerSessionKeys()} local records ({progress.enrolledCourseSlugs.length}{' '}
-              courses, {progress.completedLessonIds.length} completed lessons,{' '}
-              {progress.badges.length} badges). Theme and language stay saved.
+              {t('settings.resetStats', lang, {
+                records: countLearnerSessionKeys(),
+                courses: progress.enrolledCourseSlugs.length,
+                lessons: progress.completedLessonIds.length,
+                badges: progress.badges.length,
+              })}
             </p>
           </div>
 
@@ -478,7 +719,7 @@ export default function SettingsPage() {
               className="btn-ghost text-[var(--color-danger)] border-[var(--color-danger)]/40"
             >
               <RotateCcw className="h-4 w-4" />
-              Reset all learning progress
+              {t('settings.resetButton', lang)}
             </button>
           )}
         </div>
@@ -489,11 +730,10 @@ export default function SettingsPage() {
               <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--color-danger)] mt-0.5" />
               <div>
                 <p className="font-semibold text-[var(--color-ink)]">
-                  Are you sure you want to clear all learning progress?
+                  {t('settings.resetConfirmTitle', lang)}
                 </p>
                 <p className="text-xs text-[var(--color-ink-soft)]">
-                  This removes enrolled courses, lesson notes, quiz scores, coach plans, mentor
-                  progress, planner tasks, and Sarthi chat history from this device.
+                  {t('settings.resetConfirmDesc', lang)}
                 </p>
               </div>
             </div>
@@ -503,14 +743,14 @@ export default function SettingsPage() {
                 onClick={() => setConfirmReset(false)}
                 className="btn-ghost py-2 text-xs"
               >
-                Cancel
+                {t('common.cancel', lang)}
               </button>
               <button
                 type="button"
                 onClick={handleResetProgress}
                 className="btn-primary py-2 text-xs bg-[var(--color-danger)]"
               >
-                Yes, Reset Progress
+                {t('settings.resetConfirmBtn', lang)}
               </button>
             </div>
           </div>
@@ -519,7 +759,7 @@ export default function SettingsPage() {
         {resetDone && (
           <div className="rounded-xl border border-[var(--color-emeraldx-500)]/40 bg-[var(--color-emeraldx-500)]/10 p-3 text-xs flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-[var(--color-emeraldx-500)]" />
-            All learning progress has been cleared from this device.
+            {t('settings.resetDone', lang)}
           </div>
         )}
       </section>

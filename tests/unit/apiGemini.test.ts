@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_REQUEST_BODY_BYTES } from '../../shared/prompts';
+import {
+  handleGeminiRequest,
+  type VercelRequestLike,
+  type VercelResponseLike,
+} from '../../api/gemini';
+
+function createMockRes() {
+  const headers = new Map<string, string>();
+  let statusCode = 200;
+  let body: unknown = null;
+
+  const res: VercelResponseLike = {
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    setHeader(name: string, value: string) {
+      headers.set(name.toLowerCase(), value);
+    },
+    json(data: unknown) {
+      body = data;
+    },
+  };
+
+  return {
+    res,
+    get statusCode() {
+      return statusCode;
+    },
+    get body() {
+      return body as Record<string, unknown> | null;
+    },
+    getHeader(name: string) {
+      return headers.get(name.toLowerCase());
+    },
+  };
+}
+
+let ipCounter = 1;
+function uniqueIpReq(partial: Partial<VercelRequestLike>): VercelRequestLike {
+  ipCounter += 1;
+  return {
+    method: 'POST',
+    headers: { 'x-forwarded-for': `198.51.100.${ipCounter}, 10.0.0.1` },
+    ...partial,
+  };
+}
+
+describe('api/gemini handleGeminiRequest', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects unknown action with 400 INVALID_INPUT', async () => {
+    const mock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'arbitrary-free-prompt', payload: { text: 'hi' } } }),
+      mock.res,
+      'test-key'
+    );
+    expect(mock.statusCode).toBe(400);
+    expect(mock.body?.code).toBe('INVALID_INPUT');
+  });
+
+  it('rejects oversized bodies via content-length or serialized length with 413 PAYLOAD_TOO_LARGE', async () => {
+    const headerMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        headers: {
+          'x-forwarded-for': '198.51.100.201',
+          'content-length': String(MAX_REQUEST_BODY_BYTES + 1),
+        },
+        body: { action: 'chat', payload: { question: 'hi' } },
+      }),
+      headerMock.res,
+      'test-key'
+    );
+    expect(headerMock.statusCode).toBe(413);
+    expect(headerMock.body?.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const bodyMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: JSON.stringify({
+          action: 'chat',
+          payload: { question: 'x'.repeat(MAX_REQUEST_BODY_BYTES + 100) },
+        }),
+      }),
+      bodyMock.res,
+      'test-key'
+    );
+    expect(bodyMock.statusCode).toBe(413);
+    expect(bodyMock.body?.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('rejects disallowed image MIME type with 400 INVALID_INPUT', async () => {
+    const mock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: {
+          action: 'marksheet',
+          payload: { image: { mimeType: 'image/gif', data: 'QUJDRA==' } },
+        },
+      }),
+      mock.res,
+      'test-key'
+    );
+    expect(mock.statusCode).toBe(400);
+    expect(mock.body?.code).toBe('INVALID_INPUT');
+  });
+
+  it('returns 503 NO_KEY when server API key is missing on a valid request', async () => {
+    const mock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: { action: 'chat', payload: { question: 'What is photosynthesis?', language: 'en' } },
+      }),
+      mock.res,
+      ''
+    );
+    expect(mock.statusCode).toBe(503);
+    expect(mock.body?.code).toBe('NO_KEY');
+  });
+
+  it('enforces per-IP rate limit with 429 RATE_LIMITED and Retry-After header', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'Hello learner' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+      )
+    );
+
+    const sharedIp = '203.0.113.77';
+    for (let i = 0; i < 20; i += 1) {
+      const m = createMockRes();
+      await handleGeminiRequest(
+        {
+          method: 'POST',
+          headers: { 'x-forwarded-for': `${sharedIp}, 127.0.0.1` },
+          body: { action: 'chat', payload: { question: 'Hello', language: 'en' } },
+        },
+        m.res,
+        'test-key'
+      );
+      expect(m.statusCode).toBe(200);
+    }
+
+    const throttled = createMockRes();
+    await handleGeminiRequest(
+      {
+        method: 'POST',
+        headers: { 'x-forwarded-for': sharedIp },
+        body: { action: 'chat', payload: { question: 'Hello again', language: 'en' } },
+      },
+      throttled.res,
+      'test-key'
+    );
+    expect(throttled.statusCode).toBe(429);
+    expect(throttled.body?.code).toBe('RATE_LIMITED');
+    expect(Number(throttled.getHeader('retry-after'))).toBeGreaterThanOrEqual(1);
+  });
+
+  it('calls Gemini with x-goog-api-key header (never in URL) and masks upstream failure details', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Force = mass × acceleration.' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const okMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: { action: 'chat', payload: { question: 'State Newton second law', language: 'en' } },
+      }),
+      okMock.res,
+      'secret-gemini-key'
+    );
+
+    expect(okMock.statusCode).toBe(200);
+    expect(okMock.body).toEqual({ text: 'Force = mass × acceleration.' });
+    const [calledUrl, fetchOpts] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).not.toContain('key=');
+    expect(calledUrl).not.toContain('secret-gemini-key');
+    expect((fetchOpts.headers as Record<string, string>)['x-goog-api-key']).toBe(
+      'secret-gemini-key'
+    );
+
+    // Upstream failure must not leak raw response text
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: 'INTERNAL_SECRET_TRACE' } }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const errMock = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({
+        body: { action: 'chat', payload: { question: 'Explain friction', language: 'en' } },
+      }),
+      errMock.res,
+      'secret-gemini-key'
+    );
+    expect(errMock.statusCode).toBe(502);
+    expect(errMock.body?.code).toBe('UPSTREAM');
+    expect(JSON.stringify(errMock.body)).not.toContain('INTERNAL_SECRET_TRACE');
+  });
+});

@@ -13,6 +13,8 @@ import type { ClassChapter, ClassLevel } from '../types/app';
 import { CLASS_LEVELS, CLASS_SUBJECTS_BY_LEVEL } from '../data/classData';
 import { COURSES, getCourseMeta } from '../data/courses';
 import { SKILL_CATEGORIES, SKILL_TOPICS } from '../data/skills';
+import { t } from '../lib/i18n';
+import { useAppLanguage } from '../lib/useLanguage';
 
 type SearchTab = 'all' | 'courses' | 'chapters' | 'skills';
 
@@ -28,6 +30,7 @@ const QUICK_SEARCH_CHIPS = [
 ];
 
 export default function SearchPage() {
+  const lang = useAppLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
   const [tab, setTab] = useState<SearchTab>('all');
@@ -102,11 +105,14 @@ export default function SearchPage() {
   return (
     <div className="container-x py-8 space-y-6">
       <div className="space-y-2">
-        <p className="datum">Unified Search</p>
-        <h1 className="section-title">Search Courses, Class 8–12 &amp; Skills</h1>
+        <p className="datum">{t('search.eyebrow', lang)}</p>
+        <h1 className="section-title">{t('search.title', lang)}</h1>
         <p className="type-lede max-w-2xl">
-          Instant search across {COURSES.length} skill courses, {allChapters.length} NCERT chapters,
-          and {SKILL_TOPICS.length} AI mentor skill tracks.
+          {t('search.subtitle', lang, {
+            courses: COURSES.length,
+            chapters: allChapters.length,
+            skills: SKILL_TOPICS.length,
+          })}
         </p>
       </div>
 
@@ -118,15 +124,15 @@ export default function SearchPage() {
             type="search"
             value={query}
             onChange={(e) => updateQuery(e.target.value)}
-            placeholder="Search by topic, subject, course, or skill (e.g. Class 8 Science, Python, Figma)…"
+            placeholder={t('search.placeholder', lang)}
             className="input pl-10 pr-10"
-            aria-label="Search across courses, chapters, and skills"
+            aria-label={t('search.inputAria', lang)}
           />
           {query && (
             <button
               type="button"
               onClick={() => updateQuery('')}
-              aria-label="Clear search"
+              aria-label={t('search.clearAria', lang)}
               className="absolute right-3 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
             >
               <X className="h-4 w-4" />
@@ -135,7 +141,7 @@ export default function SearchPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[var(--color-ink-mute)]">Quick picks:</span>
+          <span className="text-xs text-[var(--color-ink-mute)]">{t('search.quickPicks', lang)}</span>
           {QUICK_SEARCH_CHIPS.map((chip) => (
             <button
               key={chip}
@@ -151,13 +157,13 @@ export default function SearchPage() {
 
       {/* Tabs & Sub-filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Result categories">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('search.categoriesAria', lang)}>
           {(
             [
-              { id: 'all', label: `All (${totalCount})` },
-              { id: 'courses', label: `Courses (${matchingCourses.length})` },
-              { id: 'chapters', label: `Class 8–12 (${matchingChapters.length})` },
-              { id: 'skills', label: `Skill Mentors (${matchingSkills.length})` },
+              { id: 'all', label: t('search.tab.all', lang, { count: totalCount }) },
+              { id: 'courses', label: t('search.tab.courses', lang, { count: matchingCourses.length }) },
+              { id: 'chapters', label: t('search.tab.chapters', lang, { count: matchingChapters.length }) },
+              { id: 'skills', label: t('search.tab.skills', lang, { count: matchingSkills.length }) },
             ] as const
           ).map((item) => (
             <button
@@ -165,7 +171,6 @@ export default function SearchPage() {
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              aria-pressed={tab === item.id}
               onClick={() => setTab(item.id)}
               className="filter-pill"
             >
@@ -177,21 +182,21 @@ export default function SearchPage() {
         <div className="flex flex-wrap items-center gap-2">
           {(tab === 'all' || tab === 'courses') && (
             <select
-              aria-label="Filter courses by level"
+              aria-label={t('search.filterLevelAria', lang)}
               value={courseLevel}
               onChange={(e) => setCourseLevel(e.target.value)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
-              <option value="all">Course Level: All</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
-              <option value="Advanced">Advanced</option>
+              <option value="all">{t('search.courseLevelAll', lang)}</option>
+              <option value="Beginner">{t('mentor.level.beginner', lang)}</option>
+              <option value="Intermediate">{t('mentor.level.intermediate', lang)}</option>
+              <option value="Advanced">{t('mentor.level.advanced', lang)}</option>
             </select>
           )}
 
           {(tab === 'all' || tab === 'chapters') && (
             <select
-              aria-label="Filter chapters by class"
+              aria-label={t('search.filterClassAria', lang)}
               value={classFilter}
               onChange={(e) =>
                 setClassFilter(
@@ -200,10 +205,10 @@ export default function SearchPage() {
               }
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
-              <option value="all">Class: All (8–12)</option>
+              <option value="all">{t('search.classAll', lang)}</option>
               {CLASS_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>
-                  Class {lvl}
+                  {t('common.classLabel', lang)} {lvl}
                 </option>
               ))}
             </select>
@@ -211,12 +216,12 @@ export default function SearchPage() {
 
           {(tab === 'all' || tab === 'skills') && (
             <select
-              aria-label="Filter skills by category"
+              aria-label={t('search.filterSkillAria', lang)}
               value={skillCat}
               onChange={(e) => setSkillCat(e.target.value)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
-              <option value="all">Skill Category: All</option>
+              <option value="all">{t('search.skillCatAll', lang)}</option>
               {SKILL_CATEGORIES.map((c) => (
                 <option key={c.id} value={c.name}>
                   {c.name}
@@ -230,16 +235,14 @@ export default function SearchPage() {
       {/* Results */}
       {totalCount === 0 ? (
         <div className="panel p-8 text-center space-y-3">
-          <p className="text-base font-semibold">No matching items found for "{query}".</p>
-          <p className="text-sm text-[var(--color-ink-soft)]">
-            Try another keyword or ask Sarthi AI directly for help on this topic.
-          </p>
+          <p className="text-base font-semibold">{t('search.emptyTitle', lang, { query })}</p>
+          <p className="text-sm text-[var(--color-ink-soft)]">{t('search.emptyDesc', lang)}</p>
           <div className="flex justify-center gap-3 pt-1">
             <button type="button" onClick={() => updateQuery('')} className="btn-ghost">
-              Reset Filters
+              {t('search.resetFilters', lang)}
             </button>
             <Link to={`/sarthi?q=${encodeURIComponent(query)}`} className="btn-primary">
-              <Sparkles className="h-4 w-4" /> Ask Sarthi
+              <Sparkles className="h-4 w-4" /> {t('common.askSarthi', lang)}
             </Link>
           </div>
         </div>
@@ -251,7 +254,7 @@ export default function SearchPage() {
               <div className="flex items-center justify-between">
                 <h2 className="type-md flex items-center gap-2">
                   <BookOpen className="h-5 w-5 text-[var(--color-saffron-500)]" />
-                  Courses ({matchingCourses.length})
+                  {t('myLearning.tab.courses', lang, { count: matchingCourses.length })}
                 </h2>
                 {tab === 'all' && matchingCourses.length > 6 && (
                   <button
@@ -259,7 +262,7 @@ export default function SearchPage() {
                     onClick={() => setTab('courses')}
                     className="btn-text text-xs"
                   >
-                    See all {matchingCourses.length} courses
+                    {t('search.seeAllCourses', lang, { count: matchingCourses.length })}
                   </button>
                 )}
               </div>
@@ -289,7 +292,7 @@ export default function SearchPage() {
               <div className="flex items-center justify-between">
                 <h2 className="type-md flex items-center gap-2">
                   <GraduationCap className="h-5 w-5 text-[var(--color-peacock)]" />
-                  Class 8–12 Chapters ({matchingChapters.length})
+                  {t('search.chaptersHeading', lang, { count: matchingChapters.length })}
                 </h2>
                 {tab === 'all' && matchingChapters.length > 9 && (
                   <button
@@ -297,7 +300,7 @@ export default function SearchPage() {
                     onClick={() => setTab('chapters')}
                     className="btn-text text-xs"
                   >
-                    See all {matchingChapters.length} chapters
+                    {t('search.seeAllChapters', lang, { count: matchingChapters.length })}
                   </button>
                 )}
               </div>
@@ -306,11 +309,13 @@ export default function SearchPage() {
                   <div key={ch.id} className="card p-4 flex flex-col justify-between gap-3">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="chip">Class {ch.level}</span>
+                        <span className="chip">
+                          {t('common.classLabel', lang)} {ch.level}
+                        </span>
                         <span className="datum">{ch.subject}</span>
                       </div>
                       <h3 className="text-sm font-bold text-[var(--color-ink)]">
-                        Ch {ch.number}: {ch.title}
+                        {t('common.chapterShort', lang)} {ch.number}: {ch.title}
                       </h3>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1 text-xs">
@@ -318,13 +323,13 @@ export default function SearchPage() {
                         to={`/my-class?level=${ch.level}&chapter=${ch.id}`}
                         className="font-semibold text-[var(--color-saffron-600)] hover:underline inline-flex items-center gap-1"
                       >
-                        Study Chapter <ArrowRight className="h-3 w-3" />
+                        {t('search.studyChapter', lang)} <ArrowRight className="h-3 w-3" />
                       </Link>
                       <Link
                         to={`/sarthi?chapter=${ch.id}`}
                         className="text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
                       >
-                        Ask Sarthi
+                        {t('common.askSarthi', lang)}
                       </Link>
                     </div>
                   </div>
@@ -339,7 +344,7 @@ export default function SearchPage() {
               <div className="flex items-center justify-between">
                 <h2 className="type-md flex items-center gap-2">
                   <UserCheck className="h-5 w-5 text-[var(--color-emeraldx-500)]" />
-                  Self-Paced Skill Mentors ({matchingSkills.length})
+                  {t('search.mentorsHeading', lang, { count: matchingSkills.length })}
                 </h2>
                 {tab === 'all' && matchingSkills.length > 6 && (
                   <button
@@ -347,7 +352,7 @@ export default function SearchPage() {
                     onClick={() => setTab('skills')}
                     className="btn-text text-xs"
                   >
-                    See all {matchingSkills.length} skills
+                    {t('search.seeAllSkills', lang, { count: matchingSkills.length })}
                   </button>
                 )}
               </div>
@@ -360,7 +365,9 @@ export default function SearchPage() {
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="chip">{skill.category}</span>
-                      <span className="datum">~{skill.estimatedHours} hrs</span>
+                      <span className="datum">
+                        {t('search.approxHours', lang, { hours: skill.estimatedHours })}
+                      </span>
                     </div>
                     <h3 className="text-base font-bold text-[var(--color-ink)]">{skill.name}</h3>
                     <p className="text-xs text-[var(--color-ink-soft)] line-clamp-2">

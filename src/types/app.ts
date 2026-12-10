@@ -123,6 +123,11 @@ export interface StudyPlanTask {
   notes?: string;
 }
 
+export interface ExamTarget {
+  name: string;
+  date: string; // YYYY-MM-DD
+}
+
 export interface MistakeEntry {
   id: string;
   source: 'chapter-quiz' | 'assessment' | 'daily-question' | 'practice';
@@ -133,6 +138,8 @@ export interface MistakeEntry {
   explanation: string;
   createdAt: string;
   reviewed: boolean;
+  box?: number;
+  nextReviewAt?: string;
 }
 
 export interface SkillTopic {
@@ -243,6 +250,7 @@ export interface CoachCourseRec {
 
 export interface CoachPlan {
   generatedAt: string;
+  isOfflineTemplate?: boolean;
   snapshot: {
     overallPercent: number | null;
     summary: string;
@@ -333,6 +341,7 @@ export interface SarthiChatMessage {
   role: 'user' | 'assistant';
   text: string;
   board?: BlackboardSolution;
+  usedFallback?: boolean;
   timestamp: string;
 }
 

@@ -23,7 +23,11 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import AiDisclaimer from '../components/AiDisclaimer';
+import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import YoutubeFallbackLink from '../components/YoutubeFallbackLink';
 import {
   CLASS_LEVELS,
   findChapterById,
@@ -33,11 +37,16 @@ import {
   getSubjectsForLevel,
 } from '../data/classData';
 import {
+  AiError,
   askClassTutor,
   checkServerGeminiConfigured,
   generateChapterPack,
+  getFriendlyAiErrorMessage,
   hasConfiguredAiKey,
+  isAiError,
 } from '../lib/ai';
+import { filterBlockedYoutubeVideos, getYoutubeEmbedUrl } from '../lib/youtube';
+import { t } from '../lib/i18n';
 import {
   addMistake,
   loadCachedChapterPack,
@@ -206,6 +215,7 @@ export default function MyClassPage() {
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
   const [chapterPack, setChapterPack] = useState<ChapterPack | null>(null);
   const [packLoading, setPackLoading] = useState(false);
+  const [packError, setPackError] = useState<AiError | null>(null);
   const [packUsedFallback, setPackUsedFallback] = useState(false);
 
   // Daily question state
@@ -226,9 +236,12 @@ export default function MyClassPage() {
   const [aiInput, setAiInput] = useState('');
   const [aiTurns, setAiTurns] = useState<InlineAiTurn[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<AiError | null>(null);
   const [aiListening, setAiListening] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
   const [aiSpeakingId, setAiSpeakingId] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const packAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const aiPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -246,6 +259,8 @@ export default function MyClassPage() {
     return () => {
       window.removeEventListener('swayam:storage-updated', sync);
       window.removeEventListener('swayam:session-reset', sync);
+      aiAbortRef.current?.abort();
+      packAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -271,6 +286,13 @@ export default function MyClassPage() {
 
   useEffect(() => {
     if (!activeChapter) return;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+    setAiError(null);
+    packAbortRef.current?.abort();
+    setPackError(null);
+
     saveLastChapterId(activeChapter.id);
     setActiveVideoIndex(0);
     setQuizOpen(false);
@@ -290,30 +312,44 @@ export default function MyClassPage() {
     if (existing) {
       setChapterPack(existing);
       setPackUsedFallback(false);
+      setPackLoading(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    packAbortRef.current = controller;
     setPackLoading(true);
     setChapterPack(null);
-    generateChapterPack({ chapter: activeChapter, language })
+    generateChapterPack({ chapter: activeChapter, language, signal: controller.signal })
       .then((res) => {
-        if (cancelled) return;
+        if (controller.signal.aborted || res.cancelled) return;
         setChapterPack(res.pack);
         setPackUsedFallback(res.usedFallback);
-        saveCachedChapterPack(activeChapter.id, res.pack);
+        if (res.error) setPackError(res.error);
+        if (res.pack && !res.usedFallback) {
+          saveCachedChapterPack(activeChapter.id, res.pack);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPackError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
       })
       .finally(() => {
-        if (!cancelled) setPackLoading(false);
+        if (packAbortRef.current === controller) {
+          packAbortRef.current = null;
+          setPackLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeChapter?.id, language]);
 
   const chapterVideos = useMemo(
-    () => (activeChapter ? getChapterVideos(activeChapter.id) : []),
+    () => (activeChapter ? filterBlockedYoutubeVideos(getChapterVideos(activeChapter.id)) : []),
     [activeChapter]
   );
   const currentVideo = chapterVideos[activeVideoIndex] ?? chapterVideos[0];
@@ -379,19 +415,46 @@ export default function MyClassPage() {
     setQuizSubmitted(true);
   };
 
+  const handleCancelPack = () => {
+    packAbortRef.current?.abort();
+    packAbortRef.current = null;
+    setPackLoading(false);
+  };
+
   const handleRegeneratePack = async (openQuizAfter = false) => {
-    if (!activeChapter) return;
+    if (!activeChapter || packLoading) return;
     if (openQuizAfter) setQuizOpen(true);
+    packAbortRef.current?.abort();
+    const controller = new AbortController();
+    packAbortRef.current = controller;
+
     setPackLoading(true);
+    setPackError(null);
     try {
-      const res = await generateChapterPack({ chapter: activeChapter, language });
+      const res = await generateChapterPack({
+        chapter: activeChapter,
+        language,
+        signal: controller.signal,
+      });
+      if (res.cancelled || controller.signal.aborted) return;
       setChapterPack(res.pack);
       setPackUsedFallback(res.usedFallback);
-      saveCachedChapterPack(activeChapter.id, res.pack);
+      if (res.error) setPackError(res.error);
+      if (res.pack && !res.usedFallback) {
+        saveCachedChapterPack(activeChapter.id, res.pack);
+      }
       setQuizAnswers({});
       setQuizSubmitted(false);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPackError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setPackLoading(false);
+      if (packAbortRef.current === controller) {
+        packAbortRef.current = null;
+        setPackLoading(false);
+      }
     }
   };
 
@@ -411,12 +474,23 @@ export default function MyClassPage() {
     });
   };
 
+  const handleCancelInlineAi = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+  };
+
   const askInlineAi = async (rawPrompt: string, forceBoard?: boolean) => {
     const trimmed = rawPrompt.trim();
     if (!trimmed || !activeChapter || aiLoading) return;
 
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
     setAiOpen(true);
     setAiVoiceError(null);
+    setAiError(null);
     const useBoard = forceBoard ?? aiBoardMode;
     if (forceBoard) setAiBoardMode(true);
 
@@ -443,11 +517,18 @@ export default function MyClassPage() {
       const res = await askClassTutor({
         level: classLevel,
         chapter: activeChapter,
+        chapterPack,
         question: trimmed,
         language,
         forceBoard: useBoard,
         history,
+        signal: controller.signal,
       });
+
+      if (res.cancelled) return;
+      if (res.error) {
+        setAiError(res.error);
+      }
 
       const assistantTurn: InlineAiTurn = {
         id: `a-${Date.now()}`,
@@ -457,18 +538,16 @@ export default function MyClassPage() {
         usedFallback: res.usedFallback,
       };
       setAiTurns((prev) => [...prev, assistantTurn]);
-    } catch {
-      setAiTurns((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: 'Could not reach Gemini right now. Please try again in a moment.',
-          usedFallback: true,
-        },
-      ]);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setAiError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setAiLoading(false);
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+        setAiLoading(false);
+      }
     }
   };
 
@@ -505,9 +584,9 @@ export default function MyClassPage() {
       return;
     }
     const boardSpeech = turn.board
-      ? `${turn.board.formula ? `Formula: ${turn.board.formula}. ` : ''}${turn.board.steps
+      ? `${turn.board.formula ? `${t('chalkboard.formulaPrefix', language)} ${turn.board.formula}. ` : ''}${turn.board.steps
           .map((s) => s.say || s.board)
-          .join('. ')}. Answer: ${turn.board.answer}`
+          .join('. ')}. ${t('chalkboard.answerPrefix', language)} ${turn.board.answer}`
       : '';
     const fullText = [turn.text, boardSpeech].filter(Boolean).join('. ');
     if (!fullText) return;
@@ -547,30 +626,28 @@ export default function MyClassPage() {
       {/* Header & Class Selector */}
       <header className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="kicker">NCERT & Board Study Hub · Classes 8–12</span>
+          <span className="kicker">{t('myClass.kicker', language)}</span>
           <div className="flex flex-wrap items-center gap-2">
             <span className="chip-accent">
-              <Flame className="w-3.5 h-3.5" /> {progress.dailyStreak.count}-day streak
+              <Flame className="w-3.5 h-3.5" /> {t('myClass.dayStreak', language, { count: progress.dailyStreak.count })}
             </span>
             <span className="chip">
               <Award className="w-3.5 h-3.5 text-[var(--color-marigold)]" />
-              {totalBadgesCount} badges earned
+              {t('myClass.badgesEarned', language, { count: totalBadgesCount })}
             </span>
             <Link to="/planner" className="btn-ghost py-1.5 px-3 text-xs">
-              <Calendar className="w-3.5 h-3.5" /> Exam Planner
+              <Calendar className="w-3.5 h-3.5" /> {t('myClass.examPlanner', language)}
             </Link>
           </div>
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
-            <h1 className="section-title">My Class {classLevel} Portal</h1>
-            <p className="type-lede mt-1">
-              Curated YouTube lessons, revision notes, chapter quizzes, and instant Sarthi doubt solving.
-            </p>
+            <h1 className="section-title">{t('myClass.portalTitle', language, { level: classLevel })}</h1>
+            <p className="type-lede mt-1">{t('myClass.portalSubtitle', language)}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Select class level">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('myClass.selectClassAria', language)}>
             {CLASS_LEVELS.map((lvl) => (
               <button
                 key={lvl}
@@ -580,10 +657,10 @@ export default function MyClassPage() {
                 className="filter-pill font-semibold"
               >
                 <GraduationCap className="w-4 h-4" />
-                Class {lvl}
+                {t('common.classLabel', language)} {lvl}
                 {lvl === 8 && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-saffron-500)] text-[var(--color-on-accent)]">
-                    Popular
+                    {t('myClass.popular', language)}
                   </span>
                 )}
               </button>
@@ -599,7 +676,7 @@ export default function MyClassPage() {
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[var(--color-saffron-500)]" />
               <h2 className="font-display text-lg font-semibold">
-                Class {classLevel} Question of the Day
+                {t('myClass.questionOfDay', language, { level: classLevel })}
               </h2>
             </div>
             <span className="chip">
@@ -639,8 +716,8 @@ export default function MyClassPage() {
             <div className="tonal p-3.5 text-xs sm:text-sm space-y-1">
               <p className="font-semibold">
                 {dailyChoice === dailyQuestion.correctIndex
-                  ? `Correct! Streak updated to ${progress.dailyStreak.count} day(s).`
-                  : 'Incorrect — added to your Mistakes Notebook for review.'}
+                  ? t('myClass.dailyCorrect', language, { count: progress.dailyStreak.count })
+                  : t('myClass.dailyIncorrect', language)}
               </p>
               <p className="text-[var(--color-ink-soft)]">{dailyQuestion.explanation}</p>
             </div>
@@ -653,7 +730,7 @@ export default function MyClassPage() {
         <div className="space-y-2">
           <h2 className="text-sm font-semibold flex items-center gap-2">
             <Award className="w-4 h-4 text-[var(--color-marigold)]" />
-            Class {classLevel} Subject Badges (Pass any chapter quiz at 60%+ to unlock)
+            {t('myClass.subjectBadges', language, { level: classLevel })}
           </h2>
           <div className="flex flex-wrap gap-2">
             {subjectBadgeStats.map(({ subject, passedCount, unlocked }) => (
@@ -662,7 +739,11 @@ export default function MyClassPage() {
                 className={unlocked ? 'chip-accent' : 'chip'}
               >
                 {unlocked ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
-                {subject.name}: {passedCount}/{subject.chapters.length} passed
+                {t('myClass.passedCount', language, {
+                  subject: subject.name,
+                  passed: passedCount,
+                  total: subject.chapters.length,
+                })}
               </span>
             ))}
           </div>
@@ -676,11 +757,13 @@ export default function MyClassPage() {
               className="btn-primary py-2 px-4 text-xs"
             >
               <Printer className="w-4 h-4" />
-              {showPrintableTest ? 'Hide Printable Test' : 'Open Printable Practice Test'}
+              {showPrintableTest
+                ? t('myClass.hidePrintableTest', language)
+                : t('myClass.openPrintableTest', language)}
             </button>
           ) : (
             <span className="chip">
-              Earn {Math.max(0, 3 - totalBadgesCount)} more badge(s) to unlock Printable Practice Test
+              {t('myClass.earnBadgesUnlock', language, { count: Math.max(0, 3 - totalBadgesCount) })}
             </span>
           )}
         </div>
@@ -691,13 +774,13 @@ export default function MyClassPage() {
         <section className="panel p-6 space-y-4 border-2 border-[var(--color-ink)]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-ink-line)] pb-3">
             <div>
-              <h2 className="type-md">Class {classLevel} Printable Practice Test</h2>
+              <h2 className="type-md">{t('myClass.printableTitle', language, { level: classLevel })}</h2>
               <p className="text-xs text-[var(--color-ink-mute)]">
-                Unlocked with {totalBadgesCount} badges · Print or save as PDF for offline revision
+                {t('myClass.printableDesc', language, { count: totalBadgesCount })}
               </p>
             </div>
             <button type="button" onClick={() => window.print()} className="btn-dark py-2 px-4 text-xs">
-              <Printer className="w-4 h-4" /> Print Test Sheet
+              <Printer className="w-4 h-4" /> {t('myClass.printTestSheet', language)}
             </button>
           </div>
           <ol className="space-y-4 text-sm list-decimal pl-5">
@@ -723,14 +806,13 @@ export default function MyClassPage() {
       )}
 
       {/* Subject Tabs */}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Subjects">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('myClass.subjectsAria', language)}>
         {subjects.map((sub) => (
           <button
             key={sub.id}
             type="button"
             role="tab"
             aria-selected={activeSubject?.id === sub.id}
-            aria-pressed={activeSubject?.id === sub.id}
             onClick={() => {
               setSelectedSubjectId(sub.id);
               setSelectedChapterId(sub.chapters[0]?.id ?? '');
@@ -748,7 +830,7 @@ export default function MyClassPage() {
           {/* Chapter List */}
           <aside className="panel p-3 space-y-2 max-h-[680px] overflow-y-auto">
             <h2 className="px-2 pt-1 text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)]">
-              Class {classLevel} {activeSubject.name} Chapters
+              {t('myClass.chaptersHeading', language, { level: classLevel, subject: activeSubject.name })}
             </h2>
             <ul className="space-y-1">
               {activeSubject.chapters.map((ch) => {
@@ -767,7 +849,9 @@ export default function MyClassPage() {
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="text-xs opacity-75 mr-1.5">Ch {ch.number}.</span>
+                        <span className="text-xs opacity-75 mr-1.5">
+                          {t('common.chapterShort', language)} {ch.number}.
+                        </span>
                         {ch.title}
                       </span>
                       {passed && (
@@ -791,7 +875,11 @@ export default function MyClassPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1.5">
                   <span className="datum">
-                    Class {classLevel} · {activeChapter.subject} · Chapter {activeChapter.number}
+                    {t('myClass.chapterMeta', language, {
+                      level: classLevel,
+                      subject: activeChapter.subject,
+                      num: activeChapter.number,
+                    })}
                   </span>
                   <h2 className="type-lg">{activeChapter.title}</h2>
                   {currentVideo && (
@@ -800,8 +888,12 @@ export default function MyClassPage() {
                         <Youtube className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />
                         {currentVideo.channel}
                       </span>
-                      <span>· {Math.round(currentVideo.durationSec / 60)} min</span>
-                      {currentVideo.oneShot && <span className="sticker">One Shot</span>}
+                      <span>
+                        · {Math.round(currentVideo.durationSec / 60)} {t('common.min', language)}
+                      </span>
+                      {currentVideo.oneShot && (
+                        <span className="sticker">{t('myClass.oneShot', language)}</span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -809,7 +901,10 @@ export default function MyClassPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {savedChapterResult && (
                     <span className="chip-accent">
-                      Best Quiz: {savedChapterResult.best}/{savedChapterResult.total}
+                      {t('myClass.bestQuiz', language, {
+                        best: savedChapterResult.best,
+                        total: savedChapterResult.total,
+                      })}
                     </span>
                   )}
                   <button
@@ -819,14 +914,14 @@ export default function MyClassPage() {
                     className="btn-primary py-2 px-4 text-xs"
                   >
                     <Sparkles className="w-4 h-4" />
-                    {aiOpen ? 'Hide Ask AI' : 'Ask AI'}
+                    {aiOpen ? t('myClass.hideAskAi', language) : t('myClass.askAi', language)}
                   </button>
                   <Link
                     to={`/sarthi?chapter=${encodeURIComponent(activeChapter.id)}`}
                     className="btn-ghost py-2 px-3.5 text-xs"
                   >
                     <HelpCircle className="w-4 h-4" />
-                    Full Sarthi Tutor
+                    {t('myClass.fullSarthiTutor', language)}
                   </Link>
                 </div>
               </div>
@@ -837,12 +932,13 @@ export default function MyClassPage() {
                   <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[var(--color-ink-line)]">
                     <iframe
                       title={currentVideo.title}
-                      src={`https://www.youtube-nocookie.com/embed/${currentVideo.id}`}
+                      src={getYoutubeEmbedUrl(currentVideo.id)}
                       className="w-full h-full"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
                   </div>
+                  <YoutubeFallbackLink videoId={currentVideo.id} language={language} />
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)]">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Youtube className="w-4 h-4 shrink-0 text-[var(--color-saffron-500)]" />
@@ -850,11 +946,19 @@ export default function MyClassPage() {
                         {currentVideo.title}
                       </span>
                       <span>· {currentVideo.channel}</span>
-                      <span>· {Math.round(currentVideo.durationSec / 60)} min</span>
-                      {currentVideo.oneShot && <span className="sticker">One Shot</span>}
+                      <span>
+                        · {Math.round(currentVideo.durationSec / 60)} {t('common.min', language)}
+                      </span>
+                      {currentVideo.oneShot && (
+                        <span className="sticker">{t('myClass.oneShot', language)}</span>
+                      )}
                     </div>
                     {chapterVideos.length > 1 && (
-                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Switch chapter video">
+                      <div
+                        className="flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label={t('myClass.switchVideoAria', language)}
+                      >
                         {chapterVideos.map((v, idx) => (
                           <button
                             key={v.id}
@@ -863,7 +967,7 @@ export default function MyClassPage() {
                             className="filter-pill min-h-7 py-1 px-2.5 text-xs"
                             aria-pressed={idx === activeVideoIndex}
                           >
-                            Video {idx + 1}
+                            {t('myClass.videoN', language, { n: idx + 1 })}
                           </button>
                         ))}
                       </div>
@@ -872,7 +976,7 @@ export default function MyClassPage() {
                 </div>
               ) : (
                 <div className="tonal p-4 text-sm text-[var(--color-ink-mute)]">
-                  Use the revision notes, Ask AI tutor, and practice quiz below to master this chapter.
+                  {t('myClass.noVideoDesc', language)}
                 </div>
               )}
 
@@ -886,10 +990,14 @@ export default function MyClassPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Bot className="w-5 h-5 text-[var(--color-saffron-500)]" />
                       <h3 className="font-display text-base font-semibold">
-                        Ask AI · Class {classLevel} {activeChapter.subject} Ch. {activeChapter.number}
+                        {t('myClass.askAiHeading', language, {
+                          level: classLevel,
+                          subject: activeChapter.subject,
+                          num: activeChapter.number,
+                        })}
                       </h3>
                       <span className={aiReady ? 'chip-accent text-[11px]' : 'chip text-[11px]'}>
-                        {aiReady ? 'Gemini AI Ready' : 'Offline Guide Mode'}
+                        {aiReady ? t('myClass.geminiReady', language) : t('myClass.offlineGuideMode', language)}
                       </span>
                     </div>
 
@@ -903,32 +1011,44 @@ export default function MyClassPage() {
                         }`}
                       >
                         <Presentation className="w-3.5 h-3.5" />
-                        Board mode
+                        {t('myClass.boardMode', language)}
                       </button>
                       {aiTurns.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
+                            handleCancelInlineAi();
                             stopSpeaking();
                             setAiSpeakingId(null);
+                            setAiError(null);
                             setAiTurns([]);
                           }}
                           className="btn-ghost py-1 px-2.5 text-xs"
-                          aria-label="Clear AI chat"
+                          aria-label={t('myClass.clearChatAria', language)}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          Clear
+                          {t('common.clear', language)}
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => setAiOpen(false)}
                         className="btn-ghost py-1 px-2 text-xs"
-                        aria-label="Close Ask AI panel"
+                        aria-label={t('myClass.closeAiAria', language)}
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="chip text-[11px]">
+                      {t('tutor.contextChip', language, {
+                        level: classLevel,
+                        subject: activeChapter.subject,
+                        number: activeChapter.number,
+                      })}
+                    </span>
                   </div>
 
                   {/* Quick-Action Chips */}
@@ -936,28 +1056,28 @@ export default function MyClassPage() {
                     <button
                       type="button"
                       disabled={aiLoading}
-                      onClick={() => askInlineAi('Explain this lecture simply', false)}
+                      onClick={() => askInlineAi(t('myClass.quickExplain', language), false)}
                       className="chip hover:border-[var(--color-saffron-400)] cursor-pointer transition"
                     >
                       <Sparkles className="w-3 h-3 text-[var(--color-saffron-500)]" />
-                      Explain this lecture simply
+                      {t('myClass.quickExplain', language)}
                     </button>
                     <button
                       type="button"
                       disabled={aiLoading}
-                      onClick={() => askInlineAi('Summarize key formulas', false)}
+                      onClick={() => askInlineAi(t('myClass.quickFormulas', language), false)}
                       className="chip hover:border-[var(--color-saffron-400)] cursor-pointer transition"
                     >
-                      Summarize key formulas
+                      {t('myClass.quickFormulas', language)}
                     </button>
                     <button
                       type="button"
                       disabled={aiLoading}
-                      onClick={() => askInlineAi('Solve a numerical on Chalkboard', true)}
+                      onClick={() => askInlineAi(t('myClass.quickNumerical', language), true)}
                       className="chip hover:border-[var(--color-saffron-400)] cursor-pointer transition"
                     >
                       <Presentation className="w-3 h-3 text-[var(--color-peacock)]" />
-                      Solve a numerical on Chalkboard
+                      {t('myClass.quickNumerical', language)}
                     </button>
                   </div>
 
@@ -965,8 +1085,11 @@ export default function MyClassPage() {
                   <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
                     {aiTurns.length === 0 && !aiLoading ? (
                       <div className="tonal p-3.5 text-xs sm:text-sm text-[var(--color-ink-soft)]">
-                        Ask any doubt about <strong>{activeChapter.title}</strong>, switch on{' '}
-                        <strong>Board mode</strong> for animated step-by-step Chalkboard numericals, or tap a quick prompt above.
+                        {t('myClass.emptyAiPart1', language)}{' '}
+                        <strong>{activeChapter.title}</strong>
+                        {t('myClass.emptyAiPart2', language)}{' '}
+                        <strong>{t('myClass.boardMode', language)}</strong>{' '}
+                        {t('myClass.emptyAiPart3', language)}
                       </div>
                     ) : (
                       aiTurns.map((turn) => (
@@ -988,7 +1111,9 @@ export default function MyClassPage() {
                                 }
                               >
                                 <Sparkles className="w-3 h-3" />
-                                {turn.usedFallback ? 'Offline Study Guide' : 'Gemini AI'}
+                                {turn.usedFallback
+                                  ? t('myClass.offlineStudyGuide', language)
+                                  : t('myClass.geminiAi', language)}
                               </span>
                               {isTtsSupported() && (
                                 <button
@@ -998,11 +1123,11 @@ export default function MyClassPage() {
                                 >
                                   {aiSpeakingId === turn.id ? (
                                     <>
-                                      <VolumeX className="w-3 h-3" /> Stop
+                                      <VolumeX className="w-3 h-3" /> {t('common.stop', language)}
                                     </>
                                   ) : (
                                     <>
-                                      <Volume2 className="w-3 h-3" /> Read aloud
+                                      <Volume2 className="w-3 h-3" /> {t('myClass.readAloud', language)}
                                     </>
                                   )}
                                 </button>
@@ -1018,15 +1143,32 @@ export default function MyClassPage() {
                                 renderFormattedText(turn.text)
                               ) : turn.board ? (
                                 <p className="text-xs text-[var(--color-ink-mute)]">
-                                  Step-by-step Chalkboard solution for {activeChapter.title}:
+                                  {t('myClass.chalkboardFor', language, { title: activeChapter.title })}
                                 </p>
                               ) : null}
                               {turn.board && (
                                 <SarthiChalkboard
                                   solution={turn.board}
                                   language={language}
-                                  title={`Chalkboard · Ch. ${activeChapter.number}`}
+                                  title={t('myClass.chalkboardTitle', language, { num: activeChapter.number })}
                                 />
+                              )}
+                              {turn.usedFallback && (
+                                <div className="mt-2 pt-2 border-t border-[var(--color-ink-line)]">
+                                  <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                                    {t('myClass.browseNotesLink', language)}
+                                  </Link>
+                                </div>
+                              )}
+                              {!turn.usedFallback && (
+                                <div className="pt-1 flex justify-end">
+                                  <AiFeedbackButtons
+                                    action={turn.board ? 'class-tutor-board' : 'class-tutor-text'}
+                                    language={language}
+                                    classLevel={classLevel}
+                                    compact
+                                  />
+                                </div>
                               )}
                             </>
                           )}
@@ -1035,16 +1177,27 @@ export default function MyClassPage() {
                     )}
 
                     {aiLoading && (
-                      <div className="flex items-center gap-2 text-xs text-[var(--color-ink-mute)] p-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
-                        <span>
-                          {aiBoardMode
-                            ? 'Gemini is preparing your step-by-step Chalkboard...'
-                            : 'Gemini is thinking...'}
-                        </span>
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-ink-mute)] p-2">
+                        <div className="flex items-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--color-saffron-500)]" />
+                          <span>
+                            {aiBoardMode
+                              ? t('myClass.loadingBoard', language)
+                              : t('myClass.loadingThink', language)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCancelInlineAi}
+                          className="btn-ghost py-1 px-2.5 text-[11px]"
+                        >
+                          {t('common.cancel', language)}
+                        </button>
                       </div>
                     )}
                   </div>
+
+                  <AiErrorBanner error={aiError} onDismiss={() => setAiError(null)} />
 
                   {aiVoiceError && (
                     <p className="text-xs text-[var(--color-danger)]">{aiVoiceError}</p>
@@ -1064,8 +1217,8 @@ export default function MyClassPage() {
                       onChange={(e) => setAiInput(e.target.value)}
                       placeholder={
                         aiBoardMode
-                          ? `Enter a ${activeChapter.subject} numerical for Chalkboard...`
-                          : `Ask a doubt on ${activeChapter.title}...`
+                          ? t('myClass.inputBoardPlaceholder', language, { subject: activeChapter.subject })
+                          : t('myClass.inputDoubtPlaceholder', language, { title: activeChapter.title })
                       }
                       className="input flex-1 text-sm"
                     />
@@ -1073,7 +1226,11 @@ export default function MyClassPage() {
                       <button
                         type="button"
                         onClick={handleToggleAiMic}
-                        aria-label={aiListening ? 'Stop voice input' : 'Ask with voice'}
+                        aria-label={
+                          aiListening
+                            ? t('myClass.stopVoiceAria', language)
+                            : t('myClass.askVoiceAria', language)
+                        }
                         className={aiListening ? 'btn-primary py-2.5 px-3' : 'btn-ghost py-2.5 px-3'}
                       >
                         {aiListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1085,9 +1242,10 @@ export default function MyClassPage() {
                       className="btn-primary py-2.5 px-4 text-xs"
                     >
                       <Send className="w-4 h-4" />
-                      Send
+                      {t('common.send', language)}
                     </button>
                   </form>
+                  <AiDisclaimer language={language} />
                 </div>
               )}
 
@@ -1096,7 +1254,7 @@ export default function MyClassPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="type-md flex items-center gap-2">
                     <BookOpen className="w-5 h-5 text-[var(--color-peacock)]" />
-                    Chapter Summary & Revision Notes
+                    {t('myClass.notesHeading', language)}
                   </h3>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -1110,7 +1268,7 @@ export default function MyClassPage() {
                       className="btn-ghost py-1.5 px-3 text-xs"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />
-                      Ask AI to explain notes
+                      {t('myClass.askExplainNotes', language)}
                     </button>
                     {chapterPack && (
                       <button
@@ -1119,30 +1277,42 @@ export default function MyClassPage() {
                         className="btn-ghost py-1.5 px-3 text-xs"
                       >
                         {speakingNotes ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                        {speakingNotes ? 'Stop' : 'Listen'}
+                        {speakingNotes ? t('common.stop', language) : t('common.speak', language)}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleRegeneratePack(false)}
-                      disabled={packLoading}
-                      className="btn-ghost py-1.5 px-3 text-xs"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Refresh Notes & Quiz
-                    </button>
+                    {packLoading ? (
+                      <button
+                        type="button"
+                        onClick={handleCancelPack}
+                        className="btn-ghost py-1.5 px-3 text-xs"
+                      >
+                        {t('common.cancel', language)}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRegeneratePack(false)}
+                        className="btn-ghost py-1.5 px-3 text-xs"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {t('myClass.refreshNotesQuiz', language)}
+                      </button>
+                    )}
                   </div>
                 </div>
 
+                <AiErrorBanner error={packError} onDismiss={() => setPackError(null)} />
+
                 {packLoading ? (
                   <div className="py-8 text-center text-sm text-[var(--color-ink-mute)] flex items-center justify-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Building revision pack for {activeChapter.title}...
+                    <Loader2 className="w-4 h-4 animate-spin" />{' '}
+                    {t('myClass.buildingPack', language, { title: activeChapter.title })}
                   </div>
                 ) : chapterPack ? (
                   <div className="space-y-4">
                     {packUsedFallback && (
                       <p className="text-xs text-[var(--color-ink-mute)]">
-                        Loaded smart offline study pack (add a Gemini API key in Settings for custom chapter generation).
+                        {t('myClass.offlinePackBanner', language)}
                       </p>
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1157,8 +1327,34 @@ export default function MyClassPage() {
                         </div>
                       ))}
                     </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <AiDisclaimer language={language} />
+                      {!packUsedFallback && (
+                        <AiFeedbackButtons
+                          key={`pack-${activeChapter.id}`}
+                          action="chapter-pack"
+                          language={language}
+                          classLevel={classLevel}
+                          compact
+                        />
+                      )}
+                    </div>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="tonal p-4 space-y-2 text-xs text-[var(--color-ink-soft)]">
+                    <p className="font-semibold text-[var(--color-ink)]">
+                      {t('myClass.aiUnavailableTitle', language)}
+                    </p>
+                    <p>{t('myClass.aiUnavailableNotesDesc', language)}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleRegeneratePack(false)}
+                      className="btn-ghost py-1.5 px-3 text-xs"
+                    >
+                      {t('myClass.tryGeneratingAgain', language)}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* 4. Quiz When Asked: Chapter Quiz Launcher + Expandable Practice Quiz */}
@@ -1168,20 +1364,31 @@ export default function MyClassPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <ClipboardCheck className="w-4 h-4 text-[var(--color-saffron-500)]" />
-                        <h3 className="font-display text-base font-semibold">Chapter Practice Quiz</h3>
+                        <h3 className="font-display text-base font-semibold">
+                          {t('myClass.chapterPracticeQuiz', language)}
+                        </h3>
                         {savedChapterResult && (
                           <span className="sticker">
-                            Best: {savedChapterResult.best}/{savedChapterResult.total} (
-                            {Math.round((savedChapterResult.best / savedChapterResult.total) * 100)}%)
+                            {t('myClass.bestScore', language, {
+                              best: savedChapterResult.best,
+                              total: savedChapterResult.total,
+                              pct: Math.round((savedChapterResult.best / savedChapterResult.total) * 100),
+                            })}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-[var(--color-ink-mute)]">
-                        Score 60% or higher to pass this chapter and unlock your {activeChapter.subject} badge.
+                        {t('myClass.passPrompt', language, { subject: activeChapter.subject })}
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/my-learning?tab=assessments&level=${classLevel}&subject=${encodeURIComponent(selectedSubjectId)}`}
+                        className="btn-text py-1.5 px-2 text-xs"
+                      >
+                        {t('myClass.subjectMockTestLink', language)}
+                      </Link>
                       <button
                         type="button"
                         onClick={() => handleRegeneratePack(true)}
@@ -1189,7 +1396,7 @@ export default function MyClassPage() {
                         className="btn-ghost py-2 px-3 text-xs"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        Generate Fresh Quiz with AI
+                        {t('myClass.generateFreshQuiz', language)}
                       </button>
                       <button
                         type="button"
@@ -1197,7 +1404,7 @@ export default function MyClassPage() {
                         aria-expanded={quizOpen}
                         className="btn-primary py-2 px-4 text-xs"
                       >
-                        {quizOpen ? 'Hide Quiz' : 'Take Quiz'}
+                        {quizOpen ? t('myClass.hideQuiz', language) : t('myClass.takeQuiz', language)}
                       </button>
                     </div>
                   </div>
@@ -1260,7 +1467,7 @@ export default function MyClassPage() {
                                       className="btn-text text-xs py-0"
                                     >
                                       <Sparkles className="w-3.5 h-3.5" />
-                                      Ask AI to explain
+                                      {t('myClass.askExplainQuestion', language)}
                                     </button>
                                   )}
                                 </div>
@@ -1278,7 +1485,7 @@ export default function MyClassPage() {
                             onClick={handleSubmitQuiz}
                             className="btn-primary"
                           >
-                            Submit Chapter Quiz
+                            {t('myClass.submitChapterQuiz', language)}
                           </button>
                         ) : (
                           <div className="flex flex-wrap items-center gap-3">
@@ -1290,10 +1497,10 @@ export default function MyClassPage() {
                               }}
                               className="btn-ghost"
                             >
-                              Retake Quiz
+                              {t('myClass.retakeQuiz', language)}
                             </button>
                             <Link to="/my-learning" className="btn-text text-xs">
-                              Review mistakes in My Learning →
+                              {t('myClass.reviewMistakesLink', language)}
                             </Link>
                           </div>
                         )}

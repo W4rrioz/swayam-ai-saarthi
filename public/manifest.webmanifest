@@ -1,0 +1,18 @@
+{
+  "name": "स्वYAM — Free AI Study Companion & Skill Learning",
+  "short_name": "स्वYAM",
+  "description": "Free, zero-login AI study companion for Class 8–12 students and skill learners across India.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#f6f1e7",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

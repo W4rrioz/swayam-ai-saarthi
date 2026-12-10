@@ -1,7 +1,9 @@
 import { Suspense, lazy } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
-import HomePage from './pages/HomePage';
+
+const HomePage = lazy(() => import('./pages/HomePage'));
 
 const CoursesPage = lazy(() => import('./pages/CoursesPage'));
 const CourseDetailPage = lazy(() => import('./pages/CourseDetailPage'));
@@ -26,30 +28,39 @@ function RouteLoader() {
   );
 }
 
+function RoutedViews() {
+  const location = useLocation();
+  return (
+    <ErrorBoundary resetKey={location.pathname} scope="routes">
+      <Suspense fallback={<RouteLoader />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/courses/compare" element={<CourseComparePage />} />
+          <Route path="/courses/:id" element={<CourseDetailPage />} />
+          <Route path="/learn/:slug" element={<LearnPage />} />
+          <Route path="/my-class" element={<MyClassPage />} />
+          <Route path="/my-learning" element={<MyLearningPage />} />
+          <Route path="/planner" element={<PlannerPage />} />
+          <Route path="/sarthi" element={<SarthiTutorPage />} />
+          <Route path="/coach" element={<CoachPage />} />
+          <Route path="/mentor" element={<MentorPage />} />
+          <Route path="/mentor/:slug" element={<MentorDetailPage />} />
+          <Route path="/helper" element={<HelperPage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<HomePage />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <Layout>
-        <Suspense fallback={<RouteLoader />}>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/courses" element={<CoursesPage />} />
-            <Route path="/courses/compare" element={<CourseComparePage />} />
-            <Route path="/courses/:id" element={<CourseDetailPage />} />
-            <Route path="/learn/:slug" element={<LearnPage />} />
-            <Route path="/my-class" element={<MyClassPage />} />
-            <Route path="/my-learning" element={<MyLearningPage />} />
-            <Route path="/planner" element={<PlannerPage />} />
-            <Route path="/sarthi" element={<SarthiTutorPage />} />
-            <Route path="/coach" element={<CoachPage />} />
-            <Route path="/mentor" element={<MentorPage />} />
-            <Route path="/mentor/:slug" element={<MentorDetailPage />} />
-            <Route path="/helper" element={<HelperPage />} />
-            <Route path="/search" element={<SearchPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<HomePage />} />
-          </Routes>
-        </Suspense>
+        <RoutedViews />
       </Layout>
     </BrowserRouter>
   );

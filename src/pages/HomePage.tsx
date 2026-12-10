@@ -22,17 +22,27 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
-import type { ClassChapter, ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
+import type { ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
 import {
-  CLASS_LEVELS,
-  CLASS_SUBJECTS_BY_LEVEL,
-  getChapterVideos,
-  getDailyQuestionForLevel,
-  getSubjectsForLevel,
-} from '../data/classData';
-import { COURSES, getCourseMeta } from '../data/courses';
+  HOME_CLASS_LEVELS,
+  HOME_COURSE_SUMMARIES,
+  HOME_FEATURED_COURSES,
+  HOME_FEATURED_VIDEO_CHAPTERS,
+  getHomeDailyQuestionForLevel,
+  getHomeSubjectsForLevel,
+} from '../lib/homeSummary';
+import AiDisclaimer from '../components/AiDisclaimer';
+import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
-import { askSarthiChat, checkServerGeminiConfigured, hasConfiguredAiKey } from '../lib/ai';
+import {
+  AiError,
+  askSarthiChat,
+  checkServerGeminiConfigured,
+  getFriendlyAiErrorMessage,
+  hasConfiguredAiKey,
+  isAiError,
+} from '../lib/ai';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   addMistake,
@@ -164,11 +174,13 @@ export default function HomePage() {
   const [chatMessages, setChatMessages] = useState<SarthiChatMessage[]>(() => loadSarthiChat());
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState<AiError | null>(null);
   const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
+  const chatAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatSectionRef = useRef<HTMLElement | null>(null);
@@ -208,6 +220,7 @@ export default function HomePage() {
 
   useEffect(() => {
     return () => {
+      chatAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -218,11 +231,22 @@ export default function HomePage() {
     savePreferences({ language: nextLang });
   };
 
+  const handleCancelChat = () => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setChatLoading(false);
+  };
+
   const sendChatQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed || chatLoading) return;
 
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
     setVoiceError(null);
+    setChatError(null);
     const currentHistory = loadSarthiChat();
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
@@ -241,7 +265,12 @@ export default function HomePage() {
         question: trimmed,
         language: lang,
         history: nextHistory,
+        signal: controller.signal,
       });
+      if (res.cancelled) return;
+      if (res.error) {
+        setChatError(res.error);
+      }
       if (!res.usedFallback) {
         setAiReady(true);
       }
@@ -250,23 +279,23 @@ export default function HomePage() {
         role: 'assistant',
         text: res.text,
         board: res.board,
+        usedFallback: res.usedFallback,
         timestamp: new Date().toISOString(),
       };
       const updated = [...nextHistory, assistantMsg];
       setChatMessages(updated);
       saveSarthiChat(updated);
-    } catch {
-      const fallbackMsg: SarthiChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: 'Sorry, something went wrong while preparing your answer. Please try again.',
-        timestamp: new Date().toISOString(),
-      };
-      const updated = [...nextHistory, fallbackMsg];
-      setChatMessages(updated);
-      saveSarthiChat(updated);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const typedErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+      setChatError(typedErr);
     } finally {
-      setChatLoading(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        setChatLoading(false);
+      }
     }
   };
 
@@ -318,8 +347,10 @@ export default function HomePage() {
   };
 
   const handleClearChat = () => {
+    handleCancelChat();
     stopSpeaking();
     setSpeakingId(null);
+    setChatError(null);
     setChatMessages([]);
     saveSarthiChat([]);
   };
@@ -332,52 +363,22 @@ export default function HomePage() {
     void sendChatQuestion(prompt);
   };
 
-  const dailyQuestion = useMemo(() => getDailyQuestionForLevel(dqLevel), [dqLevel]);
+  const dailyQuestion = useMemo(() => getHomeDailyQuestionForLevel(dqLevel), [dqLevel]);
   const subjectsForLevel = useMemo(
-    () => getSubjectsForLevel(selectedLevel),
+    () => getHomeSubjectsForLevel(selectedLevel),
     [selectedLevel]
   );
 
   const startedCourses = useMemo(
     () =>
       progress.enrolledCourseSlugs
-        .map((slug) => COURSES.find((c) => c.slug === slug))
+        .map((slug) => HOME_COURSE_SUMMARIES.find((c) => c.slug === slug))
         .filter((c): c is NonNullable<typeof c> => Boolean(c)),
     [progress.enrolledCourseSlugs]
   );
 
-  const featuredCourses = useMemo(() => {
-    const preferredSlugs = [
-      'course-prompt-engineering',
-      'course-python-programming',
-      'course-data-analytics',
-      'course-spoken-english-communication',
-    ];
-    const picked = preferredSlugs
-      .map((slug) => COURSES.find((c) => c.slug === slug))
-      .filter((c): c is NonNullable<typeof c> => Boolean(c));
-    return picked.length >= 4 ? picked : COURSES.filter((c) => c.isFree).slice(0, 4);
-  }, []);
-
-  const featuredVideoChapters = useMemo(() => {
-    const picks: Array<{ chapter: ClassChapter; channel: string }> = [];
-    const targetLevels: ClassLevel[] = [8, 9, 10, 12];
-    for (const lvl of targetLevels) {
-      const subjects = CLASS_SUBJECTS_BY_LEVEL[lvl] ?? [];
-      for (const subj of subjects) {
-        const ch = subj.chapters.find((c) => Boolean(c.youtubeId));
-        if (ch && picks.length < 4) {
-          const videos = getChapterVideos(ch.id);
-          picks.push({
-            chapter: ch,
-            channel: videos[0]?.channel ?? 'NCERT Video Lesson',
-          });
-          break;
-        }
-      }
-    }
-    return picks;
-  }, []);
+  const featuredCourses = HOME_FEATURED_COURSES;
+  const featuredVideoChapters = HOME_FEATURED_VIDEO_CHAPTERS;
 
   const handleSelectDailyOption = (idx: number) => {
     if (!dailyQuestion || selectedOption !== null) return;
@@ -471,17 +472,10 @@ export default function HomePage() {
               {startedCourses.length > 0 ? (
                 <div className="space-y-2.5">
                   {startedCourses.slice(0, 2).map((course) => {
-                    const totalLessons = course.modules.reduce(
-                      (acc, m) => acc + m.lessons.length,
-                      0
-                    );
-                    const doneLessons = course.modules.reduce(
-                      (acc, m) =>
-                        acc +
-                        m.lessons.filter((l) => progress.completedLessonIds.includes(l.id))
-                          .length,
-                      0
-                    );
+                    const totalLessons = course.lessonIds.length;
+                    const doneLessons = course.lessonIds.filter((id) =>
+                      progress.completedLessonIds.includes(id)
+                    ).length;
                     const pct =
                       totalLessons > 0 ? Math.round((doneLessons / totalLessons) * 100) : 0;
                     return (
@@ -665,6 +659,13 @@ export default function HomePage() {
                             />
                           </div>
                         )}
+                        {msg.usedFallback && (
+                          <div className="mt-2.5 pt-2 border-t border-[var(--color-ink-line)]">
+                            <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                              Browse Class 8–12 Notes in My Class →
+                            </Link>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -704,6 +705,13 @@ export default function HomePage() {
                           )}
                         </button>
                       )}
+                      {!msg.usedFallback && (
+                        <AiFeedbackButtons
+                          action={msg.board ? 'chat-board' : 'chat'}
+                          language={lang}
+                          compact
+                        />
+                      )}
                     </div>
                   )}
                 </div>
@@ -711,16 +719,24 @@ export default function HomePage() {
             )}
 
             {chatLoading && (
-              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-2">
+              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-3">
                 <span className="voice-bars scale-75" aria-hidden="true">
                   <span />
                   <span />
                   <span />
                   <span />
                 </span>
-                Sarthi is preparing your explanation…
+                <span>Sarthi is preparing your explanation…</span>
+                <button
+                  type="button"
+                  onClick={handleCancelChat}
+                  className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                >
+                  Cancel
+                </button>
               </div>
             )}
+            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} />
           </div>
 
           {/* Input Composer */}
@@ -766,6 +782,7 @@ export default function HomePage() {
                 Ask / Explain
               </button>
             </div>
+            <AiDisclaimer language={lang} />
           </form>
         </div>
       </section>
@@ -825,7 +842,7 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select Class Level">
-            {CLASS_LEVELS.map((lvl) => {
+            {HOME_CLASS_LEVELS.map((lvl) => {
               const active = selectedLevel === lvl;
               return (
                 <button
@@ -840,7 +857,6 @@ export default function HomePage() {
                   className={`filter-pill ${
                     lvl === 8 && !active ? 'border-[var(--color-saffron-400)]' : ''
                   }`}
-                  aria-pressed={active}
                 >
                   Class {lvl}
                   {lvl === 8 && (
@@ -867,7 +883,7 @@ export default function HomePage() {
                     {subject.name}
                   </p>
                   <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                    {subject.chapters.length} chapters · Notes, Video &amp; Quiz
+                    {subject.chapterCount} chapters · Notes, Video &amp; Quiz
                   </p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-saffron-600)]" />
@@ -889,7 +905,7 @@ export default function HomePage() {
               onChange={(e) => handleSwitchDqLevel(Number(e.target.value) as ClassLevel)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold cursor-pointer"
             >
-              {CLASS_LEVELS.map((lvl) => (
+              {HOME_CLASS_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>
                   Class {lvl}
                 </option>
@@ -1045,12 +1061,10 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredCourses.map((course) => {
-              const meta = getCourseMeta(course.slug);
-              return (
+            {featuredCourses.map((course) => (
                 <div
                   key={course.slug}
-                  data-group={meta?.group ?? 'Technology'}
+                  data-group={course.group}
                   className="card course-ticket flex flex-col justify-between"
                 >
                   <div>
@@ -1064,7 +1078,7 @@ export default function HomePage() {
                     </div>
                     <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                        <span className="course-ticket-group">{course.group}</span>
                         <span className="chip text-[11px]">{course.priceLabel}</span>
                       </div>
                       <h3 className="text-base font-bold text-[var(--color-ink)] line-clamp-2">
@@ -1090,8 +1104,7 @@ export default function HomePage() {
                     </Link>
                   </div>
                 </div>
-              );
-            })}
+              ))}
           </div>
         </div>
       </section>
