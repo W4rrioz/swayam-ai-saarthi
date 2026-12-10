@@ -1103,6 +1103,9 @@ export default function HomePage() {
             <div>
               <p className="datum">Curated Skill Catalog</p>
               <h2 className="section-title mt-1">Featured Free Courses</h2>
+              <p className="text-xs text-[var(--color-ink-mute)] mt-1">
+                {t('courses.illustrativeFigures', lang)}
+              </p>
             </div>
             <Link to="/courses" className="btn-text">
               View all 40 courses <ArrowRight className="h-4 w-4" />

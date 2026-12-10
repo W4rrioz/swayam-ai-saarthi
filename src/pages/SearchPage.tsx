@@ -364,6 +364,9 @@ export default function SearchPage() {
                   </button>
                 )}
               </div>
+              <p className="text-xs text-[var(--color-ink-mute)]">
+                {t('courses.illustrativeFigures', lang)}
+              </p>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {(tab === 'all' ? matchingSkills.slice(0, 6) : matchingSkills).map((skill) => (
                   <Link

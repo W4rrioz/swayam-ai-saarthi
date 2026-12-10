@@ -287,6 +287,10 @@ export function MentorPage() {
           </div>
         </div>
 
+        <p className="text-xs text-[var(--color-ink-mute)]">
+          {t('courses.illustrativeFigures', lang)}
+        </p>
+
         {/* Category Overview Strip when viewing a single category */}
         {selectedCategory !== 'All' && (
           <div className="tonal p-4 flex items-start gap-3">

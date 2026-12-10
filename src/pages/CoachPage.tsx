@@ -1508,6 +1508,9 @@ export function CoachPage() {
                 <p className="text-sm text-[var(--color-ink-soft)]">
                   {t('coach.trajectoryDesc', language)}
                 </p>
+                <p className="text-xs text-[var(--color-ink-mute)]">
+                  {t('courses.illustrativeFigures', language)}
+                </p>
               </div>
 
               <div className="grid gap-4 md:grid-cols-3">

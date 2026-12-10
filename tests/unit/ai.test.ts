@@ -647,10 +647,18 @@ describe('live AI availability and kill switch handling', () => {
 
   it('re-encodes uploaded photos through canvas so EXIF and GPS metadata markers are removed', async () => {
     // Build a minimal JPEG carrying an EXIF APP1 (FF E1) block with GPS metadata
-    const exifPayload = new TextEncoder().encode('Exif\0\0GPSLatitude=28.6139');
+    const exifPayload = new TextEncoder().encode('Exif\0\0II*\0\x08\0\0\0GPSLatitude=28.6139');
     const rawWithExif = new Uint8Array(6 + exifPayload.length);
     rawWithExif.set([0xff, 0xd8, 0xff, 0xe1, 0x00, exifPayload.length + 2], 0);
     rawWithExif.set(exifPayload, 6);
+    const hasApp1MarkerIn = (bytes: Uint8Array) => {
+      for (let i = 0; i < bytes.length - 1; i += 1) {
+        if (bytes[i] === 0xff && bytes[i + 1] === 0xe1) return true;
+      }
+      return false;
+    };
+    expect(hasApp1MarkerIn(rawWithExif)).toBe(true);
+    expect(new TextDecoder().decode(rawWithExif)).toContain('GPSLatitude');
     const fileWithExif = new File([rawWithExif], 'photo-with-gps.jpg', { type: 'image/jpeg' });
 
     // Clean re-encoded JPEG data URL (FF D8 FF E0 JFIF only, zero FF E1 / Exif)
@@ -688,13 +696,6 @@ describe('live AI availability and kill switch handling', () => {
     const decodedBytes = Uint8Array.from(decodedStr, (ch) => ch.charCodeAt(0));
     expect(decodedStr).not.toContain('Exif');
     expect(decodedStr).not.toContain('GPSLatitude');
-    // Assert no JPEG APP1 EXIF marker (0xFF 0xE1) exists in the encoded bytes
-    let hasApp1Marker = false;
-    for (let i = 0; i < decodedBytes.length - 1; i += 1) {
-      if (decodedBytes[i] === 0xff && decodedBytes[i + 1] === 0xe1) {
-        hasApp1Marker = true;
-      }
-    }
-    expect(hasApp1Marker).toBe(false);
+    expect(hasApp1MarkerIn(decodedBytes)).toBe(false);
   });
 });

@@ -893,6 +893,9 @@ export function MentorDetailPage() {
                 topic?.summary ??
                 t('mentorDetail.defaultOverview', language, { skill: skillDisplayName })}
             </p>
+            <p className="text-xs text-[var(--color-ink-mute)]">
+              {t('courses.illustrativeFigures', language)}
+            </p>
           </div>
 
           {/* Progress Card */}

@@ -105,6 +105,10 @@ Available scripts:
 - Every system prompt includes minor-appropriate guidance and prompt-injection resilience rules, paired with Gemini `safetySettings` and a visible in-UI disclaimer reminding students to verify answers with textbooks or teachers.
 - Settings progress export/import strictly excludes `swayam-preferences`, caps import file size (`2 MB`), validates schema version & entry types, and requires confirmation before overwriting.
 
+## Known Issues
+
+- **`npm audit` 4 moderate findings (`glob` / `minimatch` in dev build dependencies):** `npm audit` reports 4 moderate severity advisories in `glob` (`<=14.0.5`) and `minimatch` (`7.0.0 - 11.0.7`), pulled in exclusively by build-time PWA tooling (`workbox-build >=7.4.0` <- `vite-plugin-pwa ^2.0.0`). Running `npm audit fix` without `--force` leaves them unchanged because resolving them currently proposes a breaking downgrade to `vite-plugin-pwa@1.1.0`; CI gates on `npm audit --audit-level=high` and these packages do not run in browser or serverless production bundles.
+
 ## License & Ownership
 
 - **License:** No license has been chosen yet. All rights are reserved by the repository owner until an explicit `LICENSE` file is added.
