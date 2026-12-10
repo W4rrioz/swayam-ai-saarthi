@@ -1,3 +1,6 @@
+// Optional Plausible analytics (disabled unless VITE_PLAUSIBLE_DOMAIN is explicitly set).
+// IMPORTANT: Enabling Plausible requires adding the Plausible script/ingest domain (for example
+// `https://plausible.io`) to both `script-src` and `connect-src` in `vercel.json`'s CSP header.
 export const PLAUSIBLE_SCRIPT_SRC = 'https://plausible.io/js/script.js';
 const PLAUSIBLE_SCRIPT_ATTR = 'data-swayam-plausible';
 const PLAUSIBLE_DOMAIN_PATTERN = /^[a-zA-Z0-9.-]+(,[a-zA-Z0-9.-]+)*$/;

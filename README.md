@@ -37,11 +37,11 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 
 | Variable                   | Required    | Side        | Default / Behavior                                                      | Purpose                                                                         |
 | -------------------------- | ----------- | ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini` unless BYO key is set in Settings) | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
+| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini`)                                   | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
 | `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
 | `UPSTASH_REDIS_REST_URL`   | Optional    | Server only | Unset (uses best-effort per-instance memory limiter)                    | Upstash Redis REST endpoint for distributed per-IP rate limiting in production. |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional    | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
-| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. |
+| `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. Enabling this also requires adding your Plausible domain (e.g. `https://plausible.io`) to `script-src` and `connect-src` in `vercel.json`'s `Content-Security-Policy`. |
 | `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
 
 Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `VITE_GEMINI_API_KEY`.
