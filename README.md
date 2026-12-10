@@ -37,12 +37,18 @@ No-login PWA study companion for Indian learners (Classes 8–12 NCERT subjects 
 
 | Variable                   | Required    | Side        | Default / Behavior                                                      | Purpose                                                                         |
 | -------------------------- | ----------- | ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`           | Recommended | Server only | Empty (`503 NO_KEY` on `/api/gemini`)                                   | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
+| `AI_ENABLED`               | Required to enable | Server only | `false` (off unless set to `true`, `1`, `on`, or `yes`)                 | Master switch for live `/api/gemini` calls; keep `false` until terms resolved. |
+| `AI_PROVIDER`              | Optional    | Server only | `gemini`                                                                | Selects the active AI provider implementation in `shared/provider.ts`.          |
+| `GEMINI_API_KEY`           | When AI on  | Server only | Empty (`503 NO_KEY` on `/api/gemini`)                                   | Authenticates `/api/gemini` requests to Google Gemini via `x-goog-api-key`.     |
 | `GEMINI_MODEL`             | Optional    | Server only | `gemini-3.5-flash-lite`                                                 | Overrides the Gemini model ID in `shared/config.ts`.                            |
 | `AI_DAILY_REQUEST_CAP`     | Optional    | Server only | `3000`                                                                  | Global UTC-day ceiling across all requests before returning `429 RATE_LIMITED`. |
 | `AI_DAILY_PER_IP_CAP`      | Optional    | Server only | `400`                                                                   | Per-IP UTC-day request ceiling; raise when schools or cyber cafés share an IP.  |
-| `UPSTASH_REDIS_REST_URL`   | Optional    | Server only | Unset (uses best-effort per-instance memory limiter)                    | Upstash Redis REST endpoint for distributed per-IP rate limiting in production. |
-| `UPSTASH_REDIS_REST_TOKEN` | Optional    | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
+| `AI_RATE_LIMIT_PER_MIN`    | Optional    | Server only | `20`                                                                    | Per-IP requests per minute ceiling; raise when schools or shared networks need. |
+| `RATE_LIMIT_SALT`          | Recommended | Server only | Ephemeral per-instance fallback if unset (set 32+ bytes in production)  | Secret salt for HMAC-SHA-256 hashing of client IPs in rate limiting.            |
+| `ALLOW_IN_MEMORY_RATE_LIMIT` | Optional  | Server only | `false`                                                                 | Opt-in override if running Vercel production without Upstash Redis.             |
+| `TRUST_PROXY_XFF`          | Optional    | Server only | `false`                                                                 | Set `true` only behind a trusted reverse proxy using `x-forwarded-for`.         |
+| `UPSTASH_REDIS_REST_URL`   | Recommended | Server only | Unset (`503 SERVICE_MISCONFIGURED` in Vercel prod unless opted out)     | Upstash Redis REST endpoint for distributed rate limits & daily caps.           |
+| `UPSTASH_REDIS_REST_TOKEN` | Recommended | Server only | Unset                                                                   | Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL`.                  |
 | `VITE_PLAUSIBLE_DOMAIN`    | Optional    | Client safe | Unset (analytics disabled)                                              | Enables Plausible script when set, honoring browser Do Not Track / GPC signals. Enabling this also requires adding your Plausible domain (e.g. `https://plausible.io`) to `script-src` and `connect-src` in `vercel.json`'s `Content-Security-Policy`. |
 | `ANALYZE`                  | Optional    | Build tool  | Unset (`'true'` enables `dist/stats.html`)                              | Generates interactive `rollup-plugin-visualizer` bundle report on build.        |
 
@@ -52,7 +58,8 @@ Never expose Gemini secrets via `VITE_*` variables. Client builds do not read `V
 
 ```bash
 cp .env.example .env
-# Edit .env and add your server-side GEMINI_API_KEY (never commit .env)
+# By default AI_ENABLED=false so offline fallbacks run safely without sending requests upstream.
+# To test live Gemini locally, set AI_ENABLED=true and add GEMINI_API_KEY=... in .env (never commit .env).
 
 npm ci
 npm run dev

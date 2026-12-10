@@ -42,10 +42,12 @@ const geminiRateLimiter = createRateLimiter({
   windowStr: '1 m',
 });
 
+const AI_ENABLED_TRUTHY_VALUES = new Set(['true', '1', 'on', 'yes']);
+
 export function isAiEnabled(rawValue: string | undefined = process.env.AI_ENABLED): boolean {
   const normalized = rawValue?.trim().toLowerCase();
-  if (!normalized) return true;
-  return normalized !== 'false' && normalized !== '0' && normalized !== 'off';
+  if (!normalized) return false;
+  return AI_ENABLED_TRUTHY_VALUES.has(normalized);
 }
 
 export async function handleGeminiRequest(

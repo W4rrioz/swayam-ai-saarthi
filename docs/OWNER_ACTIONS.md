@@ -14,6 +14,9 @@ Run `npm run legal:check -- --strict` once every item below is filled in.
 
 ## Required Actions
 
+- **AI stays off in production until the owner has resolved the provider's age terms and set `AI_ENABLED=true` deliberately.**
+  - *Why:* `isAiEnabled()` defaults to `false` when `AI_ENABLED` is unset, `false`, or invalid, and `.env.example` ships `AI_ENABLED=false` so offline templates and notes run safely until item (a) below is resolved.
+
 - **(a) Resolve Google’s under-18 clause for the Gemini API**
   - *Why:* The Google Gemini API terms include age/audience restrictions around services directed at or likely to be accessed by people under 18. Obtain written clarification/permission from Google, switch to another provider via `shared/provider.ts`, or narrow the audience—and consider setting `AI_ENABLED=false` in production until resolved.
 

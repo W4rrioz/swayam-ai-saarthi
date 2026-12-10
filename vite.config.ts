@@ -6,7 +6,22 @@ import tailwindcss from '@tailwindcss/vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { VitePWA } from 'vite-plugin-pwa';
 
-declare const process: { cwd: () => string; env?: Record<string, string | undefined> };
+declare const process: { cwd: () => string; env: Record<string, string | undefined> };
+
+const SERVER_ENV_KEYS = [
+  'AI_ENABLED',
+  'AI_PROVIDER',
+  'AI_DAILY_REQUEST_CAP',
+  'AI_DAILY_PER_IP_CAP',
+  'AI_RATE_LIMIT_PER_MIN',
+  'RATE_LIMIT_SALT',
+  'ALLOW_IN_MEMORY_RATE_LIMIT',
+  'TRUST_PROXY_XFF',
+  'UPSTASH_REDIS_REST_URL',
+  'UPSTASH_REDIS_REST_TOKEN',
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
+] as const;
 
 const MAX_DEV_BODY_BYTES = 3_500_000;
 const MAX_DEV_FEEDBACK_BYTES = 2_048;
@@ -176,8 +191,13 @@ function localApiPlugin(mode: string): Plugin {
     name: 'swayam-local-api',
     configureServer(server) {
       const env = loadEnv(mode, process.cwd(), '');
-      const geminiApiKey = env.GEMINI_API_KEY?.trim();
-      const geminiModel = env.GEMINI_MODEL?.trim();
+      for (const key of SERVER_ENV_KEYS) {
+        if (process.env[key] === undefined && env[key] !== undefined) {
+          process.env[key] = env[key];
+        }
+      }
+      const geminiApiKey = (process.env.GEMINI_API_KEY ?? env.GEMINI_API_KEY)?.trim();
+      const geminiModel = (process.env.GEMINI_MODEL ?? env.GEMINI_MODEL)?.trim();
 
       mountJsonApiMiddleware(server, {
         routePath: '/api/gemini',

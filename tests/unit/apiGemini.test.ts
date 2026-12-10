@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_REQUEST_BODY_BYTES } from '../../shared/prompts';
 import {
   handleGeminiRequest,
+  isAiEnabled,
   type VercelRequestLike,
   type VercelResponseLike,
 } from '../../api/gemini';
@@ -53,25 +54,94 @@ function uniqueIpReq(partial: Partial<VercelRequestLike>): VercelRequestLike {
   };
 }
 
-describe('api/gemini handleGeminiRequest', () => {
+describe('api/gemini AI_ENABLED default-off gate', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
-  it('returns only { available: boolean } on GET and honors AI_ENABLED kill switch', async () => {
+  it('defaults isAiEnabled to false when unset or non-truthy, and true only for true/1/on/yes', () => {
+    vi.stubEnv('AI_ENABLED', '');
+    expect(isAiEnabled(undefined)).toBe(false);
+    expect(isAiEnabled('')).toBe(false);
+    expect(isAiEnabled('   ')).toBe(false);
+    expect(isAiEnabled('false')).toBe(false);
+    expect(isAiEnabled('0')).toBe(false);
+    expect(isAiEnabled('off')).toBe(false);
+    expect(isAiEnabled('maybe')).toBe(false);
+    expect(isAiEnabled('nonsense')).toBe(false);
+
+    expect(isAiEnabled('true')).toBe(true);
+    expect(isAiEnabled(' TRUE ')).toBe(true);
+    expect(isAiEnabled('1')).toBe(true);
+    expect(isAiEnabled('on')).toBe(true);
+    expect(isAiEnabled(' yes ')).toBe(true);
+  });
+
+  it('reports available: false on GET and returns 503 AI_DISABLED on POST when AI_ENABLED is unset or off', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    vi.stubEnv('AI_ENABLED', '');
+    const getUnset = createMockRes();
+    await handleGeminiRequest({ method: 'GET' }, getUnset.res, 'server-key');
+    expect(getUnset.statusCode).toBe(200);
+    expect(getUnset.body).toEqual({ available: false });
+
+    const postUnset = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hi', language: 'en' } } }),
+      postUnset.res,
+      'server-key'
+    );
+    expect(postUnset.statusCode).toBe(503);
+    expect(postUnset.body).toEqual({
+      error: 'Live AI is switched off right now.',
+      code: 'AI_DISABLED',
+    });
+
+    vi.stubEnv('AI_ENABLED', 'nonsense');
+    const postNonsense = createMockRes();
+    await handleGeminiRequest(
+      uniqueIpReq({ body: { action: 'chat', payload: { question: 'Hi', language: 'en' } } }),
+      postNonsense.res,
+      'server-key'
+    );
+    expect(postNonsense.statusCode).toBe(503);
+    expect(postNonsense.body?.code).toBe('AI_DISABLED');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('api/gemini handleGeminiRequest', () => {
+  beforeEach(() => {
+    // Enable live AI explicitly in unit tests exercising live validation/upstream routes.
+    vi.stubEnv('AI_ENABLED', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns only { available: boolean } on GET and honors AI_ENABLED truthy and falsy values', async () => {
     const mockAvail = createMockRes();
     await handleGeminiRequest({ method: 'GET' }, mockAvail.res, 'server-key');
     expect(mockAvail.statusCode).toBe(200);
     expect(mockAvail.body).toEqual({ available: true });
     expect(Object.keys(mockAvail.body ?? {})).toEqual(['available']);
 
+    vi.stubEnv('AI_ENABLED', '1');
+    const mockOne = createMockRes();
+    await handleGeminiRequest({ method: 'GET' }, mockOne.res, 'server-key');
+    expect(mockOne.body).toEqual({ available: true });
+
     const mockNoKey = createMockRes();
     await handleGeminiRequest({ method: 'GET' }, mockNoKey.res, '');
     expect(mockNoKey.statusCode).toBe(200);
     expect(mockNoKey.body).toEqual({ available: false });
 
-    vi.stubEnv('AI_ENABLED', 'false');
+    vi.stubEnv('AI_ENABLED', 'off');
     const mockDisabledGet = createMockRes();
     await handleGeminiRequest({ method: 'GET' }, mockDisabledGet.res, 'server-key');
     expect(mockDisabledGet.statusCode).toBe(200);

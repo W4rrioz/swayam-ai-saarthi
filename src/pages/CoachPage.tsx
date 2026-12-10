@@ -175,6 +175,7 @@ export function CoachPage() {
     () => savedPlan?.isOfflineTemplate ?? false
   );
   const [generating, setGenerating] = useState<boolean>(false);
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [planError, setPlanError] = useState<AiError | null>(null);
   const [supportText, setSupportText] = useState<string | null>(null);
   const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
@@ -191,7 +192,10 @@ export function CoachPage() {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
   useEffect(() => {
-    void checkServerAiAvailable();
+    let active = true;
+    void checkServerAiAvailable().then((ready) => {
+      if (active) setAiReady(ready);
+    });
     const syncConsent = () => {
       setOcrConsentGiven(hasImageUploadConsent());
       setShowOcrConsentModal(false);
@@ -201,6 +205,7 @@ export function CoachPage() {
     window.addEventListener('swayam:session-reset', syncConsent);
     window.addEventListener('swayam:session-reset', syncLang);
     return () => {
+      active = false;
       window.removeEventListener('swayam:storage-updated', syncLang);
       window.removeEventListener('swayam:session-reset', syncConsent);
       window.removeEventListener('swayam:session-reset', syncLang);
@@ -499,9 +504,9 @@ export function CoachPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className={isLiveAiAvailable() ? 'chip-accent' : 'chip'}>
+          <span className={aiReady ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {isLiveAiAvailable()
+            {aiReady
               ? t('coach.visionReady', language)
               : t('coach.offlineTemplateChip', language)}
           </span>

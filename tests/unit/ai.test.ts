@@ -12,6 +12,7 @@ import {
   extractDoubtFromPhoto,
   extractJsonObject,
   extractMarksheetFromImage,
+  generateChapterPack,
   getFriendlyAiErrorMessage,
   looksNumerical,
   plainMaths,
@@ -379,6 +380,97 @@ describe('live AI availability and kill switch handling', () => {
     expect(chatRes.usedFallback).toBe(true);
     expect(chatRes.error?.code).toBe('AI_DISABLED');
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('degrades gracefully to offline fallbacks across chat, tutor, chapter pack, coach, mentor, and photo doubt when available is false', async () => {
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ available: false }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ code: 'AI_DISABLED', error: 'Live AI is switched off right now.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('Image', undefined);
+
+    const serverAvailable = await checkServerAiAvailable(true);
+    expect(serverAvailable).toBe(false);
+
+    const chatRes = await askSarthiChat({ question: 'Explain mitosis', language: 'en' });
+    expect(chatRes.usedFallback).toBe(true);
+    expect(chatRes.text).toContain('/my-class');
+    expect(chatRes.error?.code).toBe('AI_DISABLED');
+
+    const tutorRes = await askClassTutor({ level: 10, question: 'Explain acids', language: 'en' });
+    expect(tutorRes.usedFallback).toBe(true);
+    expect(tutorRes.answer).toContain('/my-class');
+    expect(tutorRes.error?.code).toBe('AI_DISABLED');
+
+    const packRes = await generateChapterPack({
+      chapter: { id: 'c10-sci-01', number: 1, title: 'Acids', level: 10, subjectId: 'science', subject: 'Science' },
+      language: 'en',
+    });
+    expect(packRes.pack).toBeNull();
+    expect(packRes.usedFallback).toBe(true);
+    expect(packRes.error?.code).toBe('AI_DISABLED');
+
+    const jpgFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'photo.jpg', {
+      type: 'image/jpeg',
+    });
+    const marksheetRes = await extractMarksheetFromImage(jpgFile);
+    expect(marksheetRes.marks).toEqual([]);
+    expect(marksheetRes.usedFallback).toBe(true);
+    expect(marksheetRes.error?.code).toBe('AI_DISABLED');
+
+    const doubtRes = await extractDoubtFromPhoto(jpgFile, { language: 'en' });
+    expect(doubtRes.question).toBe('');
+    expect(doubtRes.usedFallback).toBe(true);
+    expect(doubtRes.error?.code).toBe('AI_DISABLED');
+
+    const coachRes = await buildCoachPlan({
+      mode: 'school',
+      level: 'Class 10',
+      marks: [{ subject: 'Maths', scored: 70, max: 100 }],
+      interests: ['Science'],
+      goal: 'Prepare for exams',
+      city: 'Delhi',
+      language: 'en',
+      budget: 'free',
+      learningMode: 'online',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(coachRes.usedFallback).toBe(true);
+    expect(coachRes.plan.isOfflineTemplate).toBe(true);
+    expect(coachRes.error?.code).toBe('AI_DISABLED');
+
+    const mentorPlanRes = await buildSkillMentorPlan({
+      slug: 'python',
+      skill: 'Python',
+      level: 'beginner',
+      language: 'en',
+    });
+    expect(mentorPlanRes.usedFallback).toBe(true);
+    expect(mentorPlanRes.plan.isAiCustom).toBe(false);
+    expect(mentorPlanRes.error?.code).toBe('AI_DISABLED');
+
+    const mentorGuideRes = await askSkillMentorGuide({
+      skill: 'Python',
+      moduleTitle: 'Variables',
+      question: 'What is a variable?',
+      language: 'en',
+    });
+    expect(mentorGuideRes.usedFallback).toBe(true);
+    expect(mentorGuideRes.answer).toContain('/my-class');
+    expect(mentorGuideRes.error?.code).toBe('AI_DISABLED');
   });
 
   it('short-circuits distress phrases client-side without calling fetch across callers', async () => {
