@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "legal:check": "node scripts/check-placeholders.mjs"
+    "legal:check": "node scripts/check-placeholders.mjs",
+    "security:check": "node scripts/check-security-build.mjs --require-dist"
   },
   "dependencies": {
     "@fontsource/hind": "^5.3.1",
