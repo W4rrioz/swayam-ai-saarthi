@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildContentSecurityPolicy } from '../../shared/csp';
 import {
@@ -112,5 +114,20 @@ describe('WP1 Supabase foundations, feature flags, shared storage, and CSP', () 
     expect(exactCsp).toContain("script-src 'self' https://challenges.cloudflare.com");
     expect(exactCsp).toContain("frame-src https://www.youtube-nocookie.com https://challenges.cloudflare.com");
     expect(exactCsp).not.toContain('https://*.supabase.co');
+  });
+
+  it('locks vercel.json Content-Security-Policy connect-src to the exact production Supabase origin', () => {
+    const vercelRaw = fs.readFileSync(path.join('vercel.json'), 'utf8');
+    const vercelConfig = JSON.parse(vercelRaw) as {
+      headers?: Array<{ headers?: Array<{ key: string; value: string }> }>;
+    };
+    const cspHeader = vercelConfig.headers?.[0]?.headers?.find(
+      (h) => h.key.toLowerCase() === 'content-security-policy'
+    );
+    expect(cspHeader).toBeDefined();
+    expect(cspHeader!.value).toContain(
+      "connect-src 'self' https://eybiohevdbseqodhgkez.supabase.co"
+    );
+    expect(cspHeader!.value).not.toContain('https://*.supabase.co');
   });
 });
