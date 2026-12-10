@@ -71,6 +71,10 @@ interface GuardianConfirmHandlerModule {
   handleGuardianConfirm: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
 }
 
+interface AccountDeleteHandlerModule {
+  handleAccountDelete: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
+}
+
 type NodeRequestLike = {
   method?: string;
   headers?: Record<string, string | string[] | undefined>;
@@ -247,6 +251,14 @@ function localApiPlugin(mode: string): Plugin {
         maxBytes: MAX_DEV_FEEDBACK_BYTES,
         invoke: (mod, req, res) =>
           (mod as GuardianConfirmHandlerModule).handleGuardianConfirm(req, res),
+      });
+
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/account/delete',
+        modulePath: '/api/account/delete.ts',
+        maxBytes: MAX_DEV_FEEDBACK_BYTES,
+        invoke: (mod, req, res) =>
+          (mod as AccountDeleteHandlerModule).handleAccountDelete(req, res),
       });
     },
     configurePreviewServer(server) {

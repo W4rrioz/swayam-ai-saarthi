@@ -36,5 +36,11 @@
       "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|workbox-.*\\.js|manifest\\.webmanifest|offline\\.html|favicon\\.svg|theme-init\\.js|\\.well-known/).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/purge-inactive",
+      "schedule": "0 3 * * *"
+    }
   ]
 }
