@@ -4,6 +4,8 @@ import { OWNER_CONFIG, type OwnerConfig } from '../config/owner';
 import { CONSENT_VERSION } from '../lib/consent';
 import { t } from '../lib/i18n';
 import { STORAGE_KEYS } from '../lib/storage';
+import { SYNC_KEYS } from '../lib/sync';
+import { isAccountsEnabled } from '../lib/supabase';
 import { useAppLanguage } from '../lib/useLanguage';
 
 export const PRIVACY_LAST_UPDATED = '2026-12-10';
@@ -16,6 +18,8 @@ export interface PrivacyPageProps {
 export default function PrivacyPage({ owner = OWNER_CONFIG }: PrivacyPageProps) {
   const language = useAppLanguage();
   const storageKeyList = Object.values(STORAGE_KEYS);
+  const accountsOn = isAccountsEnabled();
+  const syncKeySet = new Set<string>(SYNC_KEYS);
 
   const ownerName = owner.ownerName.trim();
   const grievanceName = owner.grievanceName.trim();
@@ -51,8 +55,11 @@ export default function PrivacyPage({ owner = OWNER_CONFIG }: PrivacyPageProps) 
         </p>
         <ul className="grid gap-1.5 sm:grid-cols-2 text-xs font-mono text-[var(--color-ink-soft)]">
           {storageKeyList.map((key) => (
-            <li key={key} className="tonal px-2.5 py-1.5 rounded">
+            <li key={key} className="tonal px-2.5 py-1.5 rounded flex items-center justify-between gap-2">
               <code>{key}</code>
+              <span className="text-[10px] font-sans uppercase text-[var(--color-ink-mute)]">
+                {syncKeySet.has(key) ? 'sync' : 'device-only'}
+              </span>
             </li>
           ))}
         </ul>
@@ -91,6 +98,11 @@ export default function PrivacyPage({ owner = OWNER_CONFIG }: PrivacyPageProps) 
           <Link to="/helper" className="btn-ghost !py-1.5 !px-3 !text-xs">
             {t('nav.helper', language)}
           </Link>
+          {accountsOn && (
+            <Link to="/account" className="btn-ghost !py-1.5 !px-3 !text-xs">
+              {t('nav.account', language)}
+            </Link>
+          )}
         </div>
       </section>
 

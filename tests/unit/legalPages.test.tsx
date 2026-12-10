@@ -17,6 +17,7 @@ import {
 } from '../../scripts/generate-security-txt.mjs';
 import AiDisclaimer from '../../src/components/AiDisclaimer';
 import { OWNER_CONFIG, type OwnerConfig } from '../../src/config/owner';
+import { CONSENT_VERSION } from '../../src/lib/consent';
 import { STORAGE_KEYS } from '../../src/lib/storage';
 import AboutPage from '../../src/pages/AboutPage';
 import PrivacyPage, { PRIVACY_LAST_UPDATED } from '../../src/pages/PrivacyPage';
@@ -91,8 +92,14 @@ describe('WP-D legal pages, OWNER_CONFIG, security.txt generation & production g
     });
 
     const text = container.textContent ?? '';
+    expect(CONSENT_VERSION).toBeGreaterThanOrEqual(2);
     expect(text).toContain(PRIVACY_LAST_UPDATED);
     expect(text).toContain(TERMS_LAST_UPDATED);
+    expect(text).toContain('Supabase');
+    expect(text).toContain('Mumbai');
+    expect(text).toContain('backups');
+    expect(text).toContain('365 days');
+    expect(text).toContain('pending_guardian');
     for (const key of Object.values(STORAGE_KEYS)) {
       expect(text).toContain(key);
     }
