@@ -1,24 +1,48 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { defineConfig, loadEnv, type Plugin, type PluginOption, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { visualizer } from 'rollup-plugin-visualizer';
+import { VitePWA } from 'vite-plugin-pwa';
 
-declare const process: { cwd: () => string };
+declare const process: { cwd: () => string; env?: Record<string, string | undefined> };
+
+const MAX_DEV_BODY_BYTES = 3_500_000;
+const MAX_DEV_FEEDBACK_BYTES = 2_048;
+
+interface ApiResponseLike {
+  status: (code: number) => ApiResponseLike;
+  json: (data: unknown) => void;
+  setHeader: (name: string, value: string) => void;
+}
+
+interface ApiRequestLike {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+}
 
 interface GeminiHandlerModule {
   handleGeminiRequest: (
-    req: { method?: string; body?: unknown },
-    res: {
-      status: (code: number) => unknown;
-      json: (data: unknown) => void;
-      setHeader: (name: string, value: string) => void;
-    },
-    apiKeyOverride?: string
+    req: ApiRequestLike,
+    res: ApiResponseLike,
+    apiKeyOverride?: string,
+    modelOverride?: string
   ) => Promise<void>;
+}
+
+interface FeedbackHandlerModule {
+  handleFeedbackRequest: (req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
 }
 
 type NodeRequestLike = {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
   on: (event: string, listener: (arg?: unknown) => void) => void;
+  destroy?: () => void;
 };
 
 type NodeResponseLike = {
@@ -28,97 +52,231 @@ type NodeResponseLike = {
   end: (chunk?: string) => void;
 };
 
-function geminiApiPlugin(mode: string): Plugin {
+function mountJsonApiMiddleware(
+  server: ViteDevServer,
+  options: {
+    routePath: string;
+    modulePath: string;
+    maxBytes: number;
+    invoke: (mod: unknown, req: ApiRequestLike, res: ApiResponseLike) => Promise<void>;
+  }
+) {
+  server.middlewares.use(options.routePath, (rawReq, rawRes) => {
+    const req = rawReq as unknown as NodeRequestLike;
+    const res = rawRes as unknown as NodeResponseLike;
+
+    const dispatch = (bodyText?: string) => {
+      server
+        .ssrLoadModule(options.modulePath)
+        .then((mod) => {
+          const resLike: ApiResponseLike = {
+            status(code: number) {
+              res.statusCode = code;
+              return resLike;
+            },
+            setHeader(name: string, value: string) {
+              res.setHeader(name, value);
+            },
+            json(data: unknown) {
+              if (!res.headersSent) {
+                res.setHeader('Content-Type', 'application/json');
+              }
+              res.end(JSON.stringify(data));
+            },
+          };
+          return options.invoke(
+            mod,
+            {
+              method: req.method,
+              body: bodyText,
+              headers: req.headers,
+              socket: req.socket,
+            },
+            resLike
+          );
+        })
+        .catch(() => {
+          if (!res.headersSent) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+          }
+          res.end(
+            JSON.stringify({
+              error: `Local ${options.routePath} middleware error.`,
+              code: 'UPSTREAM',
+            })
+          );
+        });
+    };
+
+    if (req.method === 'POST') {
+      const chunks: Uint8Array[] = [];
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      let totalBytes = 0;
+      let aborted = false;
+
+      req.on('data', (chunk) => {
+        if (aborted) return;
+        const bytes =
+          typeof chunk === 'string'
+            ? encoder.encode(chunk)
+            : chunk instanceof Uint8Array
+              ? chunk
+              : null;
+        if (!bytes) return;
+
+        totalBytes += bytes.byteLength;
+        if (totalBytes > options.maxBytes) {
+          aborted = true;
+          if (!res.headersSent) {
+            res.statusCode = 413;
+            res.setHeader('Content-Type', 'application/json');
+          }
+          res.end(
+            JSON.stringify({
+              error: 'Request body exceeds the maximum allowed size.',
+              code: 'PAYLOAD_TOO_LARGE',
+            })
+          );
+          return;
+        }
+        chunks.push(bytes);
+      });
+      req.on('end', () => {
+        if (aborted) return;
+        let bodyText = '';
+        for (const part of chunks) {
+          bodyText += decoder.decode(part, { stream: true });
+        }
+        bodyText += decoder.decode();
+        dispatch(bodyText || undefined);
+      });
+      req.on('error', () => {
+        if (aborted) return;
+        if (!res.headersSent) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+        }
+        res.end(
+          JSON.stringify({
+            error: 'Failed to read request body.',
+            code: 'INVALID_INPUT',
+          })
+        );
+      });
+    } else {
+      dispatch(undefined);
+    }
+  });
+}
+
+function localApiPlugin(mode: string): Plugin {
   return {
-    name: 'swayam-gemini-api',
+    name: 'swayam-local-api',
     configureServer(server) {
       const env = loadEnv(mode, process.cwd(), '');
       const geminiApiKey = env.GEMINI_API_KEY?.trim();
+      const geminiModel = env.GEMINI_MODEL?.trim();
 
-      server.middlewares.use('/api/gemini', (rawReq, rawRes) => {
-        const req = rawReq as unknown as NodeRequestLike;
-        const res = rawRes as unknown as NodeResponseLike;
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/gemini',
+        modulePath: '/api/gemini.ts',
+        maxBytes: MAX_DEV_BODY_BYTES,
+        invoke: (mod, req, res) =>
+          (mod as GeminiHandlerModule).handleGeminiRequest(req, res, geminiApiKey, geminiModel),
+      });
 
-        const dispatch = (bodyText?: string) => {
-          server
-            .ssrLoadModule('/api/gemini.ts')
-            .then((mod) => {
-              const { handleGeminiRequest } = mod as GeminiHandlerModule;
-              const resLike = {
-                status(code: number) {
-                  res.statusCode = code;
-                  return resLike;
-                },
-                setHeader(name: string, value: string) {
-                  res.setHeader(name, value);
-                },
-                json(data: unknown) {
-                  if (!res.headersSent) {
-                    res.setHeader('Content-Type', 'application/json');
-                  }
-                  res.end(JSON.stringify(data));
-                },
-              };
-              return handleGeminiRequest(
-                { method: req.method, body: bodyText },
-                resLike,
-                geminiApiKey
-              );
-            })
-            .catch((err: unknown) => {
-              if (!res.headersSent) {
-                res.statusCode = 500;
-                res.setHeader('Content-Type', 'application/json');
-              }
-              res.end(
-                JSON.stringify({
-                  error:
-                    err instanceof Error ? err.message : 'Local /api/gemini middleware error.',
-                })
-              );
-            });
+      mountJsonApiMiddleware(server, {
+        routePath: '/api/feedback',
+        modulePath: '/api/feedback.ts',
+        maxBytes: MAX_DEV_FEEDBACK_BYTES,
+        invoke: (mod, req, res) => (mod as FeedbackHandlerModule).handleFeedbackRequest(req, res),
+      });
+    },
+    configurePreviewServer(server) {
+      let vercelHeaders: Array<{ key: string; value: string }> = [];
+      try {
+        const rawVercel = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8');
+        const parsed = JSON.parse(rawVercel) as {
+          headers?: Array<{ headers?: Array<{ key: string; value: string }> }>;
         };
+        vercelHeaders = parsed.headers?.[0]?.headers ?? [];
+      } catch {
+        vercelHeaders = [];
+      }
 
-        if (req.method === 'POST') {
-          const chunks: Uint8Array[] = [];
-          const decoder = new TextDecoder();
-          req.on('data', (chunk) => {
-            if (typeof chunk === 'string') {
-              chunks.push(new TextEncoder().encode(chunk));
-            } else if (chunk instanceof Uint8Array) {
-              chunks.push(chunk);
-            }
-          });
-          req.on('end', () => {
-            let bodyText = '';
-            for (const part of chunks) {
-              bodyText += decoder.decode(part, { stream: true });
-            }
-            bodyText += decoder.decode();
-            dispatch(bodyText || undefined);
-          });
-          req.on('error', (err) => {
-            if (!res.headersSent) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-            }
-            res.end(
-              JSON.stringify({
-                error: err instanceof Error ? err.message : 'Failed to read request body.',
-              })
-            );
-          });
-        } else {
-          dispatch(undefined);
+      server.middlewares.use((_req, res, next) => {
+        for (const h of vercelHeaders) {
+          res.setHeader(h.key, h.value);
         }
+        next();
       });
     },
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), geminiApiPlugin(mode)],
-  server: {
-    port: 5173,
-  },
-}));
+export default defineConfig(({ mode }) => {
+  const enableVisualizer = process.env?.ANALYZE === 'true';
+  const plugins: PluginOption[] = [
+    react(),
+    tailwindcss(),
+    localApiPlugin(mode),
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'auto',
+      manifest: false,
+      includeAssets: ['favicon.svg', 'offline.html', 'manifest.webmanifest', 'theme-init.js'],
+      workbox: {
+        // Precache app shell and self-hosted fonts; includeAssets adds favicon, offline page, and manifest.
+        globPatterns: ['index.html', 'assets/index-*.{js,css}', 'assets/*.woff2'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+            method: 'GET',
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+            method: 'POST',
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && (url.pathname.startsWith('/assets/') || url.pathname.endsWith('.json')),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'swayam-static-and-json',
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
+      },
+    }),
+  ];
+  if (enableVisualizer) {
+    plugins.push(
+      visualizer({
+        filename: 'dist/stats.html',
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      })
+    );
+  }
+  return {
+    plugins,
+    server: {
+      port: 5173,
+    },
+  };
+});

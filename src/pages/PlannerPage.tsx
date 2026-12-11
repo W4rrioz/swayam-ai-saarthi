@@ -12,29 +12,20 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CLASS_LEVELS, getSubjectsForLevel } from '../data/classData';
+import { t, type UiStringKey } from '../lib/i18n';
+import { useAppLanguage } from '../lib/useLanguage';
 import {
   addPlannerTask,
   deletePlannerTask,
+  loadExamTarget,
   loadPlannerTasks,
   loadProgress,
   loadSelectedClassLevel,
+  saveExamTarget,
   savePlannerTasks,
   togglePlannerTask,
 } from '../lib/storage';
-import type { ClassLevel, LearningProgress, StudyPlanTask } from '../types/app';
-
-const EXAM_TARGET_KEY = 'swayam-planner-exam-target';
-
-interface ExamTarget {
-  name: string;
-  date: string;
-}
-
-function defaultExamDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 30);
-  return d.toLocaleDateString('en-CA');
-}
+import type { ClassLevel, ExamTarget, LearningProgress, StudyPlanTask } from '../types/app';
 
 function todayStr(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -46,22 +37,8 @@ function addDaysIso(offset: number): string {
   return d.toLocaleDateString('en-CA');
 }
 
-function loadExamTarget(): ExamTarget {
-  try {
-    const raw = localStorage.getItem(EXAM_TARGET_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ExamTarget>;
-      if (parsed.name && parsed.date) {
-        return { name: parsed.name, date: parsed.date };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { name: 'Board / Term Exams', date: defaultExamDate() };
-}
-
 export default function PlannerPage() {
+  const lang = useAppLanguage();
   const [tasks, setTasks] = useState<StudyPlanTask[]>(() => loadPlannerTasks());
   const [progress, setProgress] = useState<LearningProgress>(() => loadProgress());
   const [classLevel, setClassLevel] = useState<ClassLevel>(
@@ -82,6 +59,7 @@ export default function PlannerPage() {
     const sync = () => {
       setTasks(loadPlannerTasks());
       setProgress(loadProgress());
+      setExamTarget(loadExamTarget());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -90,14 +68,6 @@ export default function PlannerPage() {
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(EXAM_TARGET_KEY, JSON.stringify(examTarget));
-    } catch {
-      // ignore
-    }
-  }, [examTarget]);
 
   const daysUntilExam = useMemo(() => {
     const targetMs = new Date(`${examTarget.date}T00:00:00`).getTime();
@@ -200,9 +170,7 @@ export default function PlannerPage() {
     }
 
     if (candidates.length === 0) {
-      setAutoNotice(
-        `All chapters in Class ${classLevel} already have pending tasks or passing scores!`
-      );
+      setAutoNotice(t('planner.autoAllDone', lang, { level: classLevel }));
       return;
     }
 
@@ -220,24 +188,39 @@ export default function PlannerPage() {
     const next = savePlannerTasks([...generated, ...tasks]);
     setTasks(next);
     setAutoNotice(
-      `Added ${generated.length} study blocks across the next ${generated.length} days from your Class ${classLevel} weak & unpassed chapters.`
+      t('planner.autoAdded', lang, {
+        count: generated.length,
+        days: generated.length,
+        level: classLevel,
+      })
     );
+  };
+
+  const priorityLabelKey: Record<'high' | 'medium' | 'low', UiStringKey> = {
+    high: 'planner.priority.high',
+    medium: 'planner.priority.medium',
+    low: 'planner.priority.low',
+  };
+
+  const filterLabelKey: Record<'all' | 'today' | 'pending' | 'done', UiStringKey> = {
+    all: 'planner.filter.all',
+    today: 'planner.filter.today',
+    pending: 'planner.filter.pending',
+    done: 'planner.filter.done',
   };
 
   return (
     <div className="container-x py-8 space-y-6">
       {/* Header */}
       <header className="space-y-3">
-        <span className="kicker">Class 8–12 Exam Timetable</span>
+        <span className="kicker">{t('planner.kicker', lang)}</span>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="section-title">Exam Study & Timetable Planner</h1>
-            <p className="type-lede mt-1">
-              Build a balanced daily study schedule around your exam countdown and weak chapters — saved privately on this device.
-            </p>
+            <h1 className="section-title">{t('planner.title', lang)}</h1>
+            <p className="type-lede mt-1">{t('planner.subtitle', lang)}</p>
           </div>
           <Link to="/my-class" className="btn-ghost">
-            <GraduationCap className="w-4 h-4" /> Open Class 8–12 Portal
+            <GraduationCap className="w-4 h-4" /> {t('planner.openClassPortal', lang)}
           </Link>
         </div>
       </header>
@@ -248,42 +231,61 @@ export default function PlannerPage() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="type-md flex items-center gap-2">
               <Target className="w-5 h-5 text-[var(--color-saffron-500)]" />
-              Exam Countdown
+              {t('planner.countdownTitle', lang)}
             </h2>
             <span className="sticker">
               {daysUntilExam > 0
-                ? `${daysUntilExam} day${daysUntilExam === 1 ? '' : 's'} left`
+                ? daysUntilExam === 1
+                  ? t('planner.daysLeftSingular', lang, { count: daysUntilExam })
+                  : t('planner.daysLeftPlural', lang, { count: daysUntilExam })
                 : daysUntilExam === 0
-                  ? 'Exam Day Today'
-                  : 'Date Passed'}
+                  ? t('planner.examDayToday', lang)
+                  : t('planner.datePassed', lang)}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="exam-name" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-                Target Exam Name
+                {t('planner.examNameLabel', lang)}
               </label>
               <input
                 id="exam-name"
                 type="text"
                 value={examTarget.name}
-                onChange={(e) => setExamTarget((prev) => ({ ...prev, name: e.target.value }))}
+                onChange={(e) => {
+                  const next = { ...examTarget, name: e.target.value };
+                  setExamTarget(next);
+                  saveExamTarget(next);
+                }}
                 className="input py-2 text-sm"
               />
             </div>
             <div>
               <label htmlFor="exam-date" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-                Target Exam Date
+                {t('planner.examDateLabel', lang)}
               </label>
               <input
                 id="exam-date"
                 type="date"
                 value={examTarget.date}
-                onChange={(e) => setExamTarget((prev) => ({ ...prev, date: e.target.value }))}
+                onChange={(e) => {
+                  const next = { ...examTarget, date: e.target.value };
+                  setExamTarget(next);
+                  saveExamTarget(next);
+                }}
                 className="input py-2 text-sm"
               />
             </div>
+          </div>
+
+          <div className="pt-1 flex justify-end">
+            <Link
+              to={`/my-learning?tab=assessments&level=${classLevel}`}
+              className="btn-text !py-0 !text-xs"
+            >
+              {t('planner.takeMockTestLink', lang)}
+            </Link>
           </div>
         </div>
 
@@ -291,24 +293,24 @@ export default function PlannerPage() {
         <div className="panel p-5 space-y-3 flex flex-col justify-between">
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <span className="datum">Completed</span>
+              <span className="datum">{t('planner.completed', lang)}</span>
               <p className="stat-figure mt-1">
                 {stats.done}/{stats.total}
               </p>
             </div>
             <div>
-              <span className="datum">Study Time</span>
+              <span className="datum">{t('planner.studyTime', lang)}</span>
               <p className="stat-figure mt-1">{stats.totalMinutes}m</p>
             </div>
             <div>
-              <span className="datum">Done Time</span>
+              <span className="datum">{t('planner.doneTime', lang)}</span>
               <p className="stat-figure mt-1 text-[var(--color-emeraldx-500)]">{stats.doneMinutes}m</p>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-medium">
-              <span>Overall Timetable Completion</span>
+              <span>{t('planner.overallCompletion', lang)}</span>
               <span>{stats.pct}%</span>
             </div>
             <div className="h-2.5 rounded-full bg-[var(--color-paper-deep)] overflow-hidden">
@@ -326,11 +328,9 @@ export default function PlannerPage() {
         <div className="space-y-1.5">
           <h2 className="font-display text-xl font-semibold flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--color-peacock)]" />
-            Smart Class 8–12 Timetable Generator
+            {t('planner.generatorTitle', lang)}
           </h2>
-          <p className="text-sm text-[var(--color-ink-soft)]">
-            Automatically schedules your weak (&lt;60%) and unpassed chapters into daily 35–45 min blocks.
-          </p>
+          <p className="text-sm text-[var(--color-ink-soft)]">{t('planner.generatorDesc', lang)}</p>
           {autoNotice && (
             <p className="text-xs font-semibold text-[var(--color-emeraldx-500)]">{autoNotice}</p>
           )}
@@ -340,18 +340,18 @@ export default function PlannerPage() {
           <select
             value={classLevel}
             onChange={(e) => setClassLevel(Number(e.target.value) as ClassLevel)}
-            aria-label="Class level for auto-build"
+            aria-label={t('planner.classSelectAria', lang)}
             className="input w-auto py-2 text-sm"
           >
             {CLASS_LEVELS.map((lvl) => (
               <option key={lvl} value={lvl}>
-                Class {lvl}
+                {t('common.classLabel', lang)} {lvl}
               </option>
             ))}
           </select>
           <button type="button" onClick={handleAutoBuildPlan} className="btn-primary">
             <Sparkles className="w-4 h-4" />
-            Auto-build plan from my weak/unpassed Class {classLevel} chapters
+            {t('planner.autoBuildBtn', lang, { level: classLevel })}
           </button>
         </div>
       </section>
@@ -361,12 +361,12 @@ export default function PlannerPage() {
         <form onSubmit={handleAddTask} className="panel p-5 space-y-4">
           <h2 className="type-md flex items-center gap-2">
             <Plus className="w-5 h-5 text-[var(--color-saffron-500)]" />
-            Add Study Task
+            {t('planner.addTaskTitle', lang)}
           </h2>
 
           <div>
             <label htmlFor="task-subject" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Subject or Skill
+              {t('planner.subjectSkillLabel', lang)}
             </label>
             <input
               id="task-subject"
@@ -374,14 +374,14 @@ export default function PlannerPage() {
               required
               value={subjectOrSkill}
               onChange={(e) => setSubjectOrSkill(e.target.value)}
-              placeholder="e.g., Class 8 Science, Maths, Python"
+              placeholder={t('planner.subjectSkillPlaceholder', lang)}
               className="input py-2 text-sm"
             />
           </div>
 
           <div>
             <label htmlFor="task-title" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Chapter or Topic
+              {t('planner.chapterTopicLabel', lang)}
             </label>
             <input
               id="task-title"
@@ -389,7 +389,7 @@ export default function PlannerPage() {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Linear Equations exercise 2.2"
+              placeholder={t('planner.chapterTopicPlaceholder', lang)}
               className="input py-2 text-sm"
             />
           </div>
@@ -397,7 +397,7 @@ export default function PlannerPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="task-mins" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-                Duration (mins)
+                {t('planner.durationLabel', lang)}
               </label>
               <input
                 id="task-mins"
@@ -412,7 +412,7 @@ export default function PlannerPage() {
             </div>
             <div>
               <label htmlFor="task-priority" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-                Priority
+                {t('planner.priorityLabel', lang)}
               </label>
               <select
                 id="task-priority"
@@ -420,16 +420,16 @@ export default function PlannerPage() {
                 onChange={(e) => setPriority(e.target.value as 'high' | 'medium' | 'low')}
                 className="input py-2 text-sm"
               >
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
+                <option value="high">{t('planner.priority.high', lang)}</option>
+                <option value="medium">{t('planner.priority.medium', lang)}</option>
+                <option value="low">{t('planner.priority.low', lang)}</option>
               </select>
             </div>
           </div>
 
           <div>
             <label htmlFor="task-date" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Scheduled Date
+              {t('planner.dateLabel', lang)}
             </label>
             <input
               id="task-date"
@@ -441,7 +441,7 @@ export default function PlannerPage() {
           </div>
 
           <button type="submit" className="btn-primary w-full">
-            <Plus className="w-4 h-4" /> Add to Timetable
+            <Plus className="w-4 h-4" /> {t('planner.addToTimetable', lang)}
           </button>
         </form>
 
@@ -450,7 +450,7 @@ export default function PlannerPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="type-md flex items-center gap-2">
               <Calendar className="w-5 h-5 text-[var(--color-indigo)]" />
-              Scheduled Study Blocks
+              {t('planner.scheduledBlocks', lang)}
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {(['all', 'today', 'pending', 'done'] as const).map((mode) => (
@@ -459,9 +459,9 @@ export default function PlannerPage() {
                   type="button"
                   onClick={() => setFilterMode(mode)}
                   aria-pressed={filterMode === mode}
-                  className="filter-pill min-h-8 py-1 px-3 text-xs capitalize"
+                  className="filter-pill min-h-8 py-1 px-3 text-xs"
                 >
-                  {mode}
+                  {t(filterLabelKey[mode], lang)}
                 </button>
               ))}
             </div>
@@ -469,9 +469,9 @@ export default function PlannerPage() {
 
           {filteredTasks.length === 0 ? (
             <div className="tonal p-8 text-center space-y-2">
-              <p className="text-sm font-medium">No study tasks in this view</p>
+              <p className="text-sm font-medium">{t('planner.emptyTitle', lang)}</p>
               <p className="text-xs text-[var(--color-ink-mute)]">
-                Add a custom task on the left or click Auto-build plan above to schedule your Class {classLevel} chapters.
+                {t('planner.emptyDesc', lang, { level: classLevel })}
               </p>
             </div>
           ) : (
@@ -489,7 +489,11 @@ export default function PlannerPage() {
                     <button
                       type="button"
                       onClick={() => setTasks(togglePlannerTask(task.id))}
-                      aria-label={task.done ? `Mark ${task.title} incomplete` : `Mark ${task.title} done`}
+                      aria-label={
+                        task.done
+                          ? t('planner.markIncompleteAria', lang, { title: task.title })
+                          : t('planner.markDoneAria', lang, { title: task.title })
+                      }
                       className="mt-0.5 shrink-0 text-[var(--color-emeraldx-500)]"
                     >
                       {task.done ? (
@@ -506,17 +510,17 @@ export default function PlannerPage() {
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="chip">{task.subjectOrSkill}</span>
                         <span className="chip">
-                          <Clock className="w-3 h-3" /> {task.minutes} min
+                          <Clock className="w-3 h-3" /> {task.minutes} {t('common.min', lang)}
                         </span>
                         <span className="chip">{task.date}</span>
                         <span
                           className={
                             task.priority === 'high'
-                              ? 'chip-accent capitalize'
-                              : 'chip capitalize'
+                              ? 'chip-accent'
+                              : 'chip'
                           }
                         >
-                          {task.priority}
+                          {t(priorityLabelKey[task.priority], lang)}
                         </span>
                       </div>
                       {task.notes && (
@@ -528,7 +532,7 @@ export default function PlannerPage() {
                   <button
                     type="button"
                     onClick={() => setTasks(deletePlannerTask(task.id))}
-                    aria-label={`Delete ${task.title}`}
+                    aria-label={t('planner.deleteTaskAria', lang, { title: task.title })}
                     className="p-1.5 rounded-lg hover:bg-[var(--color-paper-dim)] text-[var(--color-ink-mute)] shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />

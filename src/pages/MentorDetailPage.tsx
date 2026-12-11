@@ -30,6 +30,11 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
+import AiDisclaimer from '../components/AiDisclaimer';
+import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
+import SupportCard from '../components/SupportCard';
 import { COURSES } from '../data/courses';
 import {
   SKILL_DETAILS,
@@ -39,12 +44,17 @@ import {
   hasBuiltInSkillSyllabus,
 } from '../data/skills';
 import {
+  AiError,
   askSkillMentorGuide,
   buildSkillMentorPlan,
-  checkServerGeminiConfigured,
-  hasConfiguredAiKey,
+  checkServerAiAvailable,
+  getFriendlyAiErrorMessage,
+  isAiError,
+  isLiveAiAvailable,
 } from '../lib/ai';
-import { SUPPORTED_LANGUAGES } from '../lib/i18n';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
+import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   loadMentorPlan,
   loadMentorProgress,
@@ -221,7 +231,7 @@ export function MentorDetailPage() {
   const [level, setLevel] = useState<SkillPlan['level']>(defaultLevel);
   const [goal, setGoal] = useState<string>(requestedGoalParam ?? '');
   const [language, setLanguage] = useState<LanguageCode>(prefs.language);
-  const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
 
   const [plan, setPlan] = useState<SkillPlan | null>(() => {
     const existing = loadMentorPlan(slug);
@@ -261,6 +271,8 @@ export function MentorDetailPage() {
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [generatingPlan, setGeneratingPlan] = useState<boolean>(false);
+  const [planError, setPlanError] = useState<AiError | null>(null);
+  const [planSupportText, setPlanSupportText] = useState<string | null>(null);
   const [planFallback, setPlanFallback] = useState<boolean>(false);
   const [aiCustomizedSlug, setAiCustomizedSlug] = useState<string | null>(null);
 
@@ -268,10 +280,17 @@ export function MentorDetailPage() {
   const [chatsByModule, setChatsByModule] = useState<Record<number, MentorMessage[]>>({});
   const [question, setQuestion] = useState<string>('');
   const [askingMentor, setAskingMentor] = useState<boolean>(false);
+  const [mentorError, setMentorError] = useState<AiError | null>(null);
+  const [mentorSupportText, setMentorSupportText] = useState<string | null>(null);
+  const [showPlanConsentGate, setShowPlanConsentGate] = useState<boolean>(false);
+  const [showMentorConsentGate, setShowMentorConsentGate] = useState<boolean>(false);
+  const [pendingMentorQuestion, setPendingMentorQuestion] = useState<string | null>(null);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
+  const planAbortRef = useRef<AbortController | null>(null);
+  const mentorAbortRef = useRef<AbortController | null>(null);
   const stopListeningRef = useRef<(() => void) | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -297,9 +316,9 @@ export function MentorDetailPage() {
 
   useEffect(() => {
     let active = true;
-    checkServerGeminiConfigured().then((serverReady) => {
+    checkServerAiAvailable().then((serverReady) => {
       if (active) {
-        setAiReady(hasConfiguredAiKey() || serverReady);
+        setAiReady(serverReady);
       }
     });
     const onReset = () => {
@@ -325,6 +344,13 @@ export function MentorDetailPage() {
     } = latestInitRef.current;
 
     const existing = loadMentorPlan(slug);
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+    mentorAbortRef.current?.abort();
+    mentorAbortRef.current = null;
+    setAskingMentor(false);
+    setMentorError(null);
+    setPlanError(null);
     setDoneIndices(loadMentorProgress(slug));
     setViewMode('workspace');
     setTopicFilter('');
@@ -393,13 +419,14 @@ export function MentorDetailPage() {
       setHighlightedTopic(null);
     }
 
-    if (autoFetchedCustomSlugsRef.current.has(slug)) {
+    if (autoFetchedCustomSlugsRef.current.has(slug) || (!hasValidAiConsent() && detectCrisis(targetGoal ?? '') !== 'high')) {
       saveMentorPlan(slug, starter);
       setGeneratingPlan(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    planAbortRef.current = controller;
     setGeneratingPlan(true);
 
     buildSkillMentorPlan({
@@ -408,29 +435,51 @@ export function MentorDetailPage() {
       level: targetLevel,
       goal: targetGoal,
       language: initLanguage,
+      signal: controller.signal,
     })
-      .then(({ plan: generated, usedFallback }) => {
-        if (cancelled) return;
+      .then(({ plan: generated, usedFallback, support, supportText, error, cancelled }) => {
+        if (controller.signal.aborted || cancelled) return;
+        if (support && supportText) {
+          setPlanSupportText(supportText);
+          return;
+        }
         autoFetchedCustomSlugsRef.current.add(slug);
         const chosen = usedFallback ? starter : generated;
         saveMentorPlan(slug, chosen);
         setPlan(chosen);
         setPlanFallback(usedFallback);
+        if (error) setPlanError(error);
         if (!usedFallback) {
           setAiCustomizedSlug(slug);
         }
       })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPlanError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
+      })
       .finally(() => {
-        if (!cancelled) setGeneratingPlan(false);
+        if (planAbortRef.current === controller) {
+          planAbortRef.current = null;
+          setGeneratingPlan(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [slug, requestedLevelParam, requestedGoalParam, requestedTopicParam]);
 
   useEffect(() => {
+    const syncLang = () => setLanguage(loadPreferences().language);
+    window.addEventListener('swayam:storage-updated', syncLang);
+    window.addEventListener('swayam:session-reset', syncLang);
     return () => {
+      window.removeEventListener('swayam:storage-updated', syncLang);
+      window.removeEventListener('swayam:session-reset', syncLang);
+      planAbortRef.current?.abort();
+      mentorAbortRef.current?.abort();
       stopListeningRef.current?.();
       stopSpeaking();
       if (copyTimerRef.current) {
@@ -491,25 +540,58 @@ export function MentorDetailPage() {
     setActiveModIdx(0);
   };
 
+  const handleCancelPlan = () => {
+    planAbortRef.current?.abort();
+    planAbortRef.current = null;
+    setGeneratingPlan(false);
+  };
+
   const handleGenerateCustomRoadmap = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (generatingPlan) return;
+    if (detectCrisis(goal) !== 'high' && !hasValidAiConsent()) {
+      setShowPlanConsentGate(true);
+      setPlanError(null);
+      return;
+    }
+    planAbortRef.current?.abort();
+    const controller = new AbortController();
+    planAbortRef.current = controller;
+
     setGeneratingPlan(true);
+    setPlanError(null);
+    setPlanSupportText(null);
     try {
-      const { plan: nextPlan, usedFallback } = await buildSkillMentorPlan({
-        slug,
-        skill: skillDisplayName,
-        level,
-        goal: goal.trim() || undefined,
-        language,
-      });
+      const { plan: nextPlan, usedFallback, support, supportText, error, cancelled } =
+        await buildSkillMentorPlan({
+          slug,
+          skill: skillDisplayName,
+          level,
+          goal: goal.trim() || undefined,
+          language,
+          signal: controller.signal,
+        });
+      if (cancelled || controller.signal.aborted) return;
+      if (support && supportText) {
+        setPlanSupportText(supportText);
+        return;
+      }
       saveMentorPlan(slug, nextPlan);
       setPlan(nextPlan);
       setPlanFallback(usedFallback);
+      if (error) setPlanError(error);
       setAiCustomizedSlug(usedFallback ? null : slug);
       setActiveModIdx(0);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPlanError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setGeneratingPlan(false);
+      if (planAbortRef.current === controller) {
+        planAbortRef.current = null;
+        setGeneratingPlan(false);
+      }
     }
   };
 
@@ -586,14 +668,33 @@ export function MentorDetailPage() {
     }
   };
 
+  const handleCancelMentor = useCallback(() => {
+    mentorAbortRef.current?.abort();
+    mentorAbortRef.current = null;
+    setAskingMentor(false);
+  }, []);
+
   const sendToSocraticMentor = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed || !activeModule || askingMentor) return;
 
+      if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+        setPendingMentorQuestion(trimmed);
+        setShowMentorConsentGate(true);
+        setMentorError(null);
+        return;
+      }
+
+      mentorAbortRef.current?.abort();
+      const controller = new AbortController();
+      mentorAbortRef.current = controller;
+
       const modKey = activeModule.index;
       setQuestion('');
       setVoiceError(null);
+      setMentorError(null);
+      setMentorSupportText(null);
 
       const userMsg: MentorMessage = {
         id: `u-${Date.now()}`,
@@ -615,7 +716,17 @@ export function MentorDetailPage() {
           moduleSummaryNotes: activeModule.summaryNotes,
           question: trimmed,
           language,
+          signal: controller.signal,
         });
+
+        if (res.cancelled || controller.signal.aborted) return;
+        if (res.support && res.answer) {
+          setMentorSupportText(res.answer);
+          return;
+        }
+        if (res.error) {
+          setMentorError(res.error);
+        }
 
         const mentorMsg: MentorMessage = {
           id: `m-${Date.now()}`,
@@ -628,8 +739,16 @@ export function MentorDetailPage() {
           [modKey]: [...(prev[modKey] ?? []), mentorMsg],
         }));
         recordDailyStreak();
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setMentorError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
       } finally {
-        setAskingMentor(false);
+        if (mentorAbortRef.current === controller) {
+          mentorAbortRef.current = null;
+          setAskingMentor(false);
+        }
       }
     },
     [activeModule, askingMentor, skillDisplayName, language]
@@ -693,9 +812,9 @@ export function MentorDetailPage() {
 
   const moduleQuickPrompts = activeModule
     ? [
-        `Explain "${activeModule.title}" with a simple beginner example.`,
-        `Give me a hint on how to approach: ${activeModule.practiceTask}`,
-        `Here is my thought on the check question ("${activeModule.checkQuestion}") — can you guide me?`,
+        t('mentorDetail.quickExplain', language, { title: activeModule.title }),
+        t('mentorDetail.quickHint', language, { task: activeModule.practiceTask }),
+        t('mentorDetail.quickCheck', language, { q: activeModule.checkQuestion }),
       ]
     : [];
 
@@ -705,12 +824,12 @@ export function MentorDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link to="/mentor" className="btn-text !py-1">
           <ArrowLeft className="h-4 w-4" />
-          All Skill Mentors
+          {t('mentorDetail.backAll', language)}
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Mentor language"
+            aria-label={t('mentorDetail.langAria', language)}
             className="input !w-auto !py-1.5 !text-xs"
             value={language}
             onChange={(e) => setLanguage(e.target.value as LanguageCode)}
@@ -724,7 +843,7 @@ export function MentorDetailPage() {
 
           <span className={aiReady ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {aiReady ? 'Live Socratic Gemini' : 'Offline Socratic Guide'}
+            {aiReady ? t('mentorDetail.liveGemini', language) : t('mentorDetail.offlineGuide', language)}
           </span>
         </div>
       </div>
@@ -734,36 +853,36 @@ export function MentorDetailPage() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2.5 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="chip">{topic?.category ?? 'Custom Skill'}</span>
+              <span className="chip">{topic?.category ?? t('mentorDetail.customSkill', language)}</span>
               <span className="chip-accent capitalize">{plan?.level ?? level}</span>
               <span className="chip">
                 <Layers className="h-3 w-3 text-[var(--color-peacock)]" />
-                {modules.length} modules
+                {t('mentor.modulesCount', language, { count: modules.length })}
               </span>
               <span className="chip">
                 <Clock className="h-3 w-3" />
-                {formatTotalMinutes(totalSyllabusMinutes)} syllabus
-                {topic ? ` · ${topic.estimatedHours}h mastery` : ''}
+                {formatTotalMinutes(totalSyllabusMinutes)}
+                {topic ? ` ${t('mentorDetail.masterySuffix', language, { hours: topic.estimatedHours })}` : ''}
               </span>
-              {isBuiltIn && (
-                <span className="chip">
-                  <BookOpenCheck className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
-                  {isAiTailoredPlan ? 'AI Customized' : 'Standard Syllabus'}
-                </span>
-              )}
+              <span className="chip">
+                <BookOpenCheck className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
+                {plan?.isAiCustom && !planFallback
+                  ? t('mentorDetail.aiCustomized', language)
+                  : t('coach.offlineTemplateBannerTitle', language)}
+              </span>
             </div>
             <h1 className="type-xl">{skillDisplayName}</h1>
             <p className="type-lede">
               {plan?.overview ??
                 topic?.summary ??
-                `Self-paced guided roadmap for ${skillDisplayName}.`}
+                t('mentorDetail.defaultOverview', language, { skill: skillDisplayName })}
             </p>
           </div>
 
           {/* Progress Card */}
           <div className="tonal p-4 min-w-[230px] space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="datum">Syllabus Progress</span>
+              <span className="datum">{t('mentorDetail.syllabusProgress', language)}</span>
               <span className="font-bold text-[var(--color-ink)]">{progressPct}%</span>
             </div>
             <div className="h-2.5 rounded-full bg-[var(--color-paper-deep)] overflow-hidden">
@@ -773,7 +892,10 @@ export function MentorDetailPage() {
               />
             </div>
             <p className="text-xs text-[var(--color-ink-soft)]">
-              {completedCount} of {modules.length} modules completed
+              {t('mentorDetail.modulesCompleted', language, {
+                done: completedCount,
+                total: modules.length,
+              })}
             </p>
           </div>
         </div>
@@ -789,7 +911,7 @@ export function MentorDetailPage() {
                 htmlFor="mentor-level"
                 className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1"
               >
-                Your Level
+                {t('mentorDetail.yourLevel', language)}
               </label>
               <select
                 id="mentor-level"
@@ -797,9 +919,9 @@ export function MentorDetailPage() {
                 value={level}
                 onChange={(e) => handleLevelChange(e.target.value as SkillPlan['level'])}
               >
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
+                <option value="beginner">{t('mentor.level.beginner', language)}</option>
+                <option value="intermediate">{t('mentor.level.intermediate', language)}</option>
+                <option value="advanced">{t('mentor.level.advanced', language)}</option>
               </select>
             </div>
 
@@ -808,41 +930,48 @@ export function MentorDetailPage() {
                 htmlFor="mentor-goal"
                 className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1"
               >
-                Learning Goal (optional)
+                {t('mentorDetail.learningGoal', language)}
               </label>
               <input
                 id="mentor-goal"
                 type="text"
                 className="input !py-2 !text-sm"
-                placeholder={`e.g. Build a small ${skillDisplayName} project in 3 weeks`}
+                placeholder={t('mentorDetail.goalPlaceholder', language, { skill: skillDisplayName })}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
 
             <div className="md:col-span-4 flex flex-wrap gap-2">
-              <button
-                type="submit"
-                disabled={generatingPlan}
-                className="btn-primary flex-1 !py-2.5 !px-3.5 !text-xs"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${generatingPlan ? 'animate-spin' : ''}`} />
-                {generatingPlan
-                  ? 'Building Roadmap…'
-                  : isBuiltIn
-                    ? 'Customize with AI'
-                    : 'Rebuild Roadmap'}
-              </button>
+              {generatingPlan ? (
+                <button
+                  type="button"
+                  onClick={handleCancelPlan}
+                  className="btn-ghost flex-1 !py-2.5 !px-3.5 !text-xs"
+                >
+                  {t('mentorDetail.cancelRoadmap', language)}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn-primary flex-1 !py-2.5 !px-3.5 !text-xs"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {isBuiltIn
+                    ? t('mentorDetail.customizeAi', language)
+                    : t('mentorDetail.rebuildRoadmap', language)}
+                </button>
+              )}
 
               {isBuiltIn && (isAiTailoredPlan || Boolean(plan?.goal)) && (
                 <button
                   type="button"
                   onClick={handleResetToStandardSyllabus}
                   className="btn-ghost !py-2.5 !px-3.5 !text-xs"
-                  title="Restore the instant built-in syllabus for this level"
+                  title={t('mentorDetail.standardTitle', language)}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Standard Syllabus
+                  {t('mentorDetail.standardSyllabus', language)}
                 </button>
               )}
             </div>
@@ -850,7 +979,7 @@ export function MentorDetailPage() {
 
           {topic?.starterGoals && topic.starterGoals.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="datum mr-1">Starter goals:</span>
+              <span className="datum mr-1">{t('mentorDetail.starterGoals', language)}</span>
               {topic.starterGoals.map((sg) => (
                 <button
                   key={sg}
@@ -865,14 +994,44 @@ export function MentorDetailPage() {
             </div>
           )}
 
-          {planFallback && (
-            <p className="text-xs text-[var(--color-ink-mute)]">
-              Using structured offline syllabus. Add a Gemini API key in{' '}
-              <Link to="/settings" className="underline">
-                Settings
-              </Link>{' '}
-              for custom AI-tailored rewrites.
-            </p>
+          {showPlanConsentGate && (
+            <AiConsentGatePanel
+              language={language}
+              compact
+              onGranted={() => {
+                setShowPlanConsentGate(false);
+                void handleGenerateCustomRoadmap();
+              }}
+              onDeclineOffline={() => setShowPlanConsentGate(false)}
+            />
+          )}
+          {planSupportText && <SupportCard language={language} customText={planSupportText} compact />}
+          <AiErrorBanner error={planError} onDismiss={() => setPlanError(null)} language={language} />
+
+          {(planFallback || !plan?.isAiCustom) && (
+            <div className="tonal px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-ink-soft)] border border-[var(--color-saffron-300)]">
+              <span>
+                <strong className="text-[var(--color-ink)]">
+                  {t('coach.offlineTemplateBannerTitle', language)}
+                </strong>{' '}
+                {t('mentorDetail.offlineBannerDesc', language)}{' '}
+                <Link to="/settings" className="underline">
+                  {t('mentorDetail.settingsLink', language)}
+                </Link>
+                .
+              </span>
+            </div>
+          )}
+          {plan?.isAiCustom && !planFallback && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <AiDisclaimer language={language} />
+              <AiFeedbackButtons
+                key={plan.createdAt}
+                action="mentor-plan"
+                language={language}
+                compact
+              />
+            </div>
           )}
         </form>
       </header>
@@ -881,19 +1040,19 @@ export function MentorDetailPage() {
       {(keyTopics.length > 0 || summarySheet.length > 0) && (
         <section
           className="panel p-5 sm:p-6 space-y-5"
-          aria-label="Syllabus overview, key topics, and summary notes"
+          aria-label={t('mentorDetail.overviewAria', language)}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <span className="datum">Complete Skill Blueprint</span>
-              <h2 className="type-md">Topics Covered &amp; Quick Revision Notes</h2>
+              <span className="datum">{t('mentorDetail.blueprintKicker', language)}</span>
+              <h2 className="type-md">{t('mentorDetail.topicsNotesHeading', language)}</h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 print:hidden">
               <div
                 className="inline-flex rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] p-1"
                 role="tablist"
-                aria-label="Syllabus view mode"
+                aria-label={t('mentorDetail.viewModeAria', language)}
               >
                 <button
                   type="button"
@@ -906,7 +1065,7 @@ export function MentorDetailPage() {
                       : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  Interactive Workspace
+                  {t('mentorDetail.interactiveWorkspace', language)}
                 </button>
                 <button
                   type="button"
@@ -919,7 +1078,7 @@ export function MentorDetailPage() {
                       : 'text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]'
                   }`}
                 >
-                  Full Syllabus &amp; Notes
+                  {t('mentorDetail.fullSyllabusNotes', language)}
                 </button>
               </div>
 
@@ -934,12 +1093,12 @@ export function MentorDetailPage() {
                   {copiedKey === 'full' ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-[var(--color-emeraldx-500)]" />
-                      Copied All Notes
+                      {t('mentorDetail.copiedAllNotes', language)}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      Copy Full Notes
+                      {t('mentorDetail.copyFullNotes', language)}
                     </>
                   )}
                 </button>
@@ -954,7 +1113,7 @@ export function MentorDetailPage() {
                 className="btn-ghost !py-1.5 !px-3 !text-xs"
               >
                 <Printer className="h-3.5 w-3.5" />
-                Print
+                {t('mentorDetail.print', language)}
               </button>
             </div>
           </div>
@@ -966,7 +1125,7 @@ export function MentorDetailPage() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)]">
                     <Tag className="h-3.5 w-3.5 text-[var(--color-saffron-500)]" />
-                    Key Topics ({keyTopics.length}) — click to jump to module
+                    {t('mentorDetail.keyTopicsHeading', language, { count: keyTopics.length })}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -982,7 +1141,10 @@ export function MentorDetailPage() {
                         key={topicTag}
                         type="button"
                         onClick={() => handleJumpToTopic(topicTag)}
-                        title={`Jump to Module ${targetIdx + 1}: ${modules[targetIdx]?.title ?? ''}`}
+                        title={t('mentorDetail.jumpModuleTitle', language, {
+                          num: targetIdx + 1,
+                          title: modules[targetIdx]?.title ?? '',
+                        })}
                         className={`filter-pill !min-h-0 !py-1.5 !px-3 !text-xs ${
                           belongsToActive
                             ? '!border-[var(--color-saffron-500)] !bg-[var(--color-saffron-50)] !text-[var(--color-saffron-700)]'
@@ -1008,7 +1170,9 @@ export function MentorDetailPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <ListChecks className="h-4 w-4 text-[var(--color-peacock)]" />
-                    <h3 className="text-sm font-semibold">Quick Revision Summary Notes</h3>
+                    <h3 className="text-sm font-semibold">
+                      {t('mentorDetail.quickRevisionHeading', language)}
+                    </h3>
                   </div>
 
                   {plan && (
@@ -1025,12 +1189,12 @@ export function MentorDetailPage() {
                       {copiedKey === 'sheet' ? (
                         <>
                           <Check className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
-                          Copied
+                          {t('mentorDetail.copied', language)}
                         </>
                       ) : (
                         <>
                           <Copy className="h-3 w-3" />
-                          Copy Cheat Sheet
+                          {t('mentorDetail.copyCheatSheet', language)}
                         </>
                       )}
                     </button>
@@ -1055,10 +1219,14 @@ export function MentorDetailPage() {
       {viewMode === 'workspace' ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
           {/* Left: Module-by-Module Syllabus List */}
-          <section className="lg:col-span-5 space-y-3" aria-label="Skill roadmap modules">
+          <section className="lg:col-span-5 space-y-3" aria-label={t('mentorDetail.modulesAria', language)}>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="type-md">Syllabus Modules ({modules.length})</h2>
-              <span className="datum">{formatTotalMinutes(totalSyllabusMinutes)} total</span>
+              <h2 className="type-md">
+                {t('mentorDetail.syllabusModules', language, { count: modules.length })}
+              </h2>
+              <span className="datum">
+                {t('mentorDetail.totalMinutes', language, { duration: formatTotalMinutes(totalSyllabusMinutes) })}
+              </span>
             </div>
 
             {modules.length > 1 && (
@@ -1067,16 +1235,16 @@ export function MentorDetailPage() {
                 <input
                   type="search"
                   className="input !py-2 !pl-9 !pr-8 !text-xs"
-                  placeholder="Filter modules or topics…"
+                  placeholder={t('mentorDetail.filterPlaceholder', language)}
                   value={topicFilter}
                   onChange={(e) => setTopicFilter(e.target.value)}
-                  aria-label="Filter syllabus modules or topics"
+                  aria-label={t('mentorDetail.filterAria', language)}
                 />
                 {topicFilter && (
                   <button
                     type="button"
                     onClick={() => setTopicFilter('')}
-                    aria-label="Clear filter"
+                    aria-label={t('mentorDetail.clearFilterAria', language)}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1087,13 +1255,15 @@ export function MentorDetailPage() {
 
             {filteredModulesWithIndex.length === 0 ? (
               <div className="panel p-5 text-center space-y-2">
-                <p className="text-sm font-medium">No modules match “{topicFilter}”.</p>
+                <p className="text-sm font-medium">
+                  {t('mentorDetail.noModulesMatch', language, { filter: topicFilter })}
+                </p>
                 <button
                   type="button"
                   onClick={() => setTopicFilter('')}
                   className="btn-text !py-0 !text-xs"
                 >
-                  Show all {modules.length} modules
+                  {t('mentorDetail.showAllModules', language, { count: modules.length })}
                 </button>
               </div>
             ) : (
@@ -1119,8 +1289,8 @@ export function MentorDetailPage() {
                           className="mt-0.5 shrink-0 cursor-pointer"
                           aria-label={
                             isDone
-                              ? `Mark ${mod.title} incomplete`
-                              : `Mark ${mod.title} complete`
+                              ? t('mentorDetail.markIncompleteAria', language, { title: mod.title })
+                              : t('mentorDetail.markCompleteAria', language, { title: mod.title })
                           }
                         >
                           {isDone ? (
@@ -1136,14 +1306,18 @@ export function MentorDetailPage() {
                           className="flex-1 min-w-0 text-left space-y-2 cursor-pointer"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="datum">Module {idx + 1}</span>
+                            <span className="datum">
+                              {t('mentorDetail.moduleLabel', language, { num: idx + 1 })}
+                            </span>
                             <div className="flex items-center gap-1.5">
                               {isDone && (
                                 <span className="chip !py-0.5 !px-2 !text-[10px] !text-[var(--color-emeraldx-500)]">
-                                  Done
+                                  {t('mentorDetail.done', language)}
                                 </span>
                               )}
-                              <span className="chip !py-0.5 !px-2 !text-[11px]">{mod.minutes} min</span>
+                              <span className="chip !py-0.5 !px-2 !text-[11px]">
+                                {mod.minutes} {t('common.min', language)}
+                              </span>
                             </div>
                           </div>
 
@@ -1171,7 +1345,9 @@ export function MentorDetailPage() {
                               ))}
                               {modTopics.length > 3 && (
                                 <span className="text-[11px] text-[var(--color-ink-mute)] px-1">
-                                  +{modTopics.length - 3} topics
+                                  {t('mentorDetail.moreTopics', language, {
+                                    count: modTopics.length - 3,
+                                  })}
                                 </span>
                               )}
                             </div>
@@ -1190,14 +1366,18 @@ export function MentorDetailPage() {
             ref={workspaceRef}
             id="module-workspace"
             className="lg:col-span-7 space-y-5 scroll-mt-20"
-            aria-label="Active module and Socratic mentor"
+            aria-label={t('mentorDetail.activeAria', language)}
           >
             {activeModule && (
               <div className="panel p-5 sm:p-6 space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <span className="datum">
-                      Module {activeModIdx + 1} of {modules.length} · {activeModule.minutes} min
+                      {t('mentorDetail.moduleOf', language, {
+                        num: activeModIdx + 1,
+                        total: modules.length,
+                        minutes: activeModule.minutes,
+                      })}
                     </span>
                     <h2 className="type-md mt-0.5">{activeModule.title}</h2>
                   </div>
@@ -1212,13 +1392,15 @@ export function MentorDetailPage() {
                     }
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {doneIndices.includes(activeModule.index) ? 'Completed' : 'Mark Module Done'}
+                    {doneIndices.includes(activeModule.index)
+                      ? t('mentorDetail.completed', language)
+                      : t('mentorDetail.markModuleDone', language)}
                   </button>
                 </div>
 
                 {/* 1. Core Concept */}
                 <div className="tonal p-4 space-y-1.5">
-                  <span className="datum">1 · Core Concept</span>
+                  <span className="datum">{t('mentorDetail.coreConcept', language)}</span>
                   <p className="text-sm text-[var(--color-ink)] leading-relaxed">
                     {activeModule.concept}
                   </p>
@@ -1228,7 +1410,7 @@ export function MentorDetailPage() {
                 {activeModule.topics && activeModule.topics.length > 0 && (
                   <div className="space-y-2">
                     <span className="datum block">
-                      2 · Topics Covered in This Module ({activeModule.topics.length})
+                      {t('mentorDetail.topicsCovered', language, { count: activeModule.topics.length })}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {activeModule.topics.map((topicItem) => {
@@ -1257,7 +1439,7 @@ export function MentorDetailPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 datum">
                         <FileText className="h-3.5 w-3.5 text-[var(--color-peacock)]" />
-                        3 · Summary Notes &amp; Key Takeaways
+                        {t('mentorDetail.summaryTakeaways', language)}
                       </span>
                       <button
                         type="button"
@@ -1272,12 +1454,12 @@ export function MentorDetailPage() {
                         {copiedKey === `mod-notes-${activeModule.index}` ? (
                           <>
                             <Check className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
-                            Copied
+                            {t('mentorDetail.copied', language)}
                           </>
                         ) : (
                           <>
                             <Copy className="h-3 w-3" />
-                            Copy Notes
+                            {t('mentorDetail.copyNotes', language)}
                           </>
                         )}
                       </button>
@@ -1300,7 +1482,7 @@ export function MentorDetailPage() {
                     <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-deep)]">
                       <span className="inline-flex items-center gap-1.5 datum">
                         <Code2 className="h-3.5 w-3.5 text-[var(--color-saffron-500)]" />
-                        4 · Practical Example / Template
+                        {t('mentorDetail.practicalExample', language)}
                       </span>
                       <button
                         type="button"
@@ -1315,12 +1497,12 @@ export function MentorDetailPage() {
                         {copiedKey === `snippet-${activeModule.index}` ? (
                           <>
                             <Check className="h-3 w-3 text-[var(--color-emeraldx-500)]" />
-                            Copied
+                            {t('mentorDetail.copied', language)}
                           </>
                         ) : (
                           <>
                             <Copy className="h-3 w-3" />
-                            Copy Snippet
+                            {t('mentorDetail.copySnippet', language)}
                           </>
                         )}
                       </button>
@@ -1336,7 +1518,7 @@ export function MentorDetailPage() {
                   <div className="rounded-lg border border-[var(--color-saffron-300)] bg-[var(--color-saffron-50)] p-3.5 space-y-1">
                     <span className="inline-flex items-center gap-1.5 datum !text-[var(--color-saffron-700)]">
                       <AlertTriangle className="h-3.5 w-3.5" />
-                      5 · Common Pitfall to Avoid
+                      {t('mentorDetail.commonPitfall', language)}
                     </span>
                     <p className="text-sm text-[var(--color-ink)] leading-relaxed">
                       {activeModule.commonMistake}
@@ -1347,7 +1529,7 @@ export function MentorDetailPage() {
                 {/* 6. Hands-on Practice Task & Self-Check Question */}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="tonal p-4 space-y-1.5">
-                    <span className="datum">6 · Hands-On Practice Task</span>
+                    <span className="datum">{t('mentorDetail.practiceTask', language)}</span>
                     <p className="text-sm text-[var(--color-ink)] leading-relaxed">
                       {activeModule.practiceTask}
                     </p>
@@ -1356,7 +1538,7 @@ export function MentorDetailPage() {
                   <div className="rounded-lg border border-[var(--color-saffron-300)] bg-[var(--color-saffron-50)] p-4 flex flex-col justify-between gap-2.5">
                     <div className="space-y-1">
                       <span className="datum !text-[var(--color-saffron-700)]">
-                        Self-Check Question
+                        {t('mentorDetail.selfCheck', language)}
                       </span>
                       <p className="text-sm text-[var(--color-ink)] font-medium leading-relaxed">
                         {activeModule.checkQuestion}
@@ -1371,7 +1553,7 @@ export function MentorDetailPage() {
                       }
                       className="btn-text !py-0 !text-xs self-start"
                     >
-                      Ask Socratic Mentor for a hint →
+                      {t('mentorDetail.askHintLink', language)}
                     </button>
                   </div>
                 </div>
@@ -1386,7 +1568,7 @@ export function MentorDetailPage() {
                       className="btn-ghost !py-1.5 !px-3.5 !text-xs"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
-                      Previous Module
+                      {t('mentorDetail.prevModule', language)}
                     </button>
 
                     <div className="flex items-center gap-2">
@@ -1397,8 +1579,8 @@ export function MentorDetailPage() {
                           className="btn-primary !py-1.5 !px-3.5 !text-xs"
                         >
                           {doneIndices.includes(activeModule.index)
-                            ? 'Next Module'
-                            : 'Complete & Next Module'}
+                            ? t('mentorDetail.nextModule', language)
+                            : t('mentorDetail.completeNext', language)}
                           <ChevronRight className="h-3.5 w-3.5" />
                         </button>
                       ) : (
@@ -1409,8 +1591,8 @@ export function MentorDetailPage() {
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           {doneIndices.includes(activeModule.index)
-                            ? 'All Modules Done!'
-                            : 'Finish Final Module'}
+                            ? t('mentorDetail.allDone', language)
+                            : t('mentorDetail.finishFinal', language)}
                         </button>
                       )}
                     </div>
@@ -1425,10 +1607,30 @@ export function MentorDetailPage() {
                 <div className="flex items-center gap-2">
                   <HelpCircle className="h-4 w-4 text-[var(--color-saffron-500)]" />
                   <h3 className="text-base font-semibold">
-                    Socratic Mentor — {activeModule?.title ?? skillDisplayName}
+                    {t('mentorDetail.socraticMentorHeading', language, {
+                      title: activeModule?.title ?? skillDisplayName,
+                    })}
                   </h3>
                 </div>
-                <span className="datum">Guides with hints</span>
+                <div className="flex items-center gap-2">
+                  {(chatsByModule[activeModIdx] ?? []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCancelMentor();
+                        stopSpeaking();
+                        setSpeakingId(null);
+                        setMentorError(null);
+                        setMentorSupportText(null);
+                        setChatsByModule((prev) => ({ ...prev, [activeModIdx]: [] }));
+                      }}
+                      className="btn-ghost !py-1 !px-2.5 !text-xs"
+                    >
+                      {t('chat.clearChats', language)}
+                    </button>
+                  )}
+                  <span className="datum">{t('mentorDetail.guidesWithHints', language)}</span>
+                </div>
               </div>
 
               {moduleQuickPrompts.length > 0 && (
@@ -1449,8 +1651,7 @@ export function MentorDetailPage() {
               <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
                 {activeMessages.length === 0 ? (
                   <div className="tonal p-4 text-xs sm:text-sm text-[var(--color-ink-soft)]">
-                    Try explaining your answer to the Self-Check Question above, or ask your Socratic
-                    Mentor for a hint on the practice task!
+                    {t('mentorDetail.emptyChat', language)}
                   </div>
                 ) : (
                   activeMessages.map((msg) => (
@@ -1464,9 +1665,13 @@ export function MentorDetailPage() {
                     >
                       {msg.role === 'mentor' && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="datum">Skill Mentor</span>
+                          <span className="datum">{t('mentorDetail.skillMentorName', language)}</span>
                           <div className="flex items-center gap-2">
-                            {msg.usedFallback && <span className="chip !text-[10px]">Offline</span>}
+                            {msg.usedFallback && (
+                              <span className="chip !text-[10px]">
+                                {t('mentorDetail.offlineChip', language)}
+                              </span>
+                            )}
                             {isTtsSupported() && (
                               <button
                                 type="button"
@@ -1475,11 +1680,11 @@ export function MentorDetailPage() {
                               >
                                 {speakingId === msg.id ? (
                                   <>
-                                    <Square className="h-3 w-3" /> Stop
+                                    <Square className="h-3 w-3" /> {t('common.stop', language)}
                                   </>
                                 ) : (
                                   <>
-                                    <Volume2 className="h-3 w-3" /> Listen
+                                    <Volume2 className="h-3 w-3" /> {t('common.speak', language)}
                                   </>
                                 )}
                               </button>
@@ -1488,16 +1693,56 @@ export function MentorDetailPage() {
                         </div>
                       )}
                       <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                      {msg.role === 'mentor' && msg.usedFallback && (
+                        <div className="pt-1 border-t border-[var(--color-ink-line)]">
+                          <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                            {t('myClass.browseNotesLink', language)}
+                          </Link>
+                        </div>
+                      )}
+                      {msg.role === 'mentor' && !msg.usedFallback && (
+                        <div className="pt-1 flex justify-end">
+                          <AiFeedbackButtons action="mentor-guide" language={language} compact />
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
 
                 {askingMentor && (
-                  <div className="tonal p-3 text-xs text-[var(--color-ink-soft)] animate-pulse">
-                    Mentor is thinking of a guiding hint…
+                  <div className="tonal p-3 text-xs text-[var(--color-ink-soft)] flex items-center justify-between gap-3">
+                    <span className="animate-pulse">{t('mentorDetail.thinkingHint', language)}</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelMentor}
+                      className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                    >
+                      {t('common.cancel', language)}
+                    </button>
                   </div>
                 )}
               </div>
+
+              {showMentorConsentGate && (
+                <AiConsentGatePanel
+                  language={language}
+                  compact
+                  onGranted={() => {
+                    setShowMentorConsentGate(false);
+                    const nextQ = pendingMentorQuestion;
+                    setPendingMentorQuestion(null);
+                    if (nextQ) {
+                      void sendToSocraticMentor(nextQ);
+                    }
+                  }}
+                  onDeclineOffline={() => {
+                    setShowMentorConsentGate(false);
+                    setPendingMentorQuestion(null);
+                  }}
+                />
+              )}
+              {mentorSupportText && <SupportCard language={language} customText={mentorSupportText} compact />}
+              <AiErrorBanner error={mentorError} onDismiss={() => setMentorError(null)} language={language} />
 
               <form
                 onSubmit={(e) => {
@@ -1509,7 +1754,9 @@ export function MentorDetailPage() {
                 <input
                   type="text"
                   className="input flex-1"
-                  placeholder={`Ask your mentor about "${activeModule?.title ?? skillDisplayName}"…`}
+                  placeholder={t('mentorDetail.inputPlaceholder', language, {
+                    title: activeModule?.title ?? skillDisplayName,
+                  })}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   disabled={askingMentor}
@@ -1522,7 +1769,11 @@ export function MentorDetailPage() {
                     className={`btn-ghost !px-3.5 ${
                       isListening ? '!bg-[var(--color-saffron-500)] !text-[var(--color-on-accent)]' : ''
                     }`}
-                    aria-label={isListening ? 'Stop voice input' : 'Speak to mentor'}
+                    aria-label={
+                      isListening
+                        ? t('myClass.stopVoiceAria', language)
+                        : t('mentorDetail.speakAria', language)
+                    }
                   >
                     {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   </button>
@@ -1534,11 +1785,12 @@ export function MentorDetailPage() {
                   className="btn-primary !px-4"
                 >
                   <Send className="h-4 w-4" />
-                  <span className="hidden sm:inline">Send</span>
+                  <span className="hidden sm:inline">{t('common.send', language)}</span>
                 </button>
               </form>
 
               {voiceError && <p className="text-xs text-[var(--color-danger)]">{voiceError}</p>}
+              <AiDisclaimer language={language} />
             </div>
 
             {/* Matching Courses from Catalog */}
@@ -1547,10 +1799,12 @@ export function MentorDetailPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <BookOpen className="h-4 w-4 text-[var(--color-peacock)]" />
-                    <h3 className="text-base font-semibold">Related Courses in स्वYAM</h3>
+                    <h3 className="text-base font-semibold">
+                      {t('mentorDetail.relatedCourses', language)}
+                    </h3>
                   </div>
                   <Link to="/courses" className="btn-text !py-0 !text-xs">
-                    All Courses →
+                    {t('mentorDetail.allCoursesLink', language)}
                   </Link>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -1568,15 +1822,14 @@ export function MentorDetailPage() {
         </div>
       ) : (
         /* VIEW MODE 2: Full Expanded Syllabus & Summary Notes */
-        <section className="space-y-4" aria-label="Full syllabus and revision notes">
+        <section className="space-y-4" aria-label={t('mentorDetail.fullAria', language)}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="type-md">
-                Full Syllabus &amp; Study Notes ({modules.length} Modules)
+                {t('mentorDetail.fullHeading', language, { count: modules.length })}
               </h2>
               <p className="text-xs text-[var(--color-ink-soft)]">
-                Complete module-by-module topics, revision notes, examples, and practice tasks in one
-                scannable sheet.
+                {t('mentorDetail.fullSubtitle', language)}
               </p>
             </div>
             <button
@@ -1584,7 +1837,7 @@ export function MentorDetailPage() {
               onClick={() => setViewMode('workspace')}
               className="btn-ghost !py-1.5 !px-3.5 !text-xs"
             >
-              Back to Interactive Workspace
+              {t('mentorDetail.backWorkspace', language)}
             </button>
           </div>
 
@@ -1596,10 +1849,16 @@ export function MentorDetailPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--color-ink-line)]">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="datum">Module {idx + 1}</span>
-                        <span className="chip !text-[11px]">{mod.minutes} min</span>
+                        <span className="datum">
+                          {t('mentorDetail.moduleLabel', language, { num: idx + 1 })}
+                        </span>
+                        <span className="chip !text-[11px]">
+                          {mod.minutes} {t('common.min', language)}
+                        </span>
                         {isDone && (
-                          <span className="chip-accent !text-[11px]">Completed</span>
+                          <span className="chip-accent !text-[11px]">
+                            {t('mentorDetail.completed', language)}
+                          </span>
                         )}
                       </div>
                       <h3 className="text-lg font-semibold">{mod.title}</h3>
@@ -1616,14 +1875,16 @@ export function MentorDetailPage() {
                             isDone ? 'text-[var(--color-emeraldx-500)]' : ''
                           }`}
                         />
-                        {isDone ? 'Completed' : 'Mark Done'}
+                        {isDone
+                          ? t('mentorDetail.completed', language)
+                          : t('mentorDetail.markDone', language)}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleJumpToModule(idx)}
                         className="btn-primary !py-1.5 !px-3 !text-xs"
                       >
-                        Open in Workspace →
+                        {t('mentorDetail.openWorkspace', language)}
                       </button>
                     </div>
                   </div>
@@ -1643,7 +1904,9 @@ export function MentorDetailPage() {
                   <div className="grid gap-4 lg:grid-cols-2">
                     {mod.summaryNotes && mod.summaryNotes.length > 0 && (
                       <div className="tonal p-4 space-y-2">
-                        <span className="datum block">Summary Notes</span>
+                        <span className="datum block">
+                          {t('mentorDetail.summaryNotesLabel', language)}
+                        </span>
                         <ul className="space-y-1.5 text-xs sm:text-sm text-[var(--color-ink)]">
                           {mod.summaryNotes.map((note, noteIdx) => (
                             <li
@@ -1661,7 +1924,7 @@ export function MentorDetailPage() {
                     {mod.exampleSnippet && (
                       <div className="rounded-[var(--radius-card)] border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] overflow-hidden">
                         <div className="flex items-center justify-between px-3.5 py-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-deep)]">
-                          <span className="datum">Example</span>
+                          <span className="datum">{t('mentorDetail.exampleLabel', language)}</span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1669,7 +1932,9 @@ export function MentorDetailPage() {
                             }
                             className="chip !text-[11px] cursor-pointer"
                           >
-                            {copiedKey === `full-snip-${mod.index}` ? 'Copied' : 'Copy'}
+                            {copiedKey === `full-snip-${mod.index}`
+                              ? t('mentorDetail.copied', language)
+                              : t('mentorDetail.copyShort', language)}
                           </button>
                         </div>
                         <pre className="p-3.5 overflow-x-auto text-xs font-mono text-[var(--color-ink)] whitespace-pre-wrap">
@@ -1681,18 +1946,24 @@ export function MentorDetailPage() {
 
                   {mod.commonMistake && (
                     <div className="rounded-lg border border-[var(--color-saffron-300)] bg-[var(--color-saffron-50)] p-3 text-xs sm:text-sm text-[var(--color-ink)]">
-                      <strong className="text-[var(--color-saffron-700)]">Common Pitfall: </strong>
+                      <strong className="text-[var(--color-saffron-700)]">
+                        {t('mentorDetail.pitfallShort', language)}{' '}
+                      </strong>
                       {mod.commonMistake}
                     </div>
                   )}
 
                   <div className="grid gap-3 sm:grid-cols-2 text-xs sm:text-sm">
                     <div className="tonal p-3">
-                      <span className="datum block mb-1">Practice Task</span>
+                      <span className="datum block mb-1">
+                        {t('mentorDetail.practiceTaskShort', language)}
+                      </span>
                       <p>{mod.practiceTask}</p>
                     </div>
                     <div className="tonal p-3">
-                      <span className="datum block mb-1">Self-Check Question</span>
+                      <span className="datum block mb-1">
+                        {t('mentorDetail.selfCheck', language)}
+                      </span>
                       <p>{mod.checkQuestion}</p>
                     </div>
                   </div>

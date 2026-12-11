@@ -1,0 +1,4 @@
+Contact: mailto:{{OWNER: security contact email}}
+Expires: 2027-06-30T23:59:59Z
+Preferred-Languages: en, hi
+Canonical: https://{{OWNER: production domain}}/.well-known/security.txt
