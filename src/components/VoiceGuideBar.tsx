@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Volume2, VolumeX, Play, Square } from 'lucide-react';
 import type { LanguageCode } from '../types/app';
 import { getLanguageMeta, t } from '../lib/i18n';
-import { isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
+import { hasVoiceForLanguage, isTtsSupported, onVoicesChanged, speakText, stopSpeaking } from '../lib/voice';
 
 interface VoiceGuideBarProps {
   enabled: boolean;
@@ -19,6 +19,11 @@ export default function VoiceGuideBar({
 }: VoiceGuideBarProps) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [lastSpoken, setLastSpoken] = useState<string>('');
+  const [, setVoicesTick] = useState(0);
+
+  useEffect(() => {
+    return onVoicesChanged(() => setVoicesTick((n) => n + 1));
+  }, []);
 
   useEffect(() => {
     const onAnnounce = (ev: Event) => {
@@ -38,12 +43,13 @@ export default function VoiceGuideBar({
 
   const langMeta = getLanguageMeta(language);
   const ttsAvailable = isTtsSupported();
+  const voiceAvailable = ttsAvailable && hasVoiceForLanguage(language);
 
   const handleReadPage = () => {
     const mainEl = document.getElementById('main-content');
     const rawText = mainEl?.innerText?.trim() || pageTitle;
     const snippet = rawText.slice(0, 1400);
-    setLastSpoken(`Reading ${pageTitle}`);
+    setLastSpoken(pageTitle);
     speakText(snippet, language, {
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
@@ -58,7 +64,7 @@ export default function VoiceGuideBar({
   return (
     <div
       role="region"
-      aria-label="Voice Guidance Controls"
+      aria-label={t('voice.controlsAria', language)}
       className="border-b border-[var(--color-ink-line)] bg-[var(--color-saffron-50)]/85 backdrop-blur-sm"
     >
       <div className="container-x flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
@@ -70,7 +76,7 @@ export default function VoiceGuideBar({
             <Volume2 className="h-3.5 w-3.5" />
           </span>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-semibold text-[var(--color-ink)]">Voice Guidance On</span>
+            <span className="font-semibold text-[var(--color-ink)]">{t('voice.onStatus', language)}</span>
             <span className="chip py-0.5 text-[11px]">{langMeta.native}</span>
             {isSpeaking ? (
               <span className="inline-flex items-center gap-1.5 text-[var(--color-saffron-700)] font-medium">
@@ -80,7 +86,7 @@ export default function VoiceGuideBar({
                   <span />
                   <span />
                 </span>
-                Speaking…
+                {t('voice.speaking', language)}
               </span>
             ) : lastSpoken ? (
               <span className="hidden sm:inline truncate text-[var(--color-ink-mute)] max-w-[260px]">
@@ -92,7 +98,11 @@ export default function VoiceGuideBar({
 
         <div className="flex items-center gap-2">
           {ttsAvailable ? (
-            isSpeaking ? (
+            !voiceAvailable ? (
+              <span className="text-[var(--color-ink-mute)]">
+                {t('voice.noDeviceVoice', language, { language: langMeta.native })}
+              </span>
+            ) : isSpeaking ? (
               <button
                 type="button"
                 onClick={handleStop}
@@ -108,11 +118,11 @@ export default function VoiceGuideBar({
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-saffron-500)] px-3 py-1 text-xs font-semibold text-[var(--color-on-accent)] cursor-pointer hover:bg-[var(--color-saffron-600)]"
               >
                 <Play className="h-3 w-3 fill-current" />
-                Read Page Aloud
+                {t('voice.readAloud', language)}
               </button>
             )
           ) : (
-            <span className="text-[var(--color-ink-mute)]">Speech playback unavailable</span>
+            <span className="text-[var(--color-ink-mute)]">{t('voice.unavailable', language)}</span>
           )}
           <button
             type="button"
@@ -121,10 +131,10 @@ export default function VoiceGuideBar({
               onDisable();
             }}
             className="inline-flex items-center gap-1 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-soft)] hover:text-[var(--color-ink)] cursor-pointer"
-            title="Turn off Voice Guidance"
+            title={t('voice.muteTitle', language)}
           >
             <VolumeX className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Mute Guide</span>
+            <span className="hidden sm:inline">{t('voice.muteBtn', language)}</span>
           </button>
         </div>
       </div>

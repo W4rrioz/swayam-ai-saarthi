@@ -1,0 +1,33 @@
+/* Self-hosted fonts (Latin + Devanagari subsets only, weights used by CSS) */
+@import "@fontsource/instrument-sans/latin-400.css";
+@import "@fontsource/instrument-sans/latin-500.css";
+@import "@fontsource/instrument-sans/latin-600.css";
+@import "@fontsource/instrument-sans/latin-700.css";
+
+@import "@fontsource/newsreader/latin-400.css";
+@import "@fontsource/newsreader/latin-600.css";
+@import "@fontsource/newsreader/latin-700.css";
+
+@import "@fontsource/noto-sans-devanagari/devanagari-400.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-500.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-600.css";
+@import "@fontsource/noto-sans-devanagari/devanagari-700.css";
+
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-600.css";
+
+@import "@fontsource/hind/latin-400.css";
+@import "@fontsource/hind/latin-500.css";
+@import "@fontsource/hind/latin-600.css";
+@import "@fontsource/hind/latin-700.css";
+@import "@fontsource/hind/devanagari-400.css";
+@import "@fontsource/hind/devanagari-600.css";
+@import "@fontsource/hind/devanagari-700.css";
+
+@import "@fontsource/teko/latin-500.css";
+@import "@fontsource/teko/latin-600.css";
+@import "@fontsource/teko/latin-700.css";
+@import "@fontsource/teko/devanagari-500.css";
+@import "@fontsource/teko/devanagari-600.css";
+@import "@fontsource/teko/devanagari-700.css";

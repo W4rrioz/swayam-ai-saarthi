@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Newsreader", "Instrument Sans", Georgia, serif;
-  --font-editorial: "Newsreader", "Instrument Sans", Georgia, serif;
-  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Kohinoor Bengali", "Noto Sans Tamil", "Tamil MN", "Noto Sans Telugu", "Kohinoor Telugu", "Noto Sans Gujarati", "Kohinoor Gujarati", "Noto Sans Kannada", "Kannada MN", "Noto Sans Malayalam", "Malayalam MN", "Noto Sans Gurmukhi", "Gurmukhi MN", "Noto Sans Oriya", "Oriya MN", "Noto Nastaliq Urdu", "Geeza Pro", "Tahoma", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Newsreader", "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Nastaliq Urdu", "Geeza Pro", Georgia, serif;
+  --font-editorial: "Newsreader", "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Nastaliq Urdu", "Geeza Pro", Georgia, serif;
+  --font-body: "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Kohinoor Bengali", "Noto Sans Tamil", "Tamil MN", "Noto Sans Telugu", "Kohinoor Telugu", "Noto Sans Gujarati", "Kohinoor Gujarati", "Noto Sans Kannada", "Kannada MN", "Noto Sans Malayalam", "Malayalam MN", "Noto Sans Gurmukhi", "Gurmukhi MN", "Noto Sans Oriya", "Oriya MN", "Noto Nastaliq Urdu", "Geeza Pro", "Tahoma", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-devanagari: "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -204,6 +204,11 @@ html[data-dyslexia="on"] .uppercase {
   text-transform: none;
 }
 
+/* RTL / Urdu Script Readability */
+html[dir="rtl"] body {
+  line-height: 1.75;
+}
+
 /* Reduced Motion */
 html[data-motion="reduced"] *,
 html[data-motion="reduced"] *::before,
@@ -280,6 +285,11 @@ html[data-motion="reduced"] *::after {
   :focus-visible {
     outline: 2px solid var(--color-saffron-500);
     outline-offset: 3px;
+  }
+
+  #main-content:focus:not(:focus-visible),
+  #main-content h1[tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
   }
 }
 
@@ -533,7 +543,9 @@ html[data-motion="reduced"] *::after {
     border-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
   }
 
-  .filter-pill[aria-pressed="true"] {
+  .filter-pill[aria-pressed="true"],
+  .filter-pill[aria-selected="true"],
+  .filter-pill[aria-checked="true"] {
     background-color: var(--color-ink);
     color: var(--color-paper);
     border-color: transparent;
@@ -720,6 +732,10 @@ html[data-motion="reduced"] *::after {
     background-color: color-mix(in srgb, var(--color-ink) 8%, transparent);
   }
 
+  .nav-link:focus-visible {
+    outline-offset: 2px;
+  }
+
   .skip-link {
     position: fixed;
     top: 0.5rem;
@@ -736,8 +752,11 @@ html[data-motion="reduced"] *::after {
     transition: transform 0.15s;
   }
 
-  .skip-link:focus {
+  .skip-link:focus,
+  .skip-link:focus-visible {
     transform: translateY(0);
+    outline: 2px solid var(--color-saffron-500);
+    outline-offset: 2px;
   }
 
   .ledger {
@@ -856,6 +875,11 @@ html[data-motion="reduced"] *::after {
 
   .sarthi-board-btn:hover {
     background: rgba(255, 255, 255, 0.18);
+  }
+
+  .sarthi-board :focus-visible {
+    outline: 2px solid #f2c46b;
+    outline-offset: 2px;
   }
 
   .sarthi-board-body {

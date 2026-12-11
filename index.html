@@ -9,39 +9,9 @@
       content="Free, zero-login AI study companion for Class 8–12 students and skill learners across India. Ask Sarthi, watch curated video lessons, take quizzes, and build your study plan."
     />
     <meta name="theme-color" content="#f6f1e7" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400..800&family=Hind:wght@400;500;600;700&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Noto+Sans+Devanagari:wght@400..700&family=Teko:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <script>
-      (function () {
-        try {
-          var r = document.documentElement;
-          var raw = localStorage.getItem('swayam-preferences');
-          var p = raw ? JSON.parse(raw) : {};
-          var mode = p.themeMode === 'genz' || p.themeMode === 'millennial' ? p.themeMode : 'millennial';
-          r.dataset.mode = mode;
-          r.dataset.contrast = p.highContrast ? 'high' : 'normal';
-          r.dataset.dyslexia = p.dyslexiaFont ? 'on' : 'off';
-          var rm = p.reducedMotion;
-          if (rm === undefined && window.matchMedia) {
-            rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          }
-          r.dataset.motion = rm ? 'reduced' : 'full';
-          r.style.setProperty('--text-scale', String(p.textScale || 1));
-          if (p.language) {
-            r.lang = p.language;
-            r.dir = ['ur', 'ks', 'sd'].indexOf(p.language) >= 0 ? 'rtl' : 'ltr';
-          }
-          var m = document.querySelector('meta[name=theme-color]');
-          if (m) m.setAttribute('content', mode === 'genz' ? '#0d0f15' : '#f6f1e7');
-        } catch (e) {
-          document.documentElement.dataset.mode = 'millennial';
-        }
-      })();
-    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

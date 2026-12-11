@@ -1,5 +1,4 @@
 import type {
-  AiMode,
   BlackboardSolution,
   ChapterPack,
   ClassChapter,
@@ -12,12 +11,29 @@ import type {
   SkillModule,
   SkillPlan,
 } from '../types/app';
-import { buildStarterSkillPlan } from '../data/skills';
-import { getLanguageMeta } from './i18n';
-import { loadPreferences } from './storage';
-
-const GEMINI_REST_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_HISTORY_ITEM_LENGTH,
+  MAX_HISTORY_ITEMS,
+  MAX_IMAGE_BASE64_LENGTH,
+  MAX_QUESTION_LENGTH,
+  PromptValidationError,
+  type AiAction,
+  type AllowedImageMimeType,
+  buildPrompt,
+  isValidLanguageCode,
+} from '../../shared/prompts';
+import {
+  HELPLINES,
+  type HelplineInfo,
+  buildSupportMessage,
+  detectCrisis,
+  detectPayloadCrisis,
+} from '../../shared/safety';
+import { getAccessTokenForApi } from './auth';
+import { hasValidAiConsent } from './consent';
+import { t } from './i18n';
+import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
   '0': '⁰',
@@ -92,7 +108,7 @@ export function looksNumerical(question: string): boolean {
   );
 }
 
-function extractJsonObject<T>(raw: string): T | null {
+export function extractJsonObject<T>(raw: string): T | null {
   try {
     return JSON.parse(raw) as T;
   } catch {
@@ -184,123 +200,368 @@ export function cleanPack(raw: unknown): ChapterPack | null {
   return { notes, quiz };
 }
 
-interface CallGeminiArgs {
-  mode: AiMode;
-  action?: string;
-  systemPrompt: string;
-  userPrompt: string;
-  expectJson?: boolean;
-  image?: { mimeType: string; data: string };
+export type AiErrorCode =
+  | 'NO_KEY'
+  | 'AI_DISABLED'
+  | 'CONSENT_REQUIRED'
+  | 'RATE_LIMITED'
+  | 'NETWORK'
+  | 'TIMEOUT'
+  | 'UPSTREAM'
+  | 'BLOCKED'
+  | 'BAD_RESPONSE';
+
+export class AiError extends Error {
+  readonly code: AiErrorCode;
+  readonly status?: number;
+  readonly retryAfterSeconds?: number;
+
+  constructor(
+    code: AiErrorCode,
+    message: string,
+    options?: { status?: number; retryAfterSeconds?: number }
+  ) {
+    super(message);
+    this.name = 'AiError';
+    this.code = code;
+    this.status = options?.status;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
+  }
 }
 
-async function callGeminiDirect(apiKey: string, args: CallGeminiArgs): Promise<string> {
-  const parts: Array<Record<string, unknown>> = [{ text: args.userPrompt }];
-  if (args.image) {
-    parts.push({
-      inlineData: {
-        mimeType: args.image.mimeType,
-        data: args.image.data,
-      },
+export function isAiError(err: unknown): err is AiError {
+  return err instanceof AiError;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+export function getFriendlyAiErrorMessage(
+  errorOrCode: AiError | AiErrorCode,
+  retryAfterOverride?: number,
+  language: LanguageCode = 'en'
+): string {
+  const code = typeof errorOrCode === 'string' ? errorOrCode : errorOrCode.code;
+  const retryAfter =
+    retryAfterOverride ??
+    (typeof errorOrCode === 'string' ? undefined : errorOrCode.retryAfterSeconds);
+
+  switch (code) {
+    case 'NO_KEY':
+    case 'AI_DISABLED':
+      return t('ai.error.disabled', language);
+    case 'CONSENT_REQUIRED':
+      return t('ai.error.consent', language);
+    case 'RATE_LIMITED':
+      return retryAfter
+        ? t('ai.error.rateLimitedWait', language, { seconds: retryAfter })
+        : t('ai.error.rateLimited', language);
+    case 'NETWORK':
+      return t('ai.error.network', language);
+    case 'TIMEOUT':
+      return t('ai.error.timeout', language);
+    case 'UPSTREAM':
+      return t('ai.error.upstream', language);
+    case 'BLOCKED':
+      return t('ai.error.blocked', language);
+    case 'BAD_RESPONSE':
+      return typeof errorOrCode !== 'string' && errorOrCode.status === 400
+        ? errorOrCode.message
+        : t('ai.error.badResponse', language);
+  }
+}
+
+const AI_TIMEOUT_MS = 30_000;
+const AI_RETRY_BACKOFF_MS = 500;
+
+function parseRetryAfterSeconds(headerVal: string | null): number | undefined {
+  if (!headerVal) return undefined;
+  const num = Number(headerVal);
+  return Number.isFinite(num) && num > 0 ? Math.ceil(num) : undefined;
+}
+
+function mapServerErrorCode(rawCode: unknown, status: number): AiErrorCode {
+  switch (rawCode) {
+    case 'NO_KEY':
+      return 'NO_KEY';
+    case 'AI_DISABLED':
+      return 'AI_DISABLED';
+    case 'RATE_LIMITED':
+      return 'RATE_LIMITED';
+    case 'TIMEOUT':
+      return 'TIMEOUT';
+    case 'BLOCKED':
+      return 'BLOCKED';
+    case 'BAD_RESPONSE':
+    case 'INVALID_INPUT':
+    case 'PAYLOAD_TOO_LARGE':
+      return 'BAD_RESPONSE';
+    case 'UPSTREAM':
+      return 'UPSTREAM';
+    default:
+      if (status === 429) return 'RATE_LIMITED';
+      if (status === 408 || status === 504) return 'TIMEOUT';
+      if (status === 401 || status === 403) return 'NO_KEY';
+      if (status >= 400 && status < 500) return 'BAD_RESPONSE';
+      return 'UPSTREAM';
+  }
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Request cancelled.', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Request cancelled.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+interface GeminiEndpointResult {
+  text: string;
+  support?: boolean;
+  supportHint?: boolean;
+  helplines?: readonly HelplineInfo[];
+}
+
+function resolvePayloadLanguage(payload: unknown): LanguageCode {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const lang = (payload as { language?: unknown }).language;
+    if (isValidLanguageCode(lang)) return lang;
+  }
+  return 'en';
+}
+
+async function executeGeminiOnce(
+  action: AiAction,
+  payload: unknown,
+  attemptSignal: AbortSignal,
+  wasTimedOut: () => boolean
+): Promise<GeminiEndpointResult> {
+  try {
+    buildPrompt(action, payload);
+  } catch (err) {
+    const message =
+      err instanceof PromptValidationError ? err.message : 'Invalid AI request payload.';
+    throw new AiError('BAD_RESPONSE', message, { status: 400 });
+  }
+
+  if (!hasValidAiConsent()) {
+    throw new AiError('CONSENT_REQUIRED', getFriendlyAiErrorMessage('CONSENT_REQUIRED'), {
+      status: 403,
     });
   }
 
-  const generationConfig: Record<string, unknown> = {
-    temperature: args.expectJson ? 0.35 : 0.65,
-    maxOutputTokens: args.expectJson ? 4096 : 2048,
-  };
-  if (args.expectJson) {
-    generationConfig.responseMimeType = 'application/json';
+  const accessToken = await getAccessTokenForApi();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const response = await fetch(`${GEMINI_REST_URL}?key=${encodeURIComponent(apiKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: args.systemPrompt }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/gemini', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action, payload }),
+      signal: attemptSignal,
+    });
+  } catch (err) {
+    if (wasTimedOut()) {
+      throw new AiError('TIMEOUT', getFriendlyAiErrorMessage('TIMEOUT'));
+    }
+    if (isAbortError(err)) {
+      throw err;
+    }
+    throw new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+  }
 
-  const data = (await response.json().catch(() => null)) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    error?: { message?: string };
+  const json = (await res.json().catch(() => null)) as {
+    text?: string;
+    support?: boolean;
+    supportHint?: boolean;
+    helplines?: unknown;
+    error?: string;
+    code?: string;
   } | null;
 
-  if (!response.ok || !data) {
-    throw new Error(data?.error?.message ?? 'Gemini API request failed.');
+  if (!res.ok) {
+    const code = mapServerErrorCode(json?.code, res.status);
+    const retryAfter = parseRetryAfterSeconds(res.headers.get('retry-after'));
+    const safeMessage =
+      json?.error && typeof json.error === 'string'
+        ? json.error
+        : getFriendlyAiErrorMessage(code);
+    throw new AiError(code, safeMessage, {
+      status: res.status,
+      retryAfterSeconds: retryAfter,
+    });
   }
 
-  const text =
-    data.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? '')
-      .join('')
-      .trim() ?? '';
-  if (!text) throw new Error('Gemini returned an empty response.');
-  return text;
+  if (json?.support === true && typeof json.text === 'string' && json.text.trim()) {
+    return {
+      text: json.text,
+      support: true,
+      helplines: Array.isArray(json.helplines)
+        ? (json.helplines as readonly HelplineInfo[])
+        : HELPLINES,
+    };
+  }
+
+  if (!json || typeof json.text !== 'string' || !json.text.trim()) {
+    throw new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'), {
+      status: res.status,
+    });
+  }
+
+  return {
+    text: json.text,
+    ...(json.supportHint === true ? { supportHint: true } : {}),
+  };
+}
+
+async function requestGeminiDetailed(
+  action: AiAction,
+  payload: unknown,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<GeminiEndpointResult> {
+  const timeoutMs = options?.timeoutMs ?? AI_TIMEOUT_MS;
+  const userSignal = options?.signal;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (userSignal?.aborted) {
+      throw new DOMException('Request cancelled.', 'AbortError');
+    }
+
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, timeoutMs);
+
+    const onUserAbort = () => {
+      attemptController.abort();
+    };
+    userSignal?.addEventListener('abort', onUserAbort, { once: true });
+
+    try {
+      return await executeGeminiOnce(action, payload, attemptController.signal, () => timedOut);
+    } catch (err) {
+      if (isAbortError(err) && !timedOut) {
+        throw err;
+      }
+      if (userSignal?.aborted) {
+        throw new DOMException('Request cancelled.', 'AbortError');
+      }
+
+      const aiErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+
+      const isTransient5xx =
+        aiErr.status !== undefined &&
+        aiErr.status >= 500 &&
+        aiErr.code !== 'NO_KEY' &&
+        aiErr.code !== 'AI_DISABLED' &&
+        aiErr.code !== 'CONSENT_REQUIRED';
+      const shouldRetry =
+        attempt === 0 &&
+        (aiErr.code === 'NETWORK' || aiErr.code === 'TIMEOUT' || isTransient5xx);
+
+      if (!shouldRetry) {
+        throw aiErr;
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      userSignal?.removeEventListener('abort', onUserAbort);
+    }
+
+    await sleepWithSignal(AI_RETRY_BACKOFF_MS, userSignal);
+  }
+
+  throw new AiError('UPSTREAM', getFriendlyAiErrorMessage('UPSTREAM'));
 }
 
 /**
- * Resolves AI calls in order:
- * 1. User-entered local Gemini key in Settings (if set)
- * 2. Serverless /api/gemini (uses GEMINI_API_KEY on Vercel)
- * 3. Optional VITE_GEMINI_API_KEY in local dev
- * Returns null if no key is configured so callers smoothly use deterministic fallbacks.
+ * Calls server `/api/gemini` with a 30s AbortController timeout and at most ONE retry
+ * for NETWORK, TIMEOUT, or transient 5xx responses (never retries 4xx, 429, NO_KEY, or AI_DISABLED).
  */
-async function callGeminiOrNull(args: CallGeminiArgs): Promise<string | null> {
-  const prefs = loadPreferences();
-  const userKey = prefs.geminiApiKeyOptional?.trim();
-
-  if (userKey) {
-    try {
-      return await callGeminiDirect(userKey, args);
-    } catch {
-      // Fall through to server / fallback
-    }
-  }
-
-  try {
-    const res = await fetch('/api/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: args.mode,
-        action: args.action,
-        systemPrompt: args.systemPrompt,
-        userPrompt: args.userPrompt,
-        expectJson: args.expectJson,
-        image: args.image,
-      }),
-    });
-    if (res.ok) {
-      const json = (await res.json().catch(() => null)) as { text?: string } | null;
-      if (json?.text) return json.text;
-    }
-  } catch {
-    // /api/gemini unavailable in static/dev without Vercel CLI
-  }
-
-  const envKey = (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim();
-  if (envKey) {
-    try {
-      return await callGeminiDirect(envKey, args);
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
+export async function callGemini(
+  action: AiAction,
+  payload: unknown,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<string> {
+  const res = await requestGeminiDetailed(action, payload, options);
+  return res.text;
 }
 
-let cachedServerConfigured: boolean | null = null;
+async function tryCallGemini(
+  action: AiAction,
+  payload: unknown,
+  signal?: AbortSignal
+): Promise<{
+  text: string | null;
+  support?: boolean;
+  supportHint?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  const localCrisis = detectPayloadCrisis(action, payload);
+  if (localCrisis === 'high') {
+    return {
+      text: buildSupportMessage(resolvePayloadLanguage(payload)),
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerateHint = localCrisis === 'moderate';
+
+  try {
+    const result = await requestGeminiDetailed(action, payload, { signal });
+    return {
+      text: result.text,
+      support: result.support,
+      supportHint: Boolean(result.supportHint) || hasModerateHint,
+      helplines: result.helplines,
+    };
+  } catch (err) {
+    if (isAbortError(err) || signal?.aborted) {
+      return { text: null, cancelled: true };
+    }
+    if (isAiError(err)) {
+      return {
+        text: null,
+        error: err,
+        ...(hasModerateHint ? { supportHint: true } : {}),
+      };
+    }
+    return {
+      text: null,
+      error: new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK')),
+      ...(hasModerateHint ? { supportHint: true } : {}),
+    };
+  }
+}
+
+let cachedServerAvailable: boolean | null = null;
 let serverCheckPromise: Promise<boolean> | null = null;
 
 /**
- * Checks GET /api/gemini to detect whether server-side GEMINI_API_KEY is active.
+ * Checks GET /api/gemini to detect whether live AI is enabled and configured on the server.
  */
-export async function checkServerGeminiConfigured(force = false): Promise<boolean> {
-  if (!force && cachedServerConfigured !== null) {
-    return cachedServerConfigured;
+export async function checkServerAiAvailable(force = false): Promise<boolean> {
+  if (!force && cachedServerAvailable !== null) {
+    return cachedServerAvailable;
   }
   if (!force && serverCheckPromise) {
     return serverCheckPromise;
@@ -309,23 +570,21 @@ export async function checkServerGeminiConfigured(force = false): Promise<boolea
   serverCheckPromise = fetch('/api/gemini', { method: 'GET' })
     .then(async (res) => {
       if (!res.ok) return false;
-      const json = (await res.json().catch(() => null)) as { configured?: boolean } | null;
-      return Boolean(json?.configured);
+      const json = (await res.json().catch(() => null)) as { available?: boolean } | null;
+      return Boolean(json?.available);
     })
     .catch(() => false)
-    .then((configured) => {
-      cachedServerConfigured = configured;
+    .then((available) => {
+      cachedServerAvailable = available;
       serverCheckPromise = null;
-      return configured;
+      return available;
     });
 
   return serverCheckPromise;
 }
 
-export function hasConfiguredAiKey(): boolean {
-  const prefs = loadPreferences();
-  const envKey = (import.meta as unknown as { env?: { VITE_GEMINI_API_KEY?: string } }).env?.VITE_GEMINI_API_KEY?.trim();
-  return Boolean(prefs.geminiApiKeyOptional?.trim() || envKey || cachedServerConfigured);
+export function isLiveAiAvailable(): boolean {
+  return Boolean(cachedServerAvailable);
 }
 
 // ==================== 1. CHAT MODE (Ask Sarthi) ====================
@@ -334,83 +593,22 @@ export interface ChatResponse {
   text: string;
   board?: BlackboardSolution;
   usedFallback: boolean;
+  support?: boolean;
+  supportHint?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
 }
 
-function buildFallbackChat(question: string, lang: LanguageCode): ChatResponse {
-  const q = question.trim().toLowerCase();
-  const isHindi = lang === 'hi';
+function buildAiUnavailableMessage(lang: LanguageCode, context?: string): string {
+  return context
+    ? t('ai.unavailableWithContext', lang, { context })
+    : t('ai.unavailableMessage', lang);
+}
 
-  if (looksNumerical(question)) {
-    const nums = question.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-    if (q.includes('speed') || q.includes('distance') || q.includes('time') || q.includes('km') || q.includes('m/s')) {
-      const d = nums[0] ?? 120;
-      const t = nums[1] && nums[1] !== 0 ? nums[1] : 2;
-      const v = Number((d / t).toFixed(2));
-      return {
-        text: isHindi
-          ? `यहाँ दूरी और समय के आधार पर चॉकबोर्ड पर हल दिखाया गया है:`
-          : `Here is the step-by-step solution on the chalkboard:`,
-        board: {
-          given: [`Distance = ${d}`, `Time = ${t}`],
-          formula: 'Speed = Distance ÷ Time',
-          steps: [
-            { board: `Speed = ${d} ÷ ${t}`, say: `Divide distance ${d} by time ${t}.` },
-            { board: `Speed = ${v} units`, say: `That gives ${v}.` },
-          ],
-          answer: `${v} units`,
-          tip: 'Check units (km/h vs m/s) before writing the final answer in exams.',
-        },
-        usedFallback: true,
-      };
-    }
-
-    if (nums.length >= 2) {
-      const sum = nums[0] + nums[1];
-      return {
-        text: isHindi
-          ? `संख्यात्मक प्रश्न के लिए चरणबद्ध हल:`
-          : `Here is a structured chalkboard breakdown for your question:`,
-        board: {
-          given: nums.map((n, i) => `Value ${i + 1} = ${n}`),
-          formula: 'Identify the formula from the chapter, substitute given values, and keep units consistent.',
-          steps: [
-            { board: `Given values: ${nums.join(', ')}`, say: `Write down the known numbers first: ${nums.join(' and ')}.` },
-            { board: `Example check: ${nums[0]} + ${nums[1]} = ${sum}`, say: `Substitute carefully and verify units.` },
-          ],
-          answer: `Verify with your chapter formula (add your Gemini API key in Settings for custom live solving)`,
-          tip: 'Always write Given, Formula, Substitution, and Answer with units for full board marks.',
-        },
-        usedFallback: true,
-      };
-    }
-  }
-
-  if (q.includes('photosynthesis') || q.includes('प्रकाश संश्लेषण')) {
-    return {
-      text: isHindi
-        ? `**प्रकाश संश्लेषण (Photosynthesis)** वह प्रक्रिया है जिससे हरे पौधे सूर्य के प्रकाश और क्लोरोफिल की मदद से CO₂ और पानी को ग्लूकोज (भोजन) और ऑक्सीजन में बदलते हैं।\n\nसमीकरण: 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂`
-        : `**Photosynthesis** is the process by which green plants use sunlight and chlorophyll to convert carbon dioxide (CO₂) and water (H₂O) into glucose and oxygen.\n\n**Equation:** 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂\n\n**Key takeaway:** Light reactions happen in the thylakoids, while the Calvin cycle forms glucose in the stroma.`,
-      usedFallback: true,
-    };
-  }
-
-  if (q.includes('ohm') || q.includes('ओम')) {
-    return {
-      text: isHindi
-        ? `**ओम का नियम (Ohm's Law):** स्थिर तापमान पर किसी चालक में प्रवाहित धारा (I) उसके सिरों के बीच के विभवांतर (V) के समानुपाती होती है।\n\nसूत्र: V = I × R (यहाँ R प्रतिरोध है, मात्रक Ω)।`
-        : `**Ohm's Law** states that at constant temperature, the current (I) flowing through a conductor is directly proportional to the potential difference (V) across its ends.\n\n**Formula:** V = I × R\n- V = Voltage (Volts)\n- I = Current (Amperes)\n- R = Resistance (Ohms, Ω)`,
-      usedFallback: true,
-    };
-  }
-
+function buildFallbackChat(lang: LanguageCode): ChatResponse {
   return {
-    text: isHindi
-      ? `अच्छा सवाल है! अभी आप **लोकल ऑफ़लाइन गाइड मोड** में हैं (लाइव AI के लिए Settings में अपना मुफ़्त Gemini API Key जोड़ें या सर्वर पर ` +
-        '`GEMINI_API_KEY`' +
-        ` सेट करें)।\n\nआपके सवाल **"${question}"** को समझने का सबसे आसान तरीका:\n1. मुख्य शब्द या सूत्र को पहचानें\n2. इसे अपनी कक्षा 8–12 के अध्याय या किसी कौशल से जोड़ें\n3. 2 अभ्यास प्रश्न तुरंत हल करके देखें।`
-      : `Great question! Here is a quick study breakdown for **"${question}"**:\n\n1. **Core Concept:** Break the topic into definition, key rule/formula, and one real-world example from daily life in India.\n2. **Quick Practice:** Write the main idea in 2 lines in your own words, then solve one problem.\n3. **Live AI Mode:** Add a free Gemini API key in **Settings** (or configure ` +
-        '`GEMINI_API_KEY`' +
-        ` on Vercel) to unlock full interactive Gemini 3.5 Flash Lite explanations in ${getLanguageMeta(lang).label}.`,
+    text: buildAiUnavailableMessage(lang),
     usedFallback: true,
   };
 }
@@ -419,51 +617,109 @@ export async function askSarthiChat(params: {
   question: string;
   language: LanguageCode;
   history?: SarthiChatMessage[];
+  signal?: AbortSignal;
 }): Promise<ChatResponse> {
-  const langName = getLanguageMeta(params.language).label;
-  const recentHistory = (params.history ?? [])
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'Student' : 'Sarthi'}: ${m.text}`)
-    .join('\n');
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
+    return {
+      text: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
+
+  const sanitizedHistory = (params.history ?? [])
+    .slice(-Math.min(6, MAX_HISTORY_ITEMS))
+    .map((m) => ({
+      role: m.role,
+      text: m.text.slice(0, MAX_HISTORY_ITEM_LENGTH),
+    }));
 
   const wantBoard = looksNumerical(params.question);
+  let lastError: AiError | undefined;
 
   if (wantBoard) {
-    const rawBoard = await callGeminiOrNull({
-      mode: 'chat',
-      action: 'board',
-      expectJson: true,
-      systemPrompt: `You are Sarthi, an Indian school & skill tutor. Solve numerical/step-by-step questions clearly in ${langName}. Use Unicode symbols (×, ÷, √, ², π, °) and NEVER raw LaTeX. Return ONLY valid JSON with shape: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`,
-      userPrompt: `${recentHistory ? `Recent context:\n${recentHistory}\n\n` : ''}Question: ${params.question}`,
-    });
+    const boardRes = await tryCallGemini(
+      'chat-board',
+      {
+        question: params.question,
+        language: params.language,
+        history: sanitizedHistory,
+      },
+      params.signal
+    );
 
-    if (rawBoard) {
-      const parsed = cleanBoard(extractJsonObject(rawBoard));
+    if (boardRes.cancelled) {
+      return { text: '', usedFallback: true, cancelled: true };
+    }
+
+    if (boardRes.support && boardRes.text) {
+      return {
+        text: boardRes.text,
+        usedFallback: false,
+        support: true,
+        helplines: boardRes.helplines ?? HELPLINES,
+      };
+    }
+
+    if (boardRes.text) {
+      const parsed = cleanBoard(extractJsonObject(boardRes.text));
       if (parsed) {
         return {
-          text:
-            params.language === 'hi'
-              ? 'चॉकबोर्ड पर चरणबद्ध हल देखें:'
-              : 'Here is the step-by-step solution on the chalkboard:',
+          text: t('ai.chalkboardIntro', params.language),
           board: parsed,
           usedFallback: false,
+          ...(hasModerate || boardRes.supportHint ? { supportHint: true } : {}),
         };
       }
+      lastError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
+    } else if (boardRes.error) {
+      return {
+        ...buildFallbackChat(params.language),
+        error: boardRes.error,
+        ...(hasModerate || boardRes.supportHint ? { supportHint: true } : {}),
+      };
     }
   }
 
-  const rawText = await callGeminiOrNull({
-    mode: 'chat',
-    action: 'ask',
-    systemPrompt: `You are Sarthi, a warm, encouraging AI study companion on स्वYAM for Indian learners (Classes 8–12 and vocational/tech skills). Reply in ${langName}. Use clear headings or short bullet points, plain Unicode math (never raw LaTeX), and one practical tip.`,
-    userPrompt: `${recentHistory ? `Recent chat:\n${recentHistory}\n\n` : ''}Question: ${params.question}`,
-  });
+  const textRes = await tryCallGemini(
+    'chat',
+    {
+      question: params.question,
+      language: params.language,
+      history: sanitizedHistory,
+    },
+    params.signal
+  );
 
-  if (rawText) {
-    return { text: plainMaths(rawText), usedFallback: false };
+  if (textRes.cancelled) {
+    return { text: '', usedFallback: true, cancelled: true };
   }
 
-  return buildFallbackChat(params.question, params.language);
+  if (textRes.support && textRes.text) {
+    return {
+      text: textRes.text,
+      usedFallback: false,
+      support: true,
+      helplines: textRes.helplines ?? HELPLINES,
+    };
+  }
+
+  if (textRes.text) {
+    return {
+      text: plainMaths(textRes.text),
+      usedFallback: false,
+      ...(hasModerate || textRes.supportHint ? { supportHint: true } : {}),
+    };
+  }
+
+  return {
+    ...buildFallbackChat(params.language),
+    error: textRes.error ?? lastError,
+    ...(hasModerate || textRes.supportHint ? { supportHint: true } : {}),
+  };
 }
 
 // ==================== 2. TUTOR MODE (Class 8–12 + Blackboard + Chapter Pack) ====================
@@ -471,174 +727,191 @@ export async function askSarthiChat(params: {
 export async function askClassTutor(params: {
   level: ClassLevel;
   chapter?: ClassChapter;
+  chapterPack?: ChapterPack | null;
   question: string;
   language: LanguageCode;
   forceBoard?: boolean;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
-}): Promise<{ answer?: string; board?: BlackboardSolution; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
+  signal?: AbortSignal;
+}): Promise<{
+  answer?: string;
+  board?: BlackboardSolution;
+  usedFallback: boolean;
+  support?: boolean;
+  supportHint?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
+    return {
+      answer: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
+
   const useBoard = params.forceBoard ?? looksNumerical(params.question);
   const contextLabel = params.chapter
     ? `Class ${params.level} ${params.chapter.subject} — Chapter ${params.chapter.number}: ${params.chapter.title}`
-    : `Class ${params.level} NCERT curriculum`;
+    : `Class ${params.level} curriculum`;
+  const chapterPayload = params.chapter
+    ? {
+        number: params.chapter.number,
+        subject: params.chapter.subject,
+        title: params.chapter.title,
+        ...(params.chapter.youtubeTitle
+          ? { youtubeTitle: params.chapter.youtubeTitle.slice(0, 250) }
+          : {}),
+      }
+    : undefined;
+  const effectivePack =
+    params.chapterPack ?? (params.chapter ? loadCachedChapterPack(params.chapter.id) : null);
+  const chapterPackPayload =
+    effectivePack?.notes && effectivePack.notes.length > 0
+      ? {
+          notes: effectivePack.notes.slice(0, 6).map((section) => ({
+            heading: section.heading.slice(0, 200),
+            points: section.points.slice(0, 8).map((pt) => pt.slice(0, 400)),
+          })),
+        }
+      : undefined;
 
   if (useBoard) {
-    const raw = await callGeminiOrNull({
-      mode: 'tutor',
-      action: 'board',
-      expectJson: true,
-      systemPrompt: `You are Sarthi, teaching ${contextLabel} in ${langName}. Solve the problem step-by-step for a chalkboard animation. Use plain Unicode symbols (×, ÷, √, ², π, °) — NO LaTeX backslashes. Output ONLY JSON: {"given": string[], "formula": string, "steps": [{"board": string, "say": string}], "answer": string, "tip": string}.`,
-      userPrompt: params.question,
-    });
+    const res = await tryCallGemini(
+      'class-tutor-board',
+      {
+        level: params.level,
+        chapter: chapterPayload,
+        chapterPack: chapterPackPayload,
+        question: params.question,
+        language: params.language,
+      },
+      params.signal
+    );
 
-    if (raw) {
-      const board = cleanBoard(extractJsonObject(raw));
-      if (board) return { board, usedFallback: false };
+    if (res.cancelled) {
+      return { usedFallback: true, cancelled: true };
     }
 
-    const fb = buildFallbackChat(params.question, params.language);
+    if (res.support && res.text) {
+      return {
+        answer: res.text,
+        usedFallback: false,
+        support: true,
+        helplines: res.helplines ?? HELPLINES,
+      };
+    }
+
+    let parseError: AiError | undefined;
+    if (res.text) {
+      const board = cleanBoard(extractJsonObject(res.text));
+      if (board) {
+        return {
+          board,
+          usedFallback: false,
+          ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+        };
+      }
+      parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
+    }
+
     return {
-      board: fb.board ?? {
-        given: [`Topic: ${contextLabel}`],
-        formula: 'Apply the chapter concept step by step',
-        steps: [
-          {
-            board: `1. Identify what is asked in "${params.question.slice(0, 60)}"`,
-            say: 'First read the question carefully and list the known values.',
-          },
-          {
-            board: '2. Write the standard NCERT formula and substitute values',
-            say: 'Substitute with consistent SI units.',
-          },
-          {
-            board: '3. Simplify carefully and box the final unit',
-            say: 'Double-check calculations before boxing your answer.',
-          },
-        ],
-        answer: 'Check your substitution (add Gemini API key in Settings for live solving)',
-        tip: 'In board exams, step marks are awarded for Given + Formula even if arithmetic slips.',
-      },
+      answer: buildAiUnavailableMessage(params.language, contextLabel),
       usedFallback: true,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+      error: res.error ?? parseError,
     };
   }
 
-  const historyStr = (params.history ?? [])
-    .slice(-4)
-    .map((h) => `${h.role}: ${h.text}`)
-    .join('\n');
+  const sanitizedHistory = (params.history ?? [])
+    .slice(-Math.min(4, MAX_HISTORY_ITEMS))
+    .map((h) => ({
+      role: h.role,
+      text: h.text.slice(0, MAX_HISTORY_ITEM_LENGTH),
+    }));
 
-  const raw = await callGeminiOrNull({
-    mode: 'tutor',
-    action: 'ask',
-    systemPrompt: `You are Sarthi, an expert Indian NCERT tutor for ${contextLabel}. Explain simply in ${langName} using everyday Indian examples and plain Unicode math (no LaTeX). Keep it concise and student-friendly.`,
-    userPrompt: `${historyStr ? `${historyStr}\n\n` : ''}Student asks: ${params.question}`,
-  });
+  const res = await tryCallGemini(
+    'class-tutor-text',
+    {
+      level: params.level,
+      chapter: chapterPayload,
+      chapterPack: chapterPackPayload,
+      question: params.question,
+      language: params.language,
+      history: sanitizedHistory,
+    },
+    params.signal
+  );
 
-  if (raw) {
-    return { answer: plainMaths(raw), usedFallback: false };
+  if (res.cancelled) {
+    return { usedFallback: true, cancelled: true };
   }
 
-  const fb = buildFallbackChat(params.question, params.language);
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
+  }
+
+  if (res.text) {
+    return {
+      answer: plainMaths(res.text),
+      usedFallback: false,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    };
+  }
+
   return {
-    answer: `${fb.text}\n\n*(Context: ${contextLabel})*`,
+    answer: buildAiUnavailableMessage(params.language, contextLabel),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    error: res.error,
   };
 }
 
 export async function generateChapterPack(params: {
   chapter: ClassChapter;
   language: LanguageCode;
-}): Promise<{ pack: ChapterPack; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'tutor',
-    action: 'pack',
-    expectJson: true,
-    systemPrompt: `Create an NCERT study pack for Class ${params.chapter.level} ${params.chapter.subject}, Chapter "${params.chapter.title}" in ${langName}. Use plain Unicode math only. Return ONLY valid JSON with shape: {"notes": [{"heading": string, "points": string[]}], "quiz": [{"question": string, "options": [string, string, string, string], "correctIndex": 0|1|2|3, "explanation": string}]}. Provide 3 note sections and 5 distinct MCQ questions.`,
-    userPrompt: `Generate concise revision notes and 5 exam-style MCQs for "${params.chapter.title}".`,
-  });
+  signal?: AbortSignal;
+}): Promise<{
+  pack: ChapterPack | null;
+  usedFallback: boolean;
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  const res = await tryCallGemini(
+    'chapter-pack',
+    {
+      chapter: {
+        level: params.chapter.level,
+        subject: params.chapter.subject,
+        title: params.chapter.title,
+        number: params.chapter.number,
+      },
+      language: params.language,
+    },
+    params.signal
+  );
 
-  if (raw) {
-    const cleaned = cleanPack(extractJsonObject(raw));
+  let parseError: AiError | undefined;
+  if (res.text) {
+    const cleaned = cleanPack(extractJsonObject(res.text));
     if (cleaned) return { pack: cleaned, usedFallback: false };
+    parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
   }
 
-  // Deterministic high-quality fallback pack tailored to chapter metadata
-  const title = params.chapter.title;
-  const subject = params.chapter.subject;
-  const level = params.chapter.level;
   return {
-    pack: {
-      notes: [
-        {
-          heading: `Core Overview — ${title}`,
-          points: [
-            `Chapter ${params.chapter.number} of Class ${level} ${subject} focuses on foundational concepts and real-world applications of ${title}.`,
-            'Highlight key definitions, laws/theorems, and standard units while revising.',
-            'Practice drawing labelled diagrams or writing step-by-step derivations.',
-          ],
-        },
-        {
-          heading: 'Exam & Concept Checklist',
-          points: [
-            `Learn the primary principles and vocabulary used in ${title}.`,
-            'Solve NCERT in-text examples before attempting exercise numericals or long answers.',
-            'Review common mistakes in your Mistakes Notebook after completing the quiz.',
-          ],
-        },
-      ],
-      quiz: [
-        {
-          question: `What is the best first step when studying "${title}" in Class ${level} ${subject}?`,
-          options: [
-            'Memorize answers without reading concepts',
-            'Understand key definitions, laws, and solved examples first',
-            'Skip diagrams and units completely',
-            'Study only the last page summary',
-          ],
-          correctIndex: 1,
-          explanation:
-            'Understanding core definitions and solved NCERT examples builds conceptual clarity before attempting exercises.',
-        },
-        {
-          question: `In Class ${level} ${subject} exams, which habit prevents losing easy marks in "${title}"?`,
-          options: [
-            'Writing final numbers without units or steps',
-            'Using rough guesses instead of formulas',
-            'Writing given data, formula/reason, steps, and final unit clearly',
-            'Skipping verification of your answer',
-          ],
-          correctIndex: 2,
-          explanation:
-            'Board marking schemes award step marks for Given, Formula/Principle, Substitution, and Final Answer with units.',
-        },
-        {
-          question: `How should you revise "${title}" for long-term retention?`,
-          options: [
-            'Active recall with short quizzes and reviewing mistakes',
-            'Reading passively once before sleep',
-            'Ignoring wrong answers',
-            'Copying notes word-for-word without understanding',
-          ],
-          correctIndex: 0,
-          explanation:
-            'Active recall through MCQs and reviewing mistakes strengthens memory much better than passive reading.',
-        },
-        {
-          question: `When solving a problem from "${title}", what should you check at the very end?`,
-          options: [
-            'Only handwriting speed',
-            'Whether the units, sign, and magnitude make physical/logical sense',
-            'Nothing once a number appears',
-            'Erase the formula step',
-          ],
-          correctIndex: 1,
-          explanation:
-            'Checking units, signs, and reasonableness catches calculation errors immediately.',
-        },
-      ],
-    },
+    pack: null,
     usedFallback: true,
+    error: res.cancelled ? undefined : (res.error ?? parseError),
+    cancelled: res.cancelled,
   };
 }
 
@@ -649,37 +922,128 @@ export interface MarksheetExtractionResult {
   stream?: string;
   marks: CoachSubjectMark[];
   usedFallback: boolean;
+  error?: AiError;
+  cancelled?: boolean;
 }
 
-export async function extractMarksheetFromImage(
-  file: File
-): Promise<MarksheetExtractionResult> {
-  const base64 = await new Promise<string>((resolve, reject) => {
+const MAX_UPLOAD_IMAGE_DIMENSION = 1600;
+
+function normalizeImageMime(rawType: string): AllowedImageMimeType | null {
+  const lower = rawType.trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  if ((ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(lower)) {
+    return lower as AllowedImageMimeType;
+  }
+  return null;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      resolve(result.split(',')[1] ?? '');
-    };
+    reader.onload = () => resolve(String(reader.result ?? ''));
     reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'));
     reader.readAsDataURL(file);
   });
+}
 
-  const raw = await callGeminiOrNull({
-    mode: 'coach',
-    action: 'extract',
-    expectJson: true,
-    image: { mimeType: file.type || 'image/jpeg', data: base64 },
-    systemPrompt:
-      'Extract student marks from the uploaded Indian school/college marksheet image. Return ONLY JSON: {"level": string, "stream": string, "marks": [{"subject": string, "scored": number, "max": number}]}.',
-    userPrompt: 'Read every subject name, scored marks, and maximum marks from this marksheet.',
-  });
+export async function prepareImageForAi(
+  file: File
+): Promise<{ mimeType: AllowedImageMimeType; data: string }> {
+  const mimeType = normalizeImageMime(file.type);
+  if (!mimeType) {
+    throw new Error('Unsupported image format. Please upload a JPEG, PNG, or WebP photo.');
+  }
 
-  if (raw) {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    const dataUrl = await readFileAsDataUrl(file);
+    const data = dataUrl.split(',')[1] ?? '';
+    if (!data || data.length > MAX_IMAGE_BASE64_LENGTH) {
+      throw new Error('Image is too large. Please upload a smaller photo.');
+    }
+    return { mimeType, data };
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode the selected image.'));
+      el.src = objectUrl;
+    });
+
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      throw new Error('Selected image has invalid dimensions.');
+    }
+
+    // Always re-encode through an offscreen canvas (never upload raw bytes directly)
+    // so camera EXIF, device model, and GPS tags are stripped cleanly before upload.
+    const scale = Math.min(1, MAX_UPLOAD_IMAGE_DIMENSION / Math.max(width, height));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser canvas is unavailable for image resizing.');
+    }
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const data = dataUrl.split(',')[1] ?? '';
+      if (data && data.length <= MAX_IMAGE_BASE64_LENGTH) {
+        return { mimeType: 'image/jpeg', data };
+      }
+    }
+
+    throw new Error('Image remains too large after resizing. Please try a cropped photo.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function extractMarksheetFromImage(
+  file: File,
+  options?: { signal?: AbortSignal }
+): Promise<MarksheetExtractionResult> {
+  let image: { mimeType: AllowedImageMimeType; data: string };
+  try {
+    image = await prepareImageForAi(file);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Could not read that image. Please try another photo.';
+    return {
+      marks: [],
+      usedFallback: true,
+      error: new AiError('BAD_RESPONSE', msg, { status: 400 }),
+    };
+  }
+
+  if (options?.signal?.aborted) {
+    return { marks: [], usedFallback: true, cancelled: true };
+  }
+
+  const res = await tryCallGemini('marksheet', { image }, options?.signal);
+
+  if (res.cancelled) {
+    return { marks: [], usedFallback: true, cancelled: true };
+  }
+
+  let parseError: AiError | undefined;
+  if (res.text) {
     const parsed = extractJsonObject<{
       level?: string;
       stream?: string;
       marks?: Array<{ subject?: string; scored?: number; max?: number }>;
-    }>(raw);
+    }>(res.text);
     if (parsed?.marks && Array.isArray(parsed.marks) && parsed.marks.length > 0) {
       const cleanedMarks = parsed.marks
         .map((m) => ({
@@ -697,22 +1061,92 @@ export async function extractMarksheetFromImage(
         };
       }
     }
+    parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
   }
 
   return {
-    level: 'Class 10',
-    stream: 'General',
-    marks: [
-      { subject: 'Mathematics', scored: 74, max: 100 },
-      { subject: 'Science', scored: 78, max: 100 },
-      { subject: 'English', scored: 82, max: 100 },
-      { subject: 'Social Science', scored: 69, max: 100 },
-    ],
+    marks: [],
     usedFallback: true,
+    error: res.error ?? parseError,
   };
 }
 
-function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
+export interface PhotoDoubtExtractionResult {
+  question: string;
+  usedFallback: boolean;
+  error?: AiError;
+  cancelled?: boolean;
+}
+
+export async function extractDoubtFromPhoto(
+  file: File,
+  options?: { language?: LanguageCode; signal?: AbortSignal }
+): Promise<PhotoDoubtExtractionResult> {
+  let image: { mimeType: AllowedImageMimeType; data: string };
+  try {
+    image = await prepareImageForAi(file);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Could not read that image. Please try another photo.';
+    return {
+      question: '',
+      usedFallback: true,
+      error: new AiError('BAD_RESPONSE', msg, { status: 400 }),
+    };
+  }
+
+  if (options?.signal?.aborted) {
+    return { question: '', usedFallback: true, cancelled: true };
+  }
+
+  const res = await tryCallGemini(
+    'photo-doubt',
+    {
+      image,
+      language: options?.language ?? 'en',
+    },
+    options?.signal
+  );
+
+  if (res.cancelled) {
+    return { question: '', usedFallback: true, cancelled: true };
+  }
+
+  let parseError: AiError | undefined;
+  if (res.text) {
+    const parsed = extractJsonObject<{ question?: unknown }>(res.text);
+    if (parsed && typeof parsed.question === 'string') {
+      const cleaned = plainMaths(parsed.question).slice(0, MAX_QUESTION_LENGTH).trim();
+      if (cleaned.length > 0) {
+        return {
+          question: cleaned,
+          usedFallback: false,
+        };
+      }
+      parseError = new AiError(
+        'BAD_RESPONSE',
+        'Could not find a readable question in this photo. Try a clearer crop or type it below.'
+      );
+    } else if (!res.text.trim().startsWith('{')) {
+      const cleanedText = plainMaths(res.text).slice(0, MAX_QUESTION_LENGTH).trim();
+      if (cleanedText.length > 0) {
+        return {
+          question: cleanedText,
+          usedFallback: false,
+        };
+      }
+    }
+    parseError ??= new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
+  }
+
+  return {
+    question: '',
+    usedFallback: true,
+    error: res.error ?? parseError,
+  };
+}
+
+export function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
   const validMarks = profile.marks.filter((m) => m.subject.trim() && m.max > 0);
   const subjects = validMarks.map((m) => {
     const percent = Math.round((m.scored / m.max) * 100);
@@ -756,6 +1190,7 @@ function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
 
   return {
     generatedAt: new Date().toISOString(),
+    isOfflineTemplate: true,
     snapshot: {
       overallPercent,
       summary: `Balanced ${profile.level || 'learning'} plan built around your ${subjects.length || 'selected'} subjects${profile.goal ? ` and goal: ${profile.goal}` : ''}. Everything stays private on your device.`,
@@ -866,35 +1301,63 @@ function buildFallbackCoachPlan(profile: CoachProfile): CoachPlan {
   };
 }
 
-export async function buildCoachPlan(profile: CoachProfile): Promise<{
+export async function buildCoachPlan(
+  profile: CoachProfile,
+  options?: { signal?: AbortSignal }
+): Promise<{
   plan: CoachPlan;
   usedFallback: boolean;
+  support?: boolean;
+  supportHint?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
 }> {
-  const langName = getLanguageMeta(profile.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'coach',
-    action: 'plan',
-    expectJson: true,
-    systemPrompt: `You are an encouraging Indian academic & career coach on स्वYAM. Respond in ${langName}. Return ONLY valid JSON matching this exact structure:
-{
-  "generatedAt": ISO string,
-  "snapshot": {"overallPercent": number|null, "summary": string},
-  "strengths": string[],
-  "focusAreas": [{"subject": string, "why": string, "firstStep": string}],
-  "nextActions": string[],
-  "encouragement": string,
-  "timeManagement": string[],
-  "subjects": [{"subject": string, "scored": number, "max": number, "percent": number, "band": "strong"|"steady"|"focus", "note": string}],
-  "weeklySchedule": [{"day": string, "focus": string, "task": string, "minutes": number}],
-  "quizzes": [{"question": string, "options": [string,string,string,string], "correctIndex": 0|1|2|3, "explanation": string}],
-  "recommendedCourses": [{"title": string, "reason": string, "courseSlug": string, "isFree": boolean}],
-  "careerPaths": [{"title": string, "fitReason": string, "nextStep": string, "horizon": string}]
-}`,
-    userPrompt: JSON.stringify(profile),
-  });
+  const coachPayload = {
+    ...profile,
+    level: profile.level.slice(0, 80),
+    stream: profile.stream?.slice(0, 120),
+    marks: profile.marks.slice(0, 30).map((m) => ({
+      subject: m.subject.slice(0, 100),
+      scored: m.scored,
+      max: m.max,
+    })),
+    interests: profile.interests.slice(0, 25).map((s) => s.slice(0, 150)),
+    goal: profile.goal.slice(0, 500),
+    city: profile.city.slice(0, 100),
+  };
+  const localCrisis = detectPayloadCrisis('coach-plan', coachPayload);
+  if (localCrisis === 'high') {
+    return {
+      plan: buildFallbackCoachPlan(profile),
+      usedFallback: true,
+      support: true,
+      supportText: buildSupportMessage(profile.language),
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
 
-  if (raw) {
-    const parsed = extractJsonObject<CoachPlan>(raw);
+  const res = await tryCallGemini('coach-plan', coachPayload, options?.signal);
+
+  if (res.cancelled) {
+    return { plan: buildFallbackCoachPlan(profile), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: buildFallbackCoachPlan(profile),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
+  }
+
+  let parseError: AiError | undefined;
+  if (res.text) {
+    const parsed = extractJsonObject<CoachPlan>(res.text);
     if (
       parsed &&
       parsed.snapshot &&
@@ -905,14 +1368,22 @@ export async function buildCoachPlan(profile: CoachProfile): Promise<{
       return {
         plan: {
           ...parsed,
+          isOfflineTemplate: false,
           generatedAt: parsed.generatedAt || new Date().toISOString(),
         },
         usedFallback: false,
+        ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
       };
     }
+    parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
   }
 
-  return { plan: buildFallbackCoachPlan(profile), usedFallback: true };
+  return {
+    plan: buildFallbackCoachPlan(profile),
+    usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    error: res.error ?? parseError,
+  };
 }
 
 // ==================== 4. MENTOR MODE (Self-Paced Skill Plan + Socratic Guide) ====================
@@ -925,17 +1396,19 @@ function cleanStringList(value: unknown, maxItems?: number): string[] {
   return typeof maxItems === 'number' ? items.slice(0, maxItems) : items;
 }
 
-function buildStarterMentorFallback(params: {
+async function buildStarterMentorFallback(params: {
   slug: string;
   skill: string;
   level: 'beginner' | 'intermediate' | 'advanced';
   goal?: string;
-}): SkillPlan {
+}): Promise<SkillPlan> {
+  const { buildStarterSkillPlan } = await import('../data/skills');
   const starter = buildStarterSkillPlan(params.slug, params.level, params.goal);
   return {
     ...starter,
     skill: params.skill.trim() || starter.skill,
     schemaVersion: 2,
+    isAiCustom: false,
   };
 }
 
@@ -945,50 +1418,74 @@ export async function buildSkillMentorPlan(params: {
   level: 'beginner' | 'intermediate' | 'advanced';
   goal?: string;
   language: LanguageCode;
-}): Promise<{ plan: SkillPlan; usedFallback: boolean }> {
-  if (!hasConfiguredAiKey()) {
-    const serverReady = await checkServerGeminiConfigured();
+  signal?: AbortSignal;
+}): Promise<{
+  plan: SkillPlan;
+  usedFallback: boolean;
+  support?: boolean;
+  supportHint?: boolean;
+  supportText?: string;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  const localCrisis = detectCrisis(params.goal ?? '');
+  if (localCrisis === 'high') {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: buildSupportMessage(params.language),
+      helplines: HELPLINES,
+    };
+  }
+  const hasModerate = localCrisis === 'moderate';
+
+  if (!isLiveAiAvailable()) {
+    const serverReady = await checkServerAiAvailable();
     if (!serverReady) {
-      return { plan: buildStarterMentorFallback(params), usedFallback: true };
+      return {
+        plan: await buildStarterMentorFallback(params),
+        usedFallback: true,
+        ...(hasModerate ? { supportHint: true } : {}),
+        error: new AiError('AI_DISABLED', getFriendlyAiErrorMessage('AI_DISABLED'), { status: 503 }),
+      };
     }
   }
 
-  const langName = getLanguageMeta(params.language).label;
-  const raw = await callGeminiOrNull({
-    mode: 'mentor',
-    action: 'plan',
-    expectJson: true,
-    systemPrompt: `You are a practical self-paced skill mentor on स्वYAM. Build a rich 5-to-6 module hands-on syllabus & revision guide for "${params.skill}" (${params.level} level) in ${langName}.
-Return ONLY valid JSON matching this exact shape:
-{
-  "overview": "2-3 crisp sentences explaining what the learner will master and why it matters",
-  "keyTopics": ["8-12 concise topic tags covering the whole skill"],
-  "summarySheet": ["5-7 high-signal cheat-sheet takeaways or mental models for fast revision"],
-  "modules": [
+  const res = await tryCallGemini(
+    'mentor-plan',
     {
-      "index": 1,
-      "title": "Clear progressive module title",
-      "minutes": 35,
-      "concept": "2-3 sentence explanation of the core idea",
-      "topics": ["4-6 specific subtopics covered in this module"],
-      "summaryNotes": ["4-5 concise, actionable revision bullet notes"],
-      "exampleSnippet": "Short authentic code snippet, formula, prompt, or practical template",
-      "commonMistake": "1 concrete mistake learners make and how to avoid it",
-      "practiceTask": "1 concrete hands-on mini-exercise",
-      "checkQuestion": "1 self-check question"
-    }
-  ]
-}`,
-    userPrompt: `Skill: ${params.skill}\nLevel: ${params.level}\nGoal: ${params.goal || 'Build practical confidence'}`,
-  });
+      skill: params.skill.slice(0, 120),
+      level: params.level,
+      goal: params.goal?.slice(0, 500),
+      language: params.language,
+    },
+    params.signal
+  );
 
-  if (raw) {
+  if (res.cancelled) {
+    return { plan: await buildStarterMentorFallback(params), usedFallback: true, cancelled: true };
+  }
+
+  if (res.support && res.text) {
+    return {
+      plan: await buildStarterMentorFallback(params),
+      usedFallback: true,
+      support: true,
+      supportText: res.text,
+      helplines: res.helplines ?? HELPLINES,
+    };
+  }
+
+  let parseError: AiError | undefined;
+  if (res.text) {
     const parsed = extractJsonObject<{
       overview?: unknown;
       keyTopics?: unknown;
       summarySheet?: unknown;
       modules?: Array<Record<string, unknown>>;
-    }>(raw);
+    }>(res.text);
 
     if (
       parsed &&
@@ -1066,13 +1563,17 @@ Return ONLY valid JSON matching this exact shape:
           createdAt: new Date().toISOString(),
         },
         usedFallback: false,
+        ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
       };
     }
+    parseError = new AiError('BAD_RESPONSE', getFriendlyAiErrorMessage('BAD_RESPONSE'));
   }
 
   return {
-    plan: buildStarterMentorFallback(params),
+    plan: await buildStarterMentorFallback(params),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    error: res.error ?? parseError,
   };
 }
 
@@ -1084,42 +1585,66 @@ export async function askSkillMentorGuide(params: {
   moduleSummaryNotes?: string[];
   question: string;
   language: LanguageCode;
-}): Promise<{ answer: string; usedFallback: boolean }> {
-  const langName = getLanguageMeta(params.language).label;
-  const contextParts: string[] = [];
-  if (params.moduleConcept?.trim()) {
-    contextParts.push(`Module concept: ${params.moduleConcept.trim()}`);
+  signal?: AbortSignal;
+}): Promise<{
+  answer: string;
+  usedFallback: boolean;
+  support?: boolean;
+  supportHint?: boolean;
+  helplines?: readonly HelplineInfo[];
+  error?: AiError;
+  cancelled?: boolean;
+}> {
+  const localCrisis = detectCrisis(params.question);
+  if (localCrisis === 'high') {
+    return {
+      answer: buildSupportMessage(params.language),
+      usedFallback: false,
+      support: true,
+      helplines: HELPLINES,
+    };
   }
-  if (params.moduleTopics && params.moduleTopics.length > 0) {
-    contextParts.push(`Topics covered: ${params.moduleTopics.slice(0, 6).join(', ')}`);
-  }
-  if (params.moduleSummaryNotes && params.moduleSummaryNotes.length > 0) {
-    contextParts.push(`Key revision notes:\n- ${params.moduleSummaryNotes.slice(0, 5).join('\n- ')}`);
-  }
-  const moduleContext = contextParts.length > 0 ? `\n\nModule context:\n${contextParts.join('\n')}` : '';
+  const hasModerate = localCrisis === 'moderate';
 
-  const raw = await callGeminiOrNull({
-    mode: 'mentor',
-    action: 'guide',
-    systemPrompt: `You are a Socratic mentor for "${params.skill}" (current module: "${params.moduleTitle}"). Answer in ${langName}. Give a clear hint grounded in the module concepts, explain the underlying principle, and end with 1 guiding question so the learner finishes the step themselves.${moduleContext}`,
-    userPrompt: params.question,
-  });
+  const res = await tryCallGemini(
+    'mentor-guide',
+    {
+      skill: params.skill.slice(0, 120),
+      moduleTitle: params.moduleTitle.slice(0, 200),
+      moduleConcept: params.moduleConcept?.slice(0, 1000),
+      moduleTopics: params.moduleTopics?.slice(0, 6).map((t) => t.slice(0, 120)),
+      moduleSummaryNotes: params.moduleSummaryNotes?.slice(0, 5).map((n) => n.slice(0, 500)),
+      question: params.question,
+      language: params.language,
+    },
+    params.signal
+  );
 
-  if (raw) {
-    return { answer: plainMaths(raw), usedFallback: false };
+  if (res.cancelled) {
+    return { answer: '', usedFallback: true, cancelled: true };
   }
 
-  const topicHint =
-    params.moduleTopics && params.moduleTopics.length > 0
-      ? params.moduleTopics.slice(0, 3).join(', ')
-      : params.moduleTitle;
-  const noteHint = params.moduleSummaryNotes?.[0];
+  if (res.support && res.text) {
+    return {
+      answer: res.text,
+      usedFallback: false,
+      support: true,
+      helplines: res.helplines ?? HELPLINES,
+    };
+  }
+
+  if (res.text) {
+    return {
+      answer: plainMaths(res.text),
+      usedFallback: false,
+      ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    };
+  }
 
   return {
-    answer:
-      params.language === 'hi'
-        ? `**${params.moduleTitle}** के लिए मेंटर हिंट:\n\n1. पहले मुख्य बिंदु (${topicHint}) पर ध्यान दें और समस्या को छोटे हिस्से में बाँटें।${noteHint ? `\n2. मुख्य नियम याद रखें: ${noteHint}` : '\n2. एक छोटा उदाहरण हाथ से चलाकर देखें।'}\n\n**आपका अगला कदम:** आप "${params.question}" का पहला चरण किस तरह शुरू करेंगे?`
-        : `**Mentor Hint for ${params.moduleTitle}:**\n\n1. Anchor on the core topic (${topicHint}) and break "${params.question}" into the smallest testable step.${noteHint ? `\n2. Keep this key rule in mind: ${noteHint}` : '\n2. Check what output you expect before changing anything.'}\n\n**Your check-in:** Which first line or action would you try to test your idea? (Add a Gemini API key in Settings for live Socratic feedback.)`,
+    answer: buildAiUnavailableMessage(params.language, `${params.skill} — ${params.moduleTitle}`),
     usedFallback: true,
+    ...(hasModerate || res.supportHint ? { supportHint: true } : {}),
+    error: res.error,
   };
 }

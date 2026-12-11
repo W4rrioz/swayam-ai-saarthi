@@ -1,0 +1,32 @@
+name: Weekly YouTube Link Check
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-youtube:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check YouTube links via oEmbed
+        run: node scripts/check-youtube.mjs --out reports/youtube-check.json
+
+      - name: Upload YouTube check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-check-report
+          path: reports/youtube-check.json
+          retention-days: 30

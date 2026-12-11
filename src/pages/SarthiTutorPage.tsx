@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   HelpCircle,
@@ -15,7 +16,13 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
+import AiDisclaimer from '../components/AiDisclaimer';
+import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
+import ImageUploadConsentPanel from '../components/ImageUploadConsentPanel';
 import SarthiChalkboard from '../components/SarthiChalkboard';
+import SupportCard from '../components/SupportCard';
 import {
   CLASS_LEVELS,
   CLASS_SUBJECTS_BY_LEVEL,
@@ -26,8 +33,22 @@ import {
   getSubjectsForLevel,
   type SampleChalkboardExample,
 } from '../data/classData';
-import { askClassTutor, generateChapterPack, hasConfiguredAiKey, looksNumerical } from '../lib/ai';
-import { SUPPORTED_LANGUAGES } from '../lib/i18n';
+import {
+  AiError,
+  askClassTutor,
+  checkServerAiAvailable,
+  extractDoubtFromPhoto,
+  generateChapterPack,
+  getFriendlyAiErrorMessage,
+  isAiError,
+  isLiveAiAvailable,
+  looksNumerical,
+} from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
+import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import { hasImageUploadConsent, recordImageUploadConsent } from '../lib/imageConsent';
+import { MAX_QUESTION_LENGTH } from '../../shared/prompts';
 import {
   addMistake,
   loadCachedChapterPack,
@@ -100,16 +121,34 @@ export function SarthiTutorPage() {
   const [question, setQuestion] = useState<string>('');
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [isAsking, setIsAsking] = useState<boolean>(false);
+  const [askError, setAskError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
+  const [showConsentGate, setShowConsentGate] = useState<boolean>(false);
+  const [pendingAsk, setPendingAsk] = useState<{ text: string; forceBoard?: boolean } | null>(null);
+
+  // Photo-a-doubt states (no image binary or data URL persisted anywhere)
+  const [photoConsentGiven, setPhotoConsentGiven] = useState<boolean>(() =>
+    hasImageUploadConsent()
+  );
+  const [showPhotoConsent, setShowPhotoConsent] = useState<boolean>(false);
+  const [extractingPhoto, setExtractingPhoto] = useState<boolean>(false);
+  const [pendingPhotoQuestion, setPendingPhotoQuestion] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const photoAbortRef = useRef<AbortController | null>(null);
 
   // Voice states
   const [isListening, setIsListening] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
   const stopListeningRef = useRef<(() => void) | null>(null);
+  const askAbortRef = useRef<AbortController | null>(null);
+  const packAbortRef = useRef<AbortController | null>(null);
 
   // Chapter quiz states
   const [chapterPack, setChapterPack] = useState<ChapterPack | null>(null);
   const [packLoading, setPackLoading] = useState<boolean>(false);
+  const [packError, setPackError] = useState<AiError | null>(null);
   const [packFallback, setPackFallback] = useState<boolean>(false);
   const [selectedOptions, setSelectedOptions] = useState<Record<number, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState<boolean>(false);
@@ -141,9 +180,11 @@ export function SarthiTutorPage() {
   // Load chapter pack whenever currentChapter changes
   useEffect(() => {
     if (!currentChapter) return;
+    packAbortRef.current?.abort();
     setSelectedOptions({});
     setQuizSubmitted(false);
     setQuizScore(0);
+    setPackError(null);
 
     const prebuilt = getChapterPack(currentChapter.id);
     if (prebuilt) {
@@ -161,29 +202,62 @@ export function SarthiTutorPage() {
       return;
     }
 
-    let cancelled = false;
+    if (!hasValidAiConsent()) {
+      setChapterPack(null);
+      setPackFallback(true);
+      setPackLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    packAbortRef.current = controller;
     setPackLoading(true);
-    generateChapterPack({ chapter: currentChapter, language })
-      .then(({ pack, usedFallback }) => {
-        if (cancelled) return;
+    generateChapterPack({ chapter: currentChapter, language, signal: controller.signal })
+      .then(({ pack, usedFallback, error, cancelled }) => {
+        if (controller.signal.aborted || cancelled) return;
         setChapterPack(pack);
         setPackFallback(usedFallback);
-        if (!usedFallback) {
+        if (error) setPackError(error);
+        if (pack && !usedFallback) {
           saveCachedChapterPack(currentChapter.id, pack);
         }
       })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setPackError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
+      })
       .finally(() => {
-        if (!cancelled) setPackLoading(false);
+        if (packAbortRef.current === controller) {
+          packAbortRef.current = null;
+          setPackLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [currentChapter, language]);
 
-  // Cleanup speech/mic on unmount
+  // Sync global language changes from header/Settings & cleanup speech/mic/requests on unmount
   useEffect(() => {
+    const sync = () => setLanguage(loadPreferences().language);
+    const syncConsent = () => {
+      setPhotoConsentGiven(hasImageUploadConsent());
+      setShowPhotoConsent(false);
+      setPendingPhotoQuestion(null);
+    };
+    window.addEventListener('swayam:storage-updated', sync);
+    window.addEventListener('swayam:session-reset', sync);
+    window.addEventListener('swayam:session-reset', syncConsent);
     return () => {
+      window.removeEventListener('swayam:storage-updated', sync);
+      window.removeEventListener('swayam:session-reset', sync);
+      window.removeEventListener('swayam:session-reset', syncConsent);
+      askAbortRef.current?.abort();
+      packAbortRef.current?.abort();
+      photoAbortRef.current?.abort();
       stopListeningRef.current?.();
       stopSpeaking();
     };
@@ -204,24 +278,114 @@ export function SarthiTutorPage() {
   };
 
   const starterPrompts = useMemo(() => {
-    const title = currentChapter?.title ?? 'this chapter';
-    const subj = currentChapter?.subject ?? 'this subject';
+    const title = currentChapter?.title ?? t('myClass.defaultChapter', language);
+    const subj = currentChapter?.subject ?? t('myClass.defaultSubject', language);
     return [
-      `Explain the core concept of "${title}" with an everyday Indian example.`,
-      `Give a step-by-step solved numerical or worked example from "${title}".`,
-      `What are the top 3 exam mistakes students make in Class ${level} ${subj} — ${title}?`,
-      `Summarize "${title}" in 5 quick revision bullet points.`,
+      t('tutor.starterExplain', language, { title }),
+      t('tutor.starterNumerical', language, { title }),
+      t('tutor.starterMistakes', language, { level, subject: subj, title }),
+      t('tutor.starterSummary', language, { title }),
     ];
-  }, [currentChapter, level]);
+  }, [currentChapter, level, language]);
+
+  const handleCancelAsk = useCallback(() => {
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setIsAsking(false);
+  }, []);
+
+  const handleRequestPhotoUpload = () => {
+    if (extractingPhoto || isAsking) return;
+    if (!hasValidAiConsent()) {
+      setShowConsentGate(true);
+      return;
+    }
+    if (hasImageUploadConsent()) {
+      setPhotoConsentGiven(true);
+      photoInputRef.current?.click();
+      return;
+    }
+    setShowPhotoConsent(true);
+  };
+
+  const handleAcceptPhotoConsent = () => {
+    recordImageUploadConsent();
+    setPhotoConsentGiven(true);
+    setShowPhotoConsent(false);
+    photoInputRef.current?.click();
+  };
+
+  const handleCancelPhotoExtract = () => {
+    photoAbortRef.current?.abort();
+    photoAbortRef.current = null;
+    setExtractingPhoto(false);
+  };
+
+  const handlePhotoFileSelected = async (file: File | undefined) => {
+    if (!file || extractingPhoto) return;
+    if (!hasImageUploadConsent()) {
+      setShowPhotoConsent(true);
+      return;
+    }
+
+    photoAbortRef.current?.abort();
+    const controller = new AbortController();
+    photoAbortRef.current = controller;
+    setExtractingPhoto(true);
+    setAskError(null);
+
+    try {
+      const res = await extractDoubtFromPhoto(file, {
+        language,
+        signal: controller.signal,
+      });
+      if (res.cancelled || controller.signal.aborted) return;
+      if (!res.usedFallback && res.question) {
+        setPendingPhotoQuestion(res.question);
+      } else if (res.error) {
+        setAskError(res.error);
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setAskError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
+    } finally {
+      if (photoAbortRef.current === controller) {
+        photoAbortRef.current = null;
+        setExtractingPhoto(false);
+      }
+    }
+  };
+
+  const handleCancelPack = useCallback(() => {
+    packAbortRef.current?.abort();
+    packAbortRef.current = null;
+    setPackLoading(false);
+  }, []);
 
   const submitQuestion = useCallback(
     async (rawText: string, overrideForceBoard?: boolean) => {
       const trimmed = rawText.trim();
       if (!trimmed || isAsking) return;
 
+      if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+        setPendingAsk({ text: trimmed, forceBoard: overrideForceBoard });
+        setShowConsentGate(true);
+        setAskError(null);
+        return;
+      }
+
+      askAbortRef.current?.abort();
+      const controller = new AbortController();
+      askAbortRef.current = controller;
+
       setActiveTab('tutor');
       setQuestion('');
       setVoiceError(null);
+      setAskError(null);
+      setSupportText(null);
+      setSupportHint(false);
 
       const userTurn: TutorTurn = {
         id: `u-${Date.now()}`,
@@ -241,11 +405,25 @@ export function SarthiTutorPage() {
         const res = await askClassTutor({
           level,
           chapter: currentChapter,
+          chapterPack,
           question: trimmed,
           language,
           forceBoard: useBoard,
           history: historyPayload,
+          signal: controller.signal,
         });
+
+        if (res.cancelled) return;
+        if (res.support && res.answer) {
+          setSupportText(res.answer);
+          return;
+        }
+        if (res.supportHint) {
+          setSupportHint(true);
+        }
+        if (res.error) {
+          setAskError(res.error);
+        }
 
         const assistantTurn: TutorTurn = {
           id: `a-${Date.now()}`,
@@ -254,19 +432,27 @@ export function SarthiTutorPage() {
           board: res.board,
           usedFallback: res.usedFallback,
           label: currentChapter
-            ? `Class ${level} ${currentChapter.subject} · Ch ${currentChapter.number}`
-            : `Class ${level}`,
+            ? `${t('common.classLabel', language)} ${level} ${currentChapter.subject} · ${t('common.chapterShort', language)} ${currentChapter.number}`
+            : `${t('common.classLabel', language)} ${level}`,
         };
         setTurns((prev) => [...prev, assistantTurn]);
         recordDailyStreak();
         setTimeout(() => {
           chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }, 80);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setAskError(
+          isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+        );
       } finally {
-        setIsAsking(false);
+        if (askAbortRef.current === controller) {
+          askAbortRef.current = null;
+          setIsAsking(false);
+        }
       }
     },
-    [isAsking, turns, boardMode, level, currentChapter, language]
+    [isAsking, turns, boardMode, level, currentChapter, chapterPack, language]
   );
 
   // Consume ?q= query param from Home/Search deep-links and ask Sarthi immediately
@@ -291,7 +477,10 @@ export function SarthiTutorPage() {
       id: `sample-a-${Date.now()}`,
       role: 'assistant',
       board: sample.solution,
-      label: `Class ${sample.level} ${sample.subject} · Sample Chalkboard`,
+      label: t('tutor.sampleBoardLabel', language, {
+        level: sample.level,
+        subject: sample.subject,
+      }),
     };
     setTurns((prev) => [...prev, userTurn, boardTurn]);
     setTimeout(() => {
@@ -376,39 +565,65 @@ export function SarthiTutorPage() {
 
   const handleRegeneratePack = async () => {
     if (!currentChapter || packLoading) return;
+    packAbortRef.current?.abort();
+    const controller = new AbortController();
+    packAbortRef.current = controller;
+
     setPackLoading(true);
+    setPackError(null);
     setSelectedOptions({});
     setQuizSubmitted(false);
     try {
-      const { pack, usedFallback } = await generateChapterPack({ chapter: currentChapter, language });
+      const { pack, usedFallback, error, cancelled } = await generateChapterPack({
+        chapter: currentChapter,
+        language,
+        signal: controller.signal,
+      });
+      if (cancelled || controller.signal.aborted) return;
       setChapterPack(pack);
       setPackFallback(usedFallback);
-      if (!usedFallback) {
+      if (error) setPackError(error);
+      if (pack && !usedFallback) {
         saveCachedChapterPack(currentChapter.id, pack);
       }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPackError(
+        isAiError(err) ? err : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'))
+      );
     } finally {
-      setPackLoading(false);
+      if (packAbortRef.current === controller) {
+        packAbortRef.current = null;
+        setPackLoading(false);
+      }
     }
   };
 
-  const hasLiveKey = hasConfiguredAiKey();
+  const [hasLiveKey, setHasLiveKey] = useState<boolean>(() => isLiveAiAvailable());
+
+  useEffect(() => {
+    let active = true;
+    checkServerAiAvailable().then((avail) => {
+      if (active) setHasLiveKey(avail);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="container-x py-8 space-y-6">
       {/* Header */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-2">
-          <span className="kicker">Class 8–12 Subject Tutor</span>
-          <h1 className="type-xl">Sarthi AI Tutor &amp; Chalkboard</h1>
-          <p className="type-lede max-w-2xl">
-            Pick your class, subject, and NCERT chapter. Ask doubts by text or voice, watch numericals
-            animated step-by-step on the green chalkboard, and practise chapter quizzes.
-          </p>
+          <span className="kicker">{t('tutor.kicker', language)}</span>
+          <h1 className="type-xl">{t('tutor.title', language)}</h1>
+          <p className="type-lede max-w-2xl">{t('tutor.subtitle', language)}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <label className="sr-only" htmlFor="sarthi-lang">
-            Tutor language
+            {t('tutor.languageLabel', language)}
           </label>
           <select
             id="sarthi-lang"
@@ -425,21 +640,15 @@ export function SarthiTutorPage() {
 
           <span className={hasLiveKey ? 'chip-accent' : 'chip'}>
             <Sparkles className="h-3.5 w-3.5" />
-            {hasLiveKey ? 'Live Gemini AI Ready' : 'Smart Offline Guide'}
+            {hasLiveKey ? t('tutor.liveReady', language) : t('tutor.offlineGuide', language)}
           </span>
-
-          {!hasLiveKey && (
-            <Link to="/settings" className="btn-ghost !py-2 !px-3.5 !text-xs">
-              Add Gemini Key
-            </Link>
-          )}
         </div>
       </header>
 
       {/* Class -> Subject -> Chapter Selector */}
-      <section className="panel p-4 sm:p-5 space-y-4" aria-label="Curriculum selector">
+      <section className="panel p-4 sm:p-5 space-y-4" aria-label={t('tutor.selectorAria', language)}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="datum mr-2">Class:</span>
+          <span className="datum me-2">{t('tutor.classPrefix', language)}</span>
           {CLASS_LEVELS.map((lvl) => (
             <button
               key={lvl}
@@ -448,8 +657,12 @@ export function SarthiTutorPage() {
               aria-pressed={level === lvl}
               onClick={() => handleSelectLevel(lvl)}
             >
-              Class {lvl}
-              {lvl === 8 && <span className="chip-accent !py-0 !px-1.5 !text-[10px]">Starter</span>}
+              {t('common.classLabel', language)} {lvl}
+              {lvl === 8 && (
+                <span className="chip-accent !py-0 !px-1.5 !text-[10px]">
+                  {t('tutor.starter', language)}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -457,7 +670,7 @@ export function SarthiTutorPage() {
         <div className="grid gap-3 md:grid-cols-2">
           <div>
             <label htmlFor="tutor-subject" className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5">
-              Subject
+              {t('common.subject', language)}
             </label>
             <select
               id="tutor-subject"
@@ -467,7 +680,10 @@ export function SarthiTutorPage() {
             >
               {subjects.map((sub) => (
                 <option key={sub.id} value={sub.id}>
-                  {sub.name} ({sub.chapters.length} chapters)
+                  {t('tutor.chaptersCount', language, {
+                    subject: sub.name,
+                    count: sub.chapters.length,
+                  })}
                 </option>
               ))}
             </select>
@@ -475,7 +691,7 @@ export function SarthiTutorPage() {
 
           <div>
             <label htmlFor="tutor-chapter" className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-ink-mute)] mb-1.5">
-              Chapter
+              {t('tutor.chapterLabel', language)}
             </label>
             <select
               id="tutor-chapter"
@@ -485,7 +701,7 @@ export function SarthiTutorPage() {
             >
               {chapters.map((ch) => (
                 <option key={ch.id} value={ch.id}>
-                  Ch {ch.number}: {ch.title}
+                  {t('common.chapterShort', language)} {ch.number}: {ch.title}
                 </option>
               ))}
             </select>
@@ -497,14 +713,18 @@ export function SarthiTutorPage() {
             <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-ink-soft)]">
               <BookOpen className="h-4 w-4 text-[var(--color-saffron-500)]" />
               <span>
-                Active: <strong className="text-[var(--color-ink)]">Class {level} {currentChapter.subject}</strong> — Ch {currentChapter.number}: {currentChapter.title}
+                {t('tutor.activeLabel', language)}{' '}
+                <strong className="text-[var(--color-ink)]">
+                  {t('common.classLabel', language)} {level} {currentChapter.subject}
+                </strong>{' '}
+                — {t('common.chapterShort', language)} {currentChapter.number}: {currentChapter.title}
               </span>
             </div>
             <Link
               to={`/my-class?chapter=${encodeURIComponent(currentChapter.id)}`}
               className="btn-text !py-1"
             >
-              Open in Class Hub →
+              {t('tutor.openInClassHub', language)}
             </Link>
           </div>
         )}
@@ -519,7 +739,7 @@ export function SarthiTutorPage() {
           onClick={() => setActiveTab('tutor')}
         >
           <Sparkles className="h-4 w-4" />
-          AI Tutor &amp; Board
+          {t('tutor.tabTutorBoard', language)}
         </button>
         <button
           type="button"
@@ -528,7 +748,7 @@ export function SarthiTutorPage() {
           onClick={() => setActiveTab('quiz')}
         >
           <ClipboardCheck className="h-4 w-4" />
-          Chapter Quiz
+          {t('tutor.tabChapterQuiz', language)}
         </button>
       </div>
 
@@ -536,16 +756,18 @@ export function SarthiTutorPage() {
         {/* Left/Main: Tutor & Chalkboard */}
         <section
           className={`lg:col-span-7 space-y-5 ${activeTab === 'quiz' ? 'hidden lg:block' : ''}`}
-          aria-label="Sarthi Tutor workspace"
+          aria-label={t('tutor.workspaceAria', language)}
         >
           {/* 1-Click Sample Chalkboard Examples */}
           <div className="panel p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Layers className="h-4 w-4 text-[var(--color-saffron-500)]" />
-                <h2 className="text-base font-semibold">Try Animated Chalkboard in 1 Click</h2>
+                <h2 className="text-base font-semibold">{t('tutor.sampleHeading', language)}</h2>
               </div>
-              <span className="datum">{SAMPLE_CHALKBOARD_EXAMPLES.length} worked problems</span>
+              <span className="datum">
+                {t('tutor.workedProblems', language, { count: SAMPLE_CHALKBOARD_EXAMPLES.length })}
+              </span>
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2">
@@ -554,16 +776,16 @@ export function SarthiTutorPage() {
                   key={sample.id}
                   type="button"
                   onClick={() => handleLoadSampleBoard(sample)}
-                  className={`card-flat p-3 text-left cursor-pointer ${
+                  className={`card-flat p-3 text-start cursor-pointer ${
                     sample.level === level ? 'ring-1 ring-[var(--color-saffron-300)]' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="chip-accent !text-[11px]">
-                      Class {sample.level} · {sample.subject}
+                      {t('common.classLabel', language)} {sample.level} · {sample.subject}
                     </span>
                     <span className="text-xs font-semibold text-[var(--color-saffron-600)]">
-                      Watch →
+                      {t('tutor.watchSample', language)}
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm text-[var(--color-ink)] line-clamp-2">
@@ -576,14 +798,14 @@ export function SarthiTutorPage() {
 
           {/* Curated Chapter Starter Prompts */}
           <div className="space-y-2">
-            <span className="datum">Chapter Starter Prompts</span>
+            <span className="datum">{t('tutor.starterPrompts', language)}</span>
             <div className="flex flex-wrap gap-2">
               {starterPrompts.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => submitQuestion(prompt)}
-                  className="filter-pill !text-xs text-left !h-auto !py-2"
+                  className="filter-pill !text-xs text-start !h-auto !py-2"
                 >
                   {prompt}
                 </button>
@@ -593,15 +815,47 @@ export function SarthiTutorPage() {
 
           {/* Conversation & Chalkboard Stage */}
           <div className="panel p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {currentChapter ? (
+                <span className="chip text-[11px]">
+                  {t('tutor.contextChip', language, {
+                    level,
+                    subject: currentChapter.subject,
+                    number: currentChapter.number,
+                  })}
+                </span>
+              ) : (
+                <span />
+              )}
+              {turns.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCancelAsk();
+                    stopSpeaking();
+                    setSpeakingTurnId(null);
+                    setAskError(null);
+                    setSupportText(null);
+                    setTurns([]);
+                  }}
+                  className="btn-ghost !py-1 !px-2.5 !text-xs"
+                >
+                  {t('chat.clearChats', language)}
+                </button>
+              )}
+            </div>
             {turns.length === 0 ? (
               <div className="tonal p-6 text-center space-y-2">
                 <Sparkles className="h-6 w-6 mx-auto text-[var(--color-saffron-500)]" />
                 <p className="font-semibold text-[var(--color-ink)]">
-                  Ask Sarthi anything about {currentChapter?.title ?? `Class ${level}`}
+                  {t('tutor.askAnything', language, {
+                    target: currentChapter?.title ?? `${t('common.classLabel', language)} ${level}`,
+                  })}
                 </p>
                 <p className="text-sm text-[var(--color-ink-soft)] max-w-md mx-auto">
-                  Numerical questions automatically open the animated Chalkboard. You can also toggle{' '}
-                  <strong>Board mode</strong> below for any step-by-step derivation.
+                  {t('tutor.emptyHintPart1', language)}{' '}
+                  <strong>{t('myClass.boardMode', language)}</strong>{' '}
+                  {t('tutor.emptyHintPart2', language)}
                 </p>
               </div>
             ) : (
@@ -621,11 +875,13 @@ export function SarthiTutorPage() {
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="datum">
-                            Sarthi {turn.label ? `· ${turn.label}` : ''}
+                            {t('tutor.sarthiName', language)} {turn.label ? `· ${turn.label}` : ''}
                           </span>
                           <div className="flex items-center gap-2">
                             {turn.usedFallback && (
-                              <span className="chip !text-[11px]">Offline guide</span>
+                              <span className="chip !text-[11px]">
+                                {t('tutor.offlineChip', language)}
+                              </span>
                             )}
                             {turn.text && isTtsSupported() && (
                               <button
@@ -635,11 +891,11 @@ export function SarthiTutorPage() {
                               >
                                 {speakingTurnId === turn.id ? (
                                   <>
-                                    <Square className="h-3 w-3" /> Stop
+                                    <Square className="h-3 w-3" /> {t('common.stop', language)}
                                   </>
                                 ) : (
                                   <>
-                                    <Volume2 className="h-3 w-3" /> Listen
+                                    <Volume2 className="h-3 w-3" /> {t('common.speak', language)}
                                   </>
                                 )}
                               </button>
@@ -650,14 +906,36 @@ export function SarthiTutorPage() {
                         {turn.board && (
                           <SarthiChalkboard
                             solution={turn.board}
-                            title={turn.label ?? 'Sarthi Chalkboard'}
+                            title={turn.label ?? t('chalkboard.defaultTitle', language)}
                             language={language}
                           />
                         )}
 
                         {turn.text && (
-                          <div className="tonal p-4 text-sm whitespace-pre-wrap text-[var(--color-ink)] leading-relaxed">
-                            {turn.text}
+                          <div className="tonal p-4 text-sm whitespace-pre-wrap text-[var(--color-ink)] leading-relaxed space-y-2">
+                            <p>{turn.text}</p>
+                            {turn.usedFallback && (
+                              <Link
+                                to={
+                                  currentChapter
+                                    ? `/my-class?chapter=${encodeURIComponent(currentChapter.id)}`
+                                    : '/my-class'
+                                }
+                                className="btn-text !py-0 !text-xs inline-flex"
+                              >
+                                {t('myClass.browseNotesLink', language)}
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                        {!turn.usedFallback && !turn.id.startsWith('sample-') && (
+                          <div className="flex justify-end">
+                            <AiFeedbackButtons
+                              action={turn.board ? 'class-tutor-board' : 'class-tutor-text'}
+                              language={language}
+                              classLevel={level}
+                              compact
+                            />
                           </div>
                         )}
                       </div>
@@ -665,11 +943,108 @@ export function SarthiTutorPage() {
                   </div>
                 ))}
                 {isAsking && (
-                  <div className="tonal p-4 text-sm text-[var(--color-ink-soft)] animate-pulse">
-                    Sarthi is preparing your explanation…
+                  <div className="tonal p-4 text-sm text-[var(--color-ink-soft)] flex items-center justify-between gap-3">
+                    <span className="animate-pulse">{t('tutor.preparing', language)}</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelAsk}
+                      className="btn-ghost !py-1 !px-3 !text-xs"
+                    >
+                      {t('common.cancel', language)}
+                    </button>
                   </div>
                 )}
                 <div ref={chatEndRef} />
+              </div>
+            )}
+
+            {showConsentGate && (
+              <AiConsentGatePanel
+                language={language}
+                compact
+                onGranted={() => {
+                  setShowConsentGate(false);
+                  const next = pendingAsk;
+                  setPendingAsk(null);
+                  if (next) {
+                    void submitQuestion(next.text, next.forceBoard);
+                  }
+                }}
+                onDeclineOffline={() => {
+                  setShowConsentGate(false);
+                  if (pendingAsk && detectCrisis(pendingAsk.text) === 'moderate') {
+                    setSupportHint(true);
+                  }
+                  setPendingAsk(null);
+                }}
+              />
+            )}
+            {supportText && <SupportCard language={language} customText={supportText} />}
+            {supportHint && !supportText && <SupportCard variant="hint" language={language} />}
+
+            <AiErrorBanner error={askError} onDismiss={() => setAskError(null)} language={language} />
+
+            {showPhotoConsent && !photoConsentGiven && (
+              <ImageUploadConsentPanel
+                purpose="photo-doubt"
+                language={language}
+                onAccept={handleAcceptPhotoConsent}
+                onCancel={() => setShowPhotoConsent(false)}
+              />
+            )}
+
+            {extractingPhoto && (
+              <div className="tonal p-3 rounded-xl text-xs text-[var(--color-ink-soft)] flex items-center justify-between gap-2">
+                <span className="animate-pulse">{t('tutor.photoReading', language)}</span>
+                <button
+                  type="button"
+                  onClick={handleCancelPhotoExtract}
+                  className="btn-ghost !py-1 !px-3 !text-xs"
+                >
+                  {t('common.cancel', language)}
+                </button>
+              </div>
+            )}
+
+            {pendingPhotoQuestion !== null && (
+              <div className="rounded-xl border border-[var(--color-saffron-400)] bg-[var(--color-saffron-50)]/60 p-3.5 space-y-2.5">
+                <label
+                  htmlFor="photo-doubt-confirm-input"
+                  className="block text-xs font-semibold text-[var(--color-ink)]"
+                >
+                  {t('tutor.photoConfirmLabel', language)}
+                </label>
+                <textarea
+                  id="photo-doubt-confirm-input"
+                  rows={3}
+                  maxLength={MAX_QUESTION_LENGTH}
+                  value={pendingPhotoQuestion}
+                  onChange={(e) => setPendingPhotoQuestion(e.target.value)}
+                  className="input w-full text-sm"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!pendingPhotoQuestion.trim() || isAsking}
+                    onClick={() => {
+                      const trimmed = pendingPhotoQuestion.trim();
+                      if (!trimmed || isAsking) return;
+                      setPendingPhotoQuestion(null);
+                      void submitQuestion(trimmed);
+                    }}
+                    className="btn-primary !py-1.5 !px-3.5 !text-xs"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {t('tutor.photoConfirmSolve', language)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingPhotoQuestion(null)}
+                    className="btn-ghost !py-1.5 !px-3 !text-xs"
+                  >
+                    {t('tutor.photoDiscard', language)}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -689,20 +1064,22 @@ export function SarthiTutorPage() {
                     onChange={(e) => setBoardMode(e.target.checked)}
                     className="h-4 w-4 accent-[var(--color-saffron-500)]"
                   />
-                  <span>Force Chalkboard mode (step-by-step animation)</span>
+                  <span>{t('tutor.forceBoard', language)}</span>
                 </label>
 
                 {turns.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
+                      handleCancelAsk();
                       stopSpeaking();
+                      setAskError(null);
                       setTurns([]);
                     }}
                     className="btn-text !py-0 !text-xs"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Clear chat
+                    {t('tutor.clearChat', language)}
                   </button>
                 )}
               </div>
@@ -711,11 +1088,38 @@ export function SarthiTutorPage() {
                 <input
                   type="text"
                   className="input flex-1"
-                  placeholder={`Ask a question on ${currentChapter?.title ?? `Class ${level}`} or enter a numerical…`}
+                  placeholder={t('tutor.inputPlaceholder', language, {
+                    target: currentChapter?.title ?? `${t('common.classLabel', language)} ${level}`,
+                  })}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   disabled={isAsking}
                 />
+
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label={t('tutor.photoDoubtAria', language)}
+                  tabIndex={-1}
+                  className="sr-only"
+                  disabled={extractingPhoto || isAsking}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    void handlePhotoFileSelected(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleRequestPhotoUpload}
+                  disabled={extractingPhoto || isAsking}
+                  className="btn-ghost !px-3.5"
+                  aria-label={t('tutor.photoDoubtAria', language)}
+                  title={t('tutor.photoDoubtBtn', language)}
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
 
                 {isSttSupported() && (
                   <button
@@ -724,8 +1128,8 @@ export function SarthiTutorPage() {
                     className={`btn-ghost !px-3.5 ${
                       isListening ? '!bg-[var(--color-saffron-500)] !text-[var(--color-on-accent)]' : ''
                     }`}
-                    aria-label={isListening ? 'Stop listening' : 'Ask by voice'}
-                    title={isListening ? 'Stop listening' : 'Speak your question'}
+                    aria-label={isListening ? t('tutor.stopListening', language) : t('tutor.askByVoice', language)}
+                    title={isListening ? t('tutor.stopListening', language) : t('tutor.speakQuestion', language)}
                   >
                     {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   </button>
@@ -737,13 +1141,14 @@ export function SarthiTutorPage() {
                   disabled={!question.trim() || isAsking}
                 >
                   <Send className="h-4 w-4" />
-                  <span className="hidden sm:inline">Ask</span>
+                  <span className="hidden sm:inline">{t('tutor.askBtn', language)}</span>
                 </button>
               </div>
 
               {voiceError && (
                 <p className="text-xs text-[var(--color-danger)]">{voiceError}</p>
               )}
+              <AiDisclaimer language={language} />
             </form>
           </div>
         </section>
@@ -751,30 +1156,71 @@ export function SarthiTutorPage() {
         {/* Right: Inline Chapter Practice Quiz & Notes */}
         <aside
           className={`lg:col-span-5 space-y-5 ${activeTab === 'tutor' ? 'hidden lg:block' : ''}`}
-          aria-label="Chapter practice quiz and revision notes"
+          aria-label={t('tutor.practiceAsideAria', language)}
         >
           <div className="panel p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <span className="datum">Inline Chapter Practice</span>
-                <h2 className="type-md mt-0.5">{currentChapter?.title ?? 'Chapter Quiz'}</h2>
+                <span className="datum">{t('tutor.inlinePractice', language)}</span>
+                <h2 className="type-md mt-0.5">
+                  {currentChapter?.title ?? t('tutor.tabChapterQuiz', language)}
+                </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={handleRegeneratePack}
-                disabled={packLoading}
-                className="btn-ghost !py-1.5 !px-3 !text-xs"
-                title="Generate fresh questions"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Refresh
-              </button>
+              {packLoading ? (
+                <button
+                  type="button"
+                  onClick={handleCancelPack}
+                  className="btn-ghost !py-1.5 !px-3 !text-xs"
+                >
+                  {t('common.cancel', language)}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRegeneratePack}
+                  className="btn-ghost !py-1.5 !px-3 !text-xs"
+                  title={t('tutor.refreshTitle', language)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {t('tutor.refreshBtn', language)}
+                </button>
+              )}
             </div>
+
+            <AiErrorBanner error={packError} onDismiss={() => setPackError(null)} />
 
             {packLoading && (
               <div className="tonal p-5 text-sm text-[var(--color-ink-soft)]">
-                Loading chapter notes and practice quiz…
+                {t('tutor.loadingPack', language)}
+              </div>
+            )}
+
+            {!packLoading && !chapterPack && (
+              <div className="tonal p-4 space-y-2.5 text-xs text-[var(--color-ink-soft)]">
+                <p className="font-semibold text-[var(--color-ink)]">
+                  {t('myClass.aiUnavailableTitle', language)}
+                </p>
+                <p>{t('tutor.unavailableDesc', language)}</p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    to={
+                      currentChapter
+                        ? `/my-class?chapter=${encodeURIComponent(currentChapter.id)}`
+                        : '/my-class'
+                    }
+                    className="btn-text !py-0 !text-xs"
+                  >
+                    {t('tutor.openClassNotes', language)}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleRegeneratePack}
+                    className="btn-ghost !py-1 !px-3 !text-xs"
+                  >
+                    {t('common.retry', language)}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -782,8 +1228,7 @@ export function SarthiTutorPage() {
               <>
                 {packFallback && (
                   <p className="text-xs text-[var(--color-ink-mute)]">
-                    Showing structured offline practice pack. Add a Gemini API key in Settings for
-                    custom AI-generated MCQs per chapter.
+                    {t('tutor.offlinePackNote', language)}
                   </p>
                 )}
 
@@ -791,7 +1236,7 @@ export function SarthiTutorPage() {
                 {chapterPack.notes.length > 0 && (
                   <details className="tonal p-3.5" open>
                     <summary className="cursor-pointer font-semibold text-sm text-[var(--color-ink)]">
-                      Quick Revision Notes ({chapterPack.notes.length} sections)
+                      {t('tutor.quickRevisionNotes', language, { count: chapterPack.notes.length })}
                     </summary>
                     <div className="mt-3 space-y-3">
                       {chapterPack.notes.map((sec) => (
@@ -799,7 +1244,7 @@ export function SarthiTutorPage() {
                           <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-saffron-600)]">
                             {sec.heading}
                           </h3>
-                          <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--color-ink-soft)]">
+                          <ul className="list-disc ps-4 space-y-1 text-xs text-[var(--color-ink-soft)]">
                             {sec.points.map((pt, i) => (
                               <li key={i}>{pt}</li>
                             ))}
@@ -849,9 +1294,9 @@ export function SarthiTutorPage() {
                                 onClick={() =>
                                   setSelectedOptions((prev) => ({ ...prev, [qIdx]: optIdx }))
                                 }
-                                className={`w-full text-left rounded-lg border px-3 py-2 text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${stateStyle}`}
+                                className={`w-full text-start rounded-lg border px-3 py-2 text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${stateStyle}`}
                               >
-                                <span className="font-mono mr-2 opacity-70">
+                                <span className="font-mono me-2 opacity-70">
                                   {String.fromCharCode(65 + optIdx)}.
                                 </span>
                                 {opt}
@@ -878,7 +1323,7 @@ export function SarthiTutorPage() {
                                 className="btn-primary !py-1.5 !px-3 !text-xs w-full"
                               >
                                 <HelpCircle className="h-3.5 w-3.5" />
-                                Ask Sarthi to explain
+                                {t('tutor.askExplainWrong', language)}
                               </button>
                             )}
                           </div>
@@ -897,16 +1342,22 @@ export function SarthiTutorPage() {
                       disabled={Object.keys(selectedOptions).length === 0}
                       className="btn-primary w-full"
                     >
-                      Check Answers ({Object.keys(selectedOptions).length}/{chapterPack.quiz.length})
+                      {t('tutor.checkAnswers', language, {
+                        answered: Object.keys(selectedOptions).length,
+                        total: chapterPack.quiz.length,
+                      })}
                     </button>
                   ) : (
                     <>
                       <div className="space-y-0.5">
                         <p className="text-sm font-bold text-[var(--color-ink)]">
-                          Score: {quizScore} / {chapterPack.quiz.length}
+                          {t('tutor.scoreSummary', language, {
+                            score: quizScore,
+                            total: chapterPack.quiz.length,
+                          })}
                         </p>
                         <p className="text-xs text-[var(--color-ink-mute)]">
-                          Wrong answers saved to your Mistakes Notebook.
+                          {t('tutor.wrongSaved', language)}
                         </p>
                       </div>
                       <button
@@ -918,9 +1369,21 @@ export function SarthiTutorPage() {
                         }}
                         className="btn-ghost !py-2 !px-4 !text-xs"
                       >
-                        Retry Quiz
+                        {t('tutor.retryQuiz', language)}
                       </button>
                     </>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-ink-line)]">
+                  <AiDisclaimer language={language} />
+                  {!packFallback && (
+                    <AiFeedbackButtons
+                      key={`pack-${currentChapter?.id ?? level}`}
+                      action="chapter-pack"
+                      language={language}
+                      classLevel={level}
+                      compact
+                    />
                   )}
                 </div>
               </>

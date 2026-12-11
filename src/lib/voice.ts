@@ -162,6 +162,47 @@ function pickVoiceForLang(bcp47: string): SpeechSynthesisVoice | null {
   );
 }
 
+/**
+ * Returns true if the device reports a matching speech synthesis voice for `language`,
+ * or if the browser has not populated voices yet (empty list).
+ */
+export function hasVoiceForLanguage(language: LanguageCode): boolean {
+  if (!isTtsSupported()) return false;
+  const voices = window.speechSynthesis.getVoices();
+  if (voices.length === 0) return true;
+  return pickVoiceForLang(getBcp47(language)) !== null;
+}
+
+/**
+ * Reports whether browser voices are populated and whether `language` has a matching voice.
+ */
+export function getSpeechVoiceStatus(language: LanguageCode): {
+  supported: boolean;
+  voicesLoaded: boolean;
+  hasVoice: boolean;
+} {
+  if (!isTtsSupported()) {
+    return { supported: false, voicesLoaded: false, hasVoice: false };
+  }
+  const voices = window.speechSynthesis.getVoices();
+  const voicesLoaded = voices.length > 0;
+  return {
+    supported: true,
+    voicesLoaded,
+    hasVoice: !voicesLoaded || pickVoiceForLang(getBcp47(language)) !== null,
+  };
+}
+
+export function onVoicesChanged(callback: () => void): () => void {
+  if (!isTtsSupported()) return () => {};
+  const synth = window.speechSynthesis;
+  if (typeof synth.addEventListener === 'function') {
+    synth.addEventListener('voiceschanged', callback);
+    return () => synth.removeEventListener('voiceschanged', callback);
+  }
+  return () => {};
+}
+
 export interface SpeakOptions {
   rate?: number;
   pitch?: number;
@@ -182,22 +223,28 @@ export function speakText(
   text: string,
   language: LanguageCode = 'en',
   options: SpeakOptions = {}
-): void {
+): boolean {
   if (!isTtsSupported()) {
     options.onEnd?.();
-    return;
+    return false;
   }
   const clean = cleanSpeechText(text);
   if (!clean) {
     options.onEnd?.();
-    return;
+    return false;
   }
 
   const synth = window.speechSynthesis;
-  synth.cancel();
-
+  const voices = synth.getVoices();
   const bcp47 = getBcp47(language);
   const voice = pickVoiceForLang(bcp47);
+  if (voices.length > 0 && !voice) {
+    options.onEnd?.();
+    return false;
+  }
+
+  synth.cancel();
+
   const chunks = clean.match(/[^.!?।]+[.!?।]*/g)?.filter((s) => s.trim()) ?? [clean];
 
   options.onStart?.();
@@ -213,6 +260,7 @@ export function speakText(
     }
     synth.speak(utterance);
   });
+  return true;
 }
 
 /**

@@ -10,6 +10,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { BlackboardSolution, LanguageCode } from '../types/app';
+import { t } from '../lib/i18n';
+import { useAppLanguage } from '../lib/useLanguage';
 import { isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
 
 export interface SarthiChalkboardProps {
@@ -33,27 +35,31 @@ interface BoardLine {
 
 export function SarthiChalkboard({
   solution,
-  title = 'Sarthi Chalkboard',
-  language = 'en',
+  title,
+  language,
   autoPlay = true,
   speakOnStep = false,
 }: SarthiChalkboardProps) {
+  const prefLang = useAppLanguage();
+  const activeLang = language ?? prefLang;
+  const boardTitle = title ?? t('chalkboard.defaultTitle', activeLang);
+
   const lines = useMemo<BoardLine[]>(() => {
     const out: BoardLine[] = [];
     if (solution.given.length > 0) {
       out.push({
         id: 'given',
         kind: 'given',
-        text: `Given: ${solution.given.join('  |  ')}`,
-        say: `Given values: ${solution.given.join(', ')}`,
+        text: `${t('chalkboard.givenPrefix', activeLang)} ${solution.given.join('  |  ')}`,
+        say: `${t('chalkboard.givenVoice', activeLang)} ${solution.given.join(', ')}`,
       });
     }
     if (solution.formula.trim()) {
       out.push({
         id: 'formula',
         kind: 'formula',
-        text: `Formula: ${solution.formula}`,
-        say: `Formula: ${solution.formula}`,
+        text: `${t('chalkboard.formulaPrefix', activeLang)} ${solution.formula}`,
+        say: `${t('chalkboard.formulaPrefix', activeLang)} ${solution.formula}`,
       });
     }
     solution.steps.forEach((step, idx) => {
@@ -69,20 +75,20 @@ export function SarthiChalkboard({
       out.push({
         id: 'answer',
         kind: 'answer',
-        text: `Answer: ${solution.answer}`,
-        say: `Final answer is ${solution.answer}`,
+        text: `${t('chalkboard.answerPrefix', activeLang)} ${solution.answer}`,
+        say: `${t('chalkboard.answerVoice', activeLang)} ${solution.answer}`,
       });
     }
     if (solution.tip?.trim()) {
       out.push({
         id: 'tip',
         kind: 'tip',
-        text: `Exam Tip: ${solution.tip}`,
+        text: `${t('chalkboard.tipPrefix', activeLang)} ${solution.tip}`,
         say: solution.tip,
       });
     }
     return out;
-  }, [solution]);
+  }, [solution, activeLang]);
 
   const total = lines.length;
   const [visibleCount, setVisibleCount] = useState<number>(() => (total > 0 ? 1 : 0));
@@ -125,8 +131,8 @@ export function SarthiChalkboard({
     if (lastSpokenIdxRef.current === activeIdx) return;
     lastSpokenIdxRef.current = activeIdx;
     const textToSpeak = activeLine.say || activeLine.text;
-    speakText(textToSpeak, language, { rate: Math.min(1.35, Math.max(0.85, speed)) });
-  }, [voiceOn, activeIdx, activeLine, language, speed]);
+    speakText(textToSpeak, activeLang, { rate: Math.min(1.35, Math.max(0.85, speed)) });
+  }, [voiceOn, activeIdx, activeLine, activeLang, speed]);
 
   const handleRestart = () => {
     stopSpeaking();
@@ -177,20 +183,35 @@ export function SarthiChalkboard({
 
   const handleSpeakCurrent = () => {
     if (!activeLine || !isTtsSupported()) return;
-    speakText(activeLine.say || activeLine.text, language, {
+    speakText(activeLine.say || activeLine.text, activeLang, {
       rate: Math.min(1.35, Math.max(0.85, speed)),
     });
   };
 
   const progressPct = total > 0 ? Math.round((visibleCount / total) * 100) : 0;
   const writeDurationSec = Math.max(0.28, Number((0.75 / speed).toFixed(2)));
+  const liveAnnouncement = activeLine
+    ? t('chalkboard.stepAnnouncement', activeLang, {
+        current: visibleCount,
+        total,
+        text: activeLine.say || activeLine.text,
+      })
+    : '';
 
   return (
-    <div className="sarthi-board" role="region" aria-label={title}>
+    <div className="sarthi-board" role="region" aria-label={boardTitle}>
+      <div
+        className="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="chalkboard-live-region"
+      >
+        {liveAnnouncement}
+      </div>
       <div className="sarthi-board-head flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <span className="inline-block h-2 w-2 rounded-full bg-[#f2c46b]" aria-hidden="true" />
-          <span className="font-semibold tracking-wider">{title}</span>
+          <span className="font-semibold tracking-wider">{boardTitle}</span>
           <span className="opacity-70">
             · {visibleCount}/{total}
           </span>
@@ -201,8 +222,8 @@ export function SarthiChalkboard({
             type="button"
             className="sarthi-board-btn"
             onClick={handleTogglePlay}
-            aria-label={isPlaying ? 'Pause chalkboard' : 'Play chalkboard'}
-            title={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? t('chalkboard.pauseAria', activeLang) : t('chalkboard.playAria', activeLang)}
+            title={isPlaying ? t('chalkboard.pause', activeLang) : t('chalkboard.play', activeLang)}
           >
             {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           </button>
@@ -211,8 +232,8 @@ export function SarthiChalkboard({
             type="button"
             className="sarthi-board-btn"
             onClick={handleRestart}
-            aria-label="Restart chalkboard"
-            title="Restart"
+            aria-label={t('chalkboard.restartAria', activeLang)}
+            title={t('chalkboard.restart', activeLang)}
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -222,8 +243,8 @@ export function SarthiChalkboard({
             className="sarthi-board-btn"
             onClick={handleStepBack}
             disabled={visibleCount <= 1}
-            aria-label="Previous step"
-            title="Step Back"
+            aria-label={t('chalkboard.prevAria', activeLang)}
+            title={t('chalkboard.stepBack', activeLang)}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -233,8 +254,8 @@ export function SarthiChalkboard({
             className="sarthi-board-btn"
             onClick={handleStepForward}
             disabled={visibleCount >= total}
-            aria-label="Next step"
-            title="Step Forward"
+            aria-label={t('chalkboard.nextAria', activeLang)}
+            title={t('chalkboard.stepForward', activeLang)}
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -244,16 +265,16 @@ export function SarthiChalkboard({
             onClick={handleShowAll}
             disabled={visibleCount >= total}
             className="inline-flex h-[30px] items-center gap-1 rounded-lg bg-white/10 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#f4f1e8] hover:bg-white/20 disabled:opacity-40 cursor-pointer"
-            title="Show all steps"
+            title={t('chalkboard.showAllTitle', activeLang)}
           >
             <Eye className="h-3.5 w-3.5" />
-            Show All
+            {t('chalkboard.showAll', activeLang)}
           </button>
 
           <div
             className="flex items-center rounded-lg bg-white/8 p-0.5"
             role="group"
-            aria-label="Playback speed"
+            aria-label={t('chalkboard.speedAria', activeLang)}
           >
             {SPEED_OPTIONS.map((opt) => (
               <button
@@ -277,8 +298,8 @@ export function SarthiChalkboard({
               className={`sarthi-board-btn ${voiceOn ? '!bg-[#f2c46b] !text-[#16261f]' : ''}`}
               onClick={handleToggleVoice}
               aria-pressed={voiceOn}
-              aria-label={voiceOn ? 'Mute step voice' : 'Speak steps aloud'}
-              title={voiceOn ? 'Auto-speak ON' : 'Auto-speak steps'}
+              aria-label={voiceOn ? t('chalkboard.muteAria', activeLang) : t('chalkboard.speakStepsAria', activeLang)}
+              title={voiceOn ? t('chalkboard.autoSpeakOn', activeLang) : t('chalkboard.autoSpeakOff', activeLang)}
             >
               {voiceOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             </button>
@@ -317,7 +338,9 @@ export function SarthiChalkboard({
       {activeLine?.say && (
         <div className="sarthi-board-caption flex items-center justify-between gap-3">
           <p className="m-0">
-            <span className="mr-1.5 font-semibold text-[#f2c46b]">Sarthi says:</span>
+            <span className="me-1.5 font-semibold text-[#f2c46b]">
+              {t('chalkboard.sarthiSays', activeLang)}
+            </span>
             {activeLine.say}
           </p>
           {isTtsSupported() && (
@@ -325,10 +348,10 @@ export function SarthiChalkboard({
               type="button"
               onClick={handleSpeakCurrent}
               className="shrink-0 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-[#f4f1e8] hover:bg-white/20 cursor-pointer"
-              aria-label="Speak this step aloud"
+              aria-label={t('chalkboard.speakStepAria', activeLang)}
             >
               <Volume2 className="h-3.5 w-3.5" />
-              Speak
+              {t('chalkboard.speakStep', activeLang)}
             </button>
           )}
         </div>

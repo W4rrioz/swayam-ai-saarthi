@@ -22,20 +22,35 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
-import type { ClassChapter, ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
+import type { ClassLevel, LanguageCode, LearningProgress, SarthiChatMessage } from '../types/app';
 import {
-  CLASS_LEVELS,
-  CLASS_SUBJECTS_BY_LEVEL,
-  getChapterVideos,
-  getDailyQuestionForLevel,
-  getSubjectsForLevel,
-} from '../data/classData';
-import { COURSES, getCourseMeta } from '../data/courses';
+  HOME_CLASS_LEVELS,
+  HOME_COURSE_SUMMARIES,
+  HOME_FEATURED_COURSES,
+  HOME_FEATURED_VIDEO_CHAPTERS,
+  getHomeDailyQuestionForLevel,
+  getHomeSubjectsForLevel,
+} from '../lib/homeSummary';
+import AiConsentGatePanel from '../components/AiConsentGatePanel';
+import AiDisclaimer from '../components/AiDisclaimer';
+import AiErrorBanner from '../components/AiErrorBanner';
+import AiFeedbackButtons from '../components/AiFeedbackButtons';
 import SarthiChalkboard from '../components/SarthiChalkboard';
-import { askSarthiChat, checkServerGeminiConfigured, hasConfiguredAiKey } from '../lib/ai';
+import SupportCard from '../components/SupportCard';
+import {
+  AiError,
+  askSarthiChat,
+  checkServerAiAvailable,
+  getFriendlyAiErrorMessage,
+  isAiError,
+  isLiveAiAvailable,
+} from '../lib/ai';
+import { detectCrisis } from '../../shared/safety';
+import { hasValidAiConsent } from '../lib/consent';
 import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   addMistake,
+  clearSarthiChat,
   loadPreferences,
   loadProgress,
   loadSarthiChat,
@@ -102,49 +117,49 @@ function renderFormattedReply(text: string) {
 const QUICK_DOORS = [
   {
     to: '/sarthi',
-    title: 'Sarthi AI Tutor',
-    subtitle: 'Step-by-step animated chalk blackboard, NCERT doubts & voice support.',
-    badge: 'Voice + Chalkboard',
+    titleKey: 'nav.sarthiShort' as const,
+    subtitleKey: 'home.doorSarthiDesc' as const,
+    badgeKey: 'home.doorSarthiBadge' as const,
     icon: Sparkles,
     accent: 'text-[var(--color-saffron-600)] bg-[var(--color-saffron-50)]',
   },
   {
     to: '/my-class',
-    title: 'Class 8–12 Study Hub',
-    subtitle: 'Curated chapter videos, crisp revision notes, and topic quizzes.',
-    badge: 'Class 8 Highlighted',
+    titleKey: 'footer.classHub' as const,
+    subtitleKey: 'home.doorClassDesc' as const,
+    badgeKey: 'home.doorClassBadge' as const,
     icon: GraduationCap,
     accent: 'text-[var(--color-peacock)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/courses',
-    title: 'Free Skill Courses',
-    subtitle: '40 curated courses across Tech, Trades, Healthcare, and Competitive Prep.',
-    badge: '40 Courses',
+    titleKey: 'footer.skillCourses' as const,
+    subtitleKey: 'home.doorCoursesDesc' as const,
+    badgeKey: 'home.doorCoursesBadge' as const,
     icon: BookOpen,
     accent: 'text-[var(--color-indigo)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/coach',
-    title: 'AI Study & Career Coach',
-    subtitle: 'Upload a marksheet or enter marks to build a tailored 6-tab weekly plan.',
-    badge: 'Marksheet OCR',
+    titleKey: 'footer.coach' as const,
+    subtitleKey: 'home.doorCoachDesc' as const,
+    badgeKey: 'home.doorCoachBadge' as const,
     icon: Compass,
     accent: 'text-[var(--color-rani)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/mentor',
-    title: 'Self-Paced Skill Mentor',
-    subtitle: '22 practical skills with module checklists and a Socratic mentor guide.',
-    badge: '22 Skills',
+    titleKey: 'nav.mentor' as const,
+    subtitleKey: 'home.doorMentorDesc' as const,
+    badgeKey: 'home.doorMentorBadge' as const,
     icon: UserCheck,
     accent: 'text-[var(--color-emeraldx-500)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/planner',
-    title: 'Exam Study Planner',
-    subtitle: 'Auto-build a timetable from weak chapters and track daily study goals.',
-    badge: 'Timetable',
+    titleKey: 'nav.planner' as const,
+    subtitleKey: 'home.doorPlannerDesc' as const,
+    badgeKey: 'home.doorPlannerBadge' as const,
     icon: Calendar,
     accent: 'text-[var(--color-marigold)] bg-[var(--color-paper-dim)]',
   },
@@ -164,11 +179,17 @@ export default function HomePage() {
   const [chatMessages, setChatMessages] = useState<SarthiChatMessage[]>(() => loadSarthiChat());
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
-  const [aiReady, setAiReady] = useState<boolean>(() => hasConfiguredAiKey());
+  const [chatError, setChatError] = useState<AiError | null>(null);
+  const [supportText, setSupportText] = useState<string | null>(null);
+  const [supportHint, setSupportHint] = useState<boolean>(false);
+  const [showConsentGate, setShowConsentGate] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [aiReady, setAiReady] = useState<boolean>(() => isLiveAiAvailable());
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
+  const chatAbortRef = useRef<AbortController | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatSectionRef = useRef<HTMLElement | null>(null);
@@ -176,9 +197,9 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    checkServerGeminiConfigured().then((serverReady) => {
+    checkServerAiAvailable().then((serverReady) => {
       if (active) {
-        setAiReady(hasConfiguredAiKey() || serverReady);
+        setAiReady(serverReady);
       }
     });
 
@@ -186,7 +207,7 @@ export default function HomePage() {
       setLang(loadPreferences().language);
       setProgress(loadProgress());
       setChatMessages(loadSarthiChat());
-      setAiReady(hasConfiguredAiKey());
+      setAiReady(isLiveAiAvailable());
     };
     window.addEventListener('swayam:storage-updated', sync);
     window.addEventListener('swayam:session-reset', sync);
@@ -208,6 +229,7 @@ export default function HomePage() {
 
   useEffect(() => {
     return () => {
+      chatAbortRef.current?.abort();
       stopListenRef.current?.();
       stopSpeaking();
     };
@@ -218,11 +240,29 @@ export default function HomePage() {
     savePreferences({ language: nextLang });
   };
 
+  const handleCancelChat = () => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setChatLoading(false);
+  };
+
   const sendChatQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (!trimmed || chatLoading) return;
 
+    if (detectCrisis(trimmed) !== 'high' && !hasValidAiConsent()) {
+      setPendingQuestion(trimmed);
+      setShowConsentGate(true);
+      setChatError(null);
+      return;
+    }
+
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
     setVoiceError(null);
+    setChatError(null);
     const currentHistory = loadSarthiChat();
     const userMsg: SarthiChatMessage = {
       id: `u-${Date.now()}`,
@@ -237,11 +277,25 @@ export default function HomePage() {
     setChatLoading(true);
 
     try {
+      setSupportText(null);
+      setSupportHint(false);
       const res = await askSarthiChat({
         question: trimmed,
         language: lang,
         history: nextHistory,
+        signal: controller.signal,
       });
+      if (res.cancelled) return;
+      if (res.support) {
+        setSupportText(res.text);
+        return;
+      }
+      if (res.supportHint) {
+        setSupportHint(true);
+      }
+      if (res.error) {
+        setChatError(res.error);
+      }
       if (!res.usedFallback) {
         setAiReady(true);
       }
@@ -250,23 +304,23 @@ export default function HomePage() {
         role: 'assistant',
         text: res.text,
         board: res.board,
+        usedFallback: res.usedFallback,
         timestamp: new Date().toISOString(),
       };
       const updated = [...nextHistory, assistantMsg];
       setChatMessages(updated);
       saveSarthiChat(updated);
-    } catch {
-      const fallbackMsg: SarthiChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: 'Sorry, something went wrong while preparing your answer. Please try again.',
-        timestamp: new Date().toISOString(),
-      };
-      const updated = [...nextHistory, fallbackMsg];
-      setChatMessages(updated);
-      saveSarthiChat(updated);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const typedErr = isAiError(err)
+        ? err
+        : new AiError('NETWORK', getFriendlyAiErrorMessage('NETWORK'));
+      setChatError(typedErr);
     } finally {
-      setChatLoading(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        setChatLoading(false);
+      }
     }
   };
 
@@ -318,10 +372,13 @@ export default function HomePage() {
   };
 
   const handleClearChat = () => {
+    handleCancelChat();
     stopSpeaking();
     setSpeakingId(null);
+    setChatError(null);
+    setSupportText(null);
     setChatMessages([]);
-    saveSarthiChat([]);
+    clearSarthiChat();
   };
 
   const handleExplainDailyInHomeChat = () => {
@@ -332,52 +389,22 @@ export default function HomePage() {
     void sendChatQuestion(prompt);
   };
 
-  const dailyQuestion = useMemo(() => getDailyQuestionForLevel(dqLevel), [dqLevel]);
+  const dailyQuestion = useMemo(() => getHomeDailyQuestionForLevel(dqLevel), [dqLevel]);
   const subjectsForLevel = useMemo(
-    () => getSubjectsForLevel(selectedLevel),
+    () => getHomeSubjectsForLevel(selectedLevel),
     [selectedLevel]
   );
 
   const startedCourses = useMemo(
     () =>
       progress.enrolledCourseSlugs
-        .map((slug) => COURSES.find((c) => c.slug === slug))
+        .map((slug) => HOME_COURSE_SUMMARIES.find((c) => c.slug === slug))
         .filter((c): c is NonNullable<typeof c> => Boolean(c)),
     [progress.enrolledCourseSlugs]
   );
 
-  const featuredCourses = useMemo(() => {
-    const preferredSlugs = [
-      'course-prompt-engineering',
-      'course-python-programming',
-      'course-data-analytics',
-      'course-spoken-english-communication',
-    ];
-    const picked = preferredSlugs
-      .map((slug) => COURSES.find((c) => c.slug === slug))
-      .filter((c): c is NonNullable<typeof c> => Boolean(c));
-    return picked.length >= 4 ? picked : COURSES.filter((c) => c.isFree).slice(0, 4);
-  }, []);
-
-  const featuredVideoChapters = useMemo(() => {
-    const picks: Array<{ chapter: ClassChapter; channel: string }> = [];
-    const targetLevels: ClassLevel[] = [8, 9, 10, 12];
-    for (const lvl of targetLevels) {
-      const subjects = CLASS_SUBJECTS_BY_LEVEL[lvl] ?? [];
-      for (const subj of subjects) {
-        const ch = subj.chapters.find((c) => Boolean(c.youtubeId));
-        if (ch && picks.length < 4) {
-          const videos = getChapterVideos(ch.id);
-          picks.push({
-            chapter: ch,
-            channel: videos[0]?.channel ?? 'NCERT Video Lesson',
-          });
-          break;
-        }
-      }
-    }
-    return picks;
-  }, []);
+  const featuredCourses = HOME_FEATURED_COURSES;
+  const featuredVideoChapters = HOME_FEATURED_VIDEO_CHAPTERS;
 
   const handleSelectDailyOption = (idx: number) => {
     if (!dailyQuestion || selectedOption !== null) return;
@@ -444,44 +471,37 @@ export default function HomePage() {
             <div className="card p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="datum">Your Device Progress</p>
-                  <h2 className="type-md mt-0.5">Continue Learning</h2>
+                  <p className="datum">{t('home.deviceProgressEyebrow', lang)}</p>
+                  <h2 className="type-md mt-0.5">{t('home.continueLearning', lang)}</h2>
                 </div>
                 <span className="chip-accent">
                   <Flame className="h-3.5 w-3.5" />
-                  {progress.dailyStreak.count}d streak
+                  {t('home.streakDays', lang, { count: progress.dailyStreak.count })}
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{startedCourses.length}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Courses</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('common.courses', lang)}</p>
                 </div>
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{passedQuizCount}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Chapters Passed</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('home.chaptersPassed', lang)}</p>
                 </div>
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{progress.badges.length}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Badges</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('home.badges', lang)}</p>
                 </div>
               </div>
 
               {startedCourses.length > 0 ? (
                 <div className="space-y-2.5">
                   {startedCourses.slice(0, 2).map((course) => {
-                    const totalLessons = course.modules.reduce(
-                      (acc, m) => acc + m.lessons.length,
-                      0
-                    );
-                    const doneLessons = course.modules.reduce(
-                      (acc, m) =>
-                        acc +
-                        m.lessons.filter((l) => progress.completedLessonIds.includes(l.id))
-                          .length,
-                      0
-                    );
+                    const totalLessons = course.lessonIds.length;
+                    const doneLessons = course.lessonIds.filter((id) =>
+                      progress.completedLessonIds.includes(id)
+                    ).length;
                     const pct =
                       totalLessons > 0 ? Math.round((doneLessons / totalLessons) * 100) : 0;
                     return (
@@ -508,8 +528,7 @@ export default function HomePage() {
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[var(--color-ink-line)] bg-[var(--color-paper)] p-3.5 text-xs text-[var(--color-ink-soft)]">
-                  Start any Class 8–12 chapter quiz or free skill course. Your notes, badges, and
-                  streak save automatically on this device.
+                  {t('home.emptyProgress', lang)}
                 </div>
               )}
 
@@ -526,10 +545,10 @@ export default function HomePage() {
 
               <div className="flex items-center justify-between pt-1 text-xs">
                 <Link to="/my-learning" className="btn-text py-1">
-                  Open My Learning <ArrowRight className="h-3.5 w-3.5" />
+                  {t('home.openMyLearning', lang)} <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 <Link to="/helper" className="text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]">
-                  Shared desk? Helper Mode
+                  {t('home.sharedHelperLink', lang)}
                 </Link>
               </div>
             </div>
@@ -542,7 +561,7 @@ export default function HomePage() {
         id="home-sarthi-chat"
         ref={chatSectionRef}
         className="container-x"
-        aria-label="Sarthi AI Study Chatbot"
+        aria-label={t('home.chatbotTitle', lang)}
       >
         <div className="card overflow-hidden">
           {/* Chatbot Header */}
@@ -553,30 +572,30 @@ export default function HomePage() {
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="type-md text-[var(--color-ink)]">Sarthi AI Study Chatbot</h2>
+                  <h2 className="type-md text-[var(--color-ink)]">{t('home.chatbotTitle', lang)}</h2>
                   {aiReady ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-emeraldx-500)]/30 bg-[var(--color-emeraldx-500)]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-emeraldx-500)]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-emeraldx-500)] animate-pulse" />
-                      Gemini AI Ready
+                      {t('myClass.geminiReady', lang)}
                     </span>
                   ) : (
                     <Link
                       to="/settings"
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink-soft)] hover:border-[var(--color-saffron-400)]"
                     >
-                      Offline Guide · Add Key in Settings
+                      {t('home.offlineSettingsLink', lang)}
                     </Link>
                   )}
                 </div>
                 <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                  Ask any Class 8–12 doubt, numerical, or skill concept right here — synced with Ask Sarthi.
+                  {t('home.chatbotSubtitle', lang)}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Sarthi chatbot language"
+                aria-label={t('home.chatbotLangAria', lang)}
                 value={lang}
                 onChange={(e) => handleChatLanguageChange(e.target.value as LanguageCode)}
                 className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] cursor-pointer"
@@ -593,22 +612,22 @@ export default function HomePage() {
                   type="button"
                   onClick={handleClearChat}
                   className="btn-ghost py-1.5 px-3 text-xs"
-                  aria-label="Clear chat history"
+                  aria-label={t('chat.clearChats', lang)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Clear
+                  {t('chat.clearChats', lang)}
                 </button>
               )}
 
               <Link to="/sarthi" className="btn-text text-xs px-2 py-1">
-                Full Chalkboard <ArrowRight className="h-3.5 w-3.5" />
+                {t('home.fullChalkboard', lang)} <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </div>
 
           {/* Quick "Ask to Explain" Prompt Chips */}
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-5 py-3">
-            <span className="datum mr-1">Ask to explain:</span>
+            <span className="datum me-1">{t('home.askToExplain', lang)}</span>
             {QUICK_EXPLAIN_PROMPTS.map((chip) => (
               <button
                 key={chip}
@@ -661,8 +680,15 @@ export default function HomePage() {
                             <SarthiChalkboard
                               solution={msg.board}
                               language={lang}
-                              title="Sarthi Chalkboard"
+                              title={t('myClass.chalkboardTitle', lang)}
                             />
+                          </div>
+                        )}
+                        {msg.usedFallback && (
+                          <div className="mt-2.5 pt-2 border-t border-[var(--color-ink-line)]">
+                            <Link to="/my-class" className="btn-text !py-0 !text-xs">
+                              {t('myClass.browseNotesLink', lang)}
+                            </Link>
                           </div>
                         )}
                       </>
@@ -675,14 +701,12 @@ export default function HomePage() {
                         type="button"
                         disabled={chatLoading}
                         onClick={() =>
-                          void sendChatQuestion(
-                            'Explain that even more simply with an everyday example'
-                          )
+                          void sendChatQuestion(t('home.explainSimplerPrompt', lang))
                         }
                         className="inline-flex items-center gap-1 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-ink)] hover:border-[var(--color-saffron-400)] hover:text-[var(--color-saffron-600)] transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Wand2 className="h-3 w-3 text-[var(--color-saffron-500)]" />
-                        Explain simpler
+                        {t('home.explainSimpler', lang)}
                       </button>
 
                       {isTtsSupported() && (
@@ -704,6 +728,13 @@ export default function HomePage() {
                           )}
                         </button>
                       )}
+                      {!msg.usedFallback && (
+                        <AiFeedbackButtons
+                          action={msg.board ? 'chat-board' : 'chat'}
+                          language={lang}
+                          compact
+                        />
+                      )}
                     </div>
                   )}
                 </div>
@@ -711,16 +742,47 @@ export default function HomePage() {
             )}
 
             {chatLoading && (
-              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-2">
+              <div className="panel w-fit px-4 py-3 text-xs text-[var(--color-ink-soft)] flex items-center gap-3">
                 <span className="voice-bars scale-75" aria-hidden="true">
                   <span />
                   <span />
                   <span />
                   <span />
                 </span>
-                Sarthi is preparing your explanation…
+                <span>{t('home.preparing', lang)}</span>
+                <button
+                  type="button"
+                  onClick={handleCancelChat}
+                  className="btn-ghost !py-1 !px-2.5 !text-[11px]"
+                >
+                  {t('common.cancel', lang)}
+                </button>
               </div>
             )}
+            {showConsentGate && (
+              <AiConsentGatePanel
+                language={lang}
+                compact
+                onGranted={() => {
+                  setShowConsentGate(false);
+                  const nextQ = pendingQuestion;
+                  setPendingQuestion(null);
+                  if (nextQ) {
+                    void sendChatQuestion(nextQ);
+                  }
+                }}
+                onDeclineOffline={() => {
+                  setShowConsentGate(false);
+                  if (pendingQuestion && detectCrisis(pendingQuestion) === 'moderate') {
+                    setSupportHint(true);
+                  }
+                  setPendingQuestion(null);
+                }}
+              />
+            )}
+            {supportText && <SupportCard language={lang} customText={supportText} compact />}
+            {supportHint && !supportText && <SupportCard variant="hint" language={lang} />}
+            <AiErrorBanner error={chatError} onDismiss={() => setChatError(null)} language={lang} />
           </div>
 
           {/* Input Composer */}
@@ -739,7 +801,11 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={handleToggleMic}
-                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                  aria-label={
+                    listening
+                      ? t('common.micStopAria', lang)
+                      : t('common.micStartAria', lang)
+                  }
                   title={t('common.micTap', lang)}
                   className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border cursor-pointer transition-colors ${
                     listening
@@ -754,7 +820,7 @@ export default function HomePage() {
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask any Class 8–12 question, formula, numerical, or skill doubt..."
+                placeholder={t('home.chatInputPlaceholder', lang)}
                 className="input flex-1 min-w-[200px] py-2 text-sm"
               />
               <button
@@ -763,9 +829,10 @@ export default function HomePage() {
                 className="btn-primary h-10 px-4 shrink-0 text-sm"
               >
                 <Send className="h-4 w-4" />
-                Ask / Explain
+                {t('home.askExplainBtn', lang)}
               </button>
             </div>
+            <AiDisclaimer language={lang} />
           </form>
         </div>
       </section>
@@ -774,11 +841,11 @@ export default function HomePage() {
       <section className="container-x space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="datum">Six Study Doors</p>
-            <h2 className="section-title mt-1">Where do you want to start?</h2>
+            <p className="datum">{t('home.sixDoorsEyebrow', lang)}</p>
+            <h2 className="section-title mt-1">{t('home.sixDoorsTitle', lang)}</h2>
           </div>
           <Link to="/search" className="btn-ghost py-2 text-xs">
-            Search Everything <ArrowRight className="h-3.5 w-3.5" />
+            {t('home.searchEverything', lang)} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -794,17 +861,17 @@ export default function HomePage() {
                     >
                       <Icon className="h-5 w-5" />
                     </span>
-                    <span className="chip text-[11px]">{door.badge}</span>
+                    <span className="chip text-[11px]">{t(door.badgeKey, lang)}</span>
                   </div>
                   <div>
                     <h3 className="text-lg font-bold text-[var(--color-ink)] group-hover:text-[var(--color-saffron-600)] transition-colors">
-                      {door.title}
+                      {t(door.titleKey, lang)}
                     </h3>
-                    <p className="mt-1 text-sm text-[var(--color-ink-soft)]">{door.subtitle}</p>
+                    <p className="mt-1 text-sm text-[var(--color-ink-soft)]">{t(door.subtitleKey, lang)}</p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-saffron-600)]">
-                  Open <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  {t('home.doorOpen', lang)} <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </span>
               </Link>
             );
@@ -818,14 +885,14 @@ export default function HomePage() {
         <div className="lg:col-span-7 card p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="datum">NCERT Curriculum · Classes 8–12</p>
-              <h2 className="type-lg mt-1">Class 8–12 Quick Subject Launcher</h2>
+              <p className="datum">{t('home.ncertEyebrow', lang)}</p>
+              <h2 className="type-lg mt-1">{t('home.launcherTitle', lang)}</h2>
             </div>
-            <span className="sticker">Class 8 Focus</span>
+            <span className="sticker">{t('home.class8Focus', lang)}</span>
           </div>
 
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select Class Level">
-            {CLASS_LEVELS.map((lvl) => {
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('home.selectClassAria', lang)}>
+            {HOME_CLASS_LEVELS.map((lvl) => {
               const active = selectedLevel === lvl;
               return (
                 <button
@@ -840,12 +907,11 @@ export default function HomePage() {
                   className={`filter-pill ${
                     lvl === 8 && !active ? 'border-[var(--color-saffron-400)]' : ''
                   }`}
-                  aria-pressed={active}
                 >
-                  Class {lvl}
+                  {t('common.classLabel', lang, { level: lvl })}
                   {lvl === 8 && (
-                    <span className="ml-1 rounded-full bg-[var(--color-saffron-500)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-on-accent)]">
-                      Popular
+                    <span className="ms-1 rounded-full bg-[var(--color-saffron-500)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-on-accent)]">
+                      {t('myClass.popular', lang)}
                     </span>
                   )}
                 </button>
@@ -859,15 +925,15 @@ export default function HomePage() {
                 key={subject.id}
                 type="button"
                 onClick={() => handleLaunchSubject(selectedLevel, subject.id)}
-                className="card-flat p-4 text-left flex items-center justify-between gap-3 cursor-pointer"
+                className="card-flat p-4 text-start flex items-center justify-between gap-3 cursor-pointer"
               >
                 <div>
-                  <p className="datum">Class {selectedLevel}</p>
+                  <p className="datum">{t('common.classLabel', lang, { level: selectedLevel })}</p>
                   <p className="text-base font-bold text-[var(--color-ink)] mt-0.5">
                     {subject.name}
                   </p>
                   <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                    {subject.chapters.length} chapters · Notes, Video &amp; Quiz
+                    {t('home.chaptersMeta', lang, { count: subject.chapterCount })}
                   </p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-saffron-600)]" />
@@ -880,18 +946,18 @@ export default function HomePage() {
         <div className="lg:col-span-5 card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="datum">Daily Practice · Build Streak</p>
-              <h2 className="type-md mt-0.5">Question of the Day</h2>
+              <p className="datum">{t('home.dailyEyebrow', lang)}</p>
+              <h2 className="type-md mt-0.5">{t('home.dailyTitle', lang)}</h2>
             </div>
             <select
-              aria-label="Daily question class level"
+              aria-label={t('home.dailyClassAria', lang)}
               value={dqLevel}
               onChange={(e) => handleSwitchDqLevel(Number(e.target.value) as ClassLevel)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold cursor-pointer"
             >
-              {CLASS_LEVELS.map((lvl) => (
+              {HOME_CLASS_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>
-                  Class {lvl}
+                  {t('common.classLabel', lang, { level: lvl })}
                 </option>
               ))}
             </select>
@@ -934,7 +1000,7 @@ export default function HomePage() {
                       type="button"
                       disabled={revealed}
                       onClick={() => handleSelectDailyOption(idx)}
-                      className={`w-full rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default ${styleClass}`}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-start text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default ${styleClass}`}
                     >
                       <span>{opt}</span>
                       {revealed && isCorrect && (
@@ -952,8 +1018,8 @@ export default function HomePage() {
                 <div className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] p-3.5 space-y-2 text-xs">
                   <p className="font-semibold text-[var(--color-ink)]">
                     {selectedOption === dailyQuestion.correctIndex
-                      ? 'Correct! Daily streak updated.'
-                      : 'Saved to your Mistakes Notebook for review.'}
+                      ? t('home.dailyCorrectMsg', lang)
+                      : t('home.dailySavedMistake', lang)}
                   </p>
                   <p className="text-[var(--color-ink-soft)]">{dailyQuestion.explanation}</p>
                   <div className="flex flex-wrap items-center gap-3 pt-0.5">
@@ -963,13 +1029,13 @@ export default function HomePage() {
                       className="btn-primary py-1.5 px-3 text-xs"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      Ask Sarthi to explain
+                      {t('home.dailyAskSarthi', lang)}
                     </button>
                     <Link
                       to={`/sarthi?q=${encodeURIComponent(dailyQuestion.question)}`}
                       className="btn-text py-0.5 text-xs"
                     >
-                      Open in Full Tutor <ArrowRight className="h-3 w-3" />
+                      {t('home.dailyOpenTutor', lang)} <ArrowRight className="h-3 w-3" />
                     </Link>
                   </div>
                 </div>
@@ -977,7 +1043,7 @@ export default function HomePage() {
             </div>
           ) : (
             <p className="text-sm text-[var(--color-ink-soft)]">
-              No daily question available for Class {dqLevel}.
+              {t('home.dailyNoQuestion', lang, { level: dqLevel })}
             </p>
           )}
         </div>
@@ -989,11 +1055,11 @@ export default function HomePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="datum">YouTube One-Shot &amp; Chapter Lessons</p>
-              <h2 className="section-title mt-1">Featured Video Lessons</h2>
+              <p className="datum">{t('home.videosEyebrow', lang)}</p>
+              <h2 className="section-title mt-1">{t('home.videosTitle', lang)}</h2>
             </div>
             <Link to="/my-class" className="btn-text">
-              Browse all Class 8–12 videos <ArrowRight className="h-4 w-4" />
+              {t('home.videosBrowseAll', lang)} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
@@ -1013,9 +1079,9 @@ export default function HomePage() {
                       className="h-full w-full object-cover"
                     />
                   )}
-                  <span className="badge-soft absolute bottom-2 left-2">
+                  <span className="badge-soft absolute bottom-2 start-2">
                     <PlayCircle className="h-3.5 w-3.5 text-[var(--color-saffron-500)]" />
-                    Class {chapter.level}
+                    {t('common.classLabel', lang, { level: chapter.level })}
                   </span>
                 </div>
                 <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
@@ -1036,21 +1102,22 @@ export default function HomePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="datum">Curated Skill Catalog</p>
-              <h2 className="section-title mt-1">Featured Free Courses</h2>
+              <p className="datum">{t('home.coursesEyebrow', lang)}</p>
+              <h2 className="section-title mt-1">{t('home.coursesTitle', lang)}</h2>
+              <p className="text-xs text-[var(--color-ink-mute)] mt-1">
+                {t('courses.illustrativeFigures', lang)}
+              </p>
             </div>
             <Link to="/courses" className="btn-text">
-              View all 40 courses <ArrowRight className="h-4 w-4" />
+              {t('home.coursesViewAll', lang)} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredCourses.map((course) => {
-              const meta = getCourseMeta(course.slug);
-              return (
+            {featuredCourses.map((course) => (
                 <div
                   key={course.slug}
-                  data-group={meta?.group ?? 'Technology'}
+                  data-group={course.group}
                   className="card course-ticket flex flex-col justify-between"
                 >
                   <div>
@@ -1064,7 +1131,12 @@ export default function HomePage() {
                     </div>
                     <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="course-ticket-group">{course.group}</span>
+                          <span className="chip !py-0 !px-1.5 !text-[10px]">
+                            {t('courses.sampleBadge', lang)}
+                          </span>
+                        </div>
                         <span className="chip text-[11px]">{course.priceLabel}</span>
                       </div>
                       <h3 className="text-base font-bold text-[var(--color-ink)] line-clamp-2">
@@ -1080,18 +1152,17 @@ export default function HomePage() {
                       to={`/learn/${course.slug}`}
                       className="btn-primary py-1.5 px-3 text-xs"
                     >
-                      Start Learning
+                      {t('home.startLearning', lang)}
                     </Link>
                     <Link
                       to={`/courses/${course.slug}`}
                       className="text-xs font-semibold text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
                     >
-                      Details
+                      {t('home.details', lang)}
                     </Link>
                   </div>
                 </div>
-              );
-            })}
+              ))}
           </div>
         </div>
       </section>

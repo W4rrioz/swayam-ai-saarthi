@@ -20,6 +20,8 @@ import {
   COURSE_META,
   COURSES,
 } from '../data/courses';
+import { t } from '../lib/i18n';
+import SampleListingsNotice from '../components/SampleListingsNotice';
 import { loadPreferences, loadProgress, toggleLessonBookmark } from '../lib/storage';
 import type { Course, LearningProgress } from '../types/app';
 
@@ -83,8 +85,6 @@ export default function CoursesPage() {
     }
   }, [compareSlugs]);
 
-  const isHi = lang === 'hi';
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = COURSES.filter((course) => {
@@ -133,7 +133,7 @@ export default function CoursesPage() {
         return prev.filter((s) => s !== slug);
       }
       if (prev.length >= 3) {
-        setCompareNotice('You can compare up to 3 courses at once. Remove one to add another.');
+        setCompareNotice(t('courses.compareLimit', lang));
         return prev;
       }
       return [...prev, slug];
@@ -171,17 +171,11 @@ export default function CoursesPage() {
     <div className="container-x py-8 space-y-6">
       {/* Header */}
       <header className="space-y-3">
-        <span className="kicker">{isHi ? 'कौशल और पढ़ाई कोर्स' : 'Skill & Learning Catalog'}</span>
+        <span className="kicker">{t('courses.kicker', lang)}</span>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="section-title">
-              {isHi ? '40 चुने हुए कोर्स ब्राउज़ करें' : 'Explore All 40 Curated Courses'}
-            </h1>
-            <p className="type-lede mt-2 max-w-2xl">
-              {isHi
-                ? 'सीधे अपने ब्राउज़र में सीखें — बिना किसी लॉगिन के। प्रोग्रेस आपके डिवाइस पर सेव होती है।'
-                : 'Start any course immediately with instant access. Progress, bookmarks, and notes save directly on your device.'}
-            </p>
+            <h1 className="section-title">{t('courses.title', lang)}</h1>
+            <p className="type-lede mt-2 max-w-2xl">{t('courses.subtitle', lang)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -191,36 +185,34 @@ export default function CoursesPage() {
               aria-pressed={onlyBookmarked}
             >
               <Bookmark className="w-4 h-4" />
-              {isHi ? 'बुकमार्क' : 'Bookmarked'}
+              {t('courses.bookmarked', lang)}
             </button>
             <Link to="/my-learning" className="btn-ghost">
-              {isHi ? 'मेरी पढ़ाई' : 'My Learning'}
+              {t('courses.myLearning', lang)}
             </Link>
           </div>
         </div>
       </header>
 
+      <SampleListingsNotice language={lang} />
+
       {/* Search & Filters Panel */}
       <section className="panel p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)]" />
+            <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                isHi
-                  ? 'कोर्स, विषय, शहर या प्रदाता खोजें...'
-                  : 'Search Python, Solar, Nursing, UPSC, city, or trainer...'
-              }
-              className="input pl-10"
-              aria-label="Search courses"
+              placeholder={t('courses.searchPlaceholder', lang)}
+              className="input ps-10"
+              aria-label={t('courses.searchAria', lang)}
             />
           </div>
           <div className="flex items-center gap-2">
             <label htmlFor="course-sort" className="text-xs font-medium text-[var(--color-ink-mute)] whitespace-nowrap">
-              Sort:
+              {t('courses.sortLabel', lang)}
             </label>
             <select
               id="course-sort"
@@ -228,19 +220,19 @@ export default function CoursesPage() {
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="input py-2 text-sm"
             >
-              <option value="recommended">Recommended</option>
-              <option value="free-first">Free First</option>
-              <option value="video-first">Video Lessons First</option>
-              <option value="lessons">Most Lessons</option>
-              <option value="title">Title (A–Z)</option>
+              <option value="recommended">{t('courses.sort.recommended', lang)}</option>
+              <option value="free-first">{t('courses.sort.freeFirst', lang)}</option>
+              <option value="video-first">{t('courses.sort.videoFirst', lang)}</option>
+              <option value="lessons">{t('courses.sort.lessons', lang)}</option>
+              <option value="title">{t('courses.sort.title', lang)}</option>
             </select>
           </div>
         </div>
 
         {/* Group pills */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink-mute)] mr-1">
-            <Filter className="w-3.5 h-3.5" /> Group:
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink-mute)] me-1">
+            <Filter className="w-3.5 h-3.5" /> {t('courses.groupLabel', lang)}
           </span>
           {['All', ...COURSE_GROUPS].map((g) => (
             <button
@@ -250,7 +242,7 @@ export default function CoursesPage() {
               aria-pressed={group === g}
               className="filter-pill"
             >
-              {g}
+              {g === 'All' ? t('common.all', lang) : g}
             </button>
           ))}
         </div>
@@ -259,7 +251,7 @@ export default function CoursesPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div>
             <label htmlFor="filter-category" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Category
+              {t('courses.categoryLabel', lang)}
             </label>
             <select
               id="filter-category"
@@ -267,7 +259,7 @@ export default function CoursesPage() {
               onChange={(e) => setCategory(e.target.value)}
               className="input py-2 text-sm"
             >
-              <option value="All">All Categories</option>
+              <option value="All">{t('courses.allCategories', lang)}</option>
               {COURSE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -278,7 +270,7 @@ export default function CoursesPage() {
 
           <div>
             <label htmlFor="filter-mode" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Mode
+              {t('courses.modeLabel', lang)}
             </label>
             <select
               id="filter-mode"
@@ -286,16 +278,16 @@ export default function CoursesPage() {
               onChange={(e) => setMode(e.target.value as typeof mode)}
               className="input py-2 text-sm"
             >
-              <option value="All">All Modes</option>
-              <option value="Online">Online</option>
-              <option value="Offline">Offline</option>
-              <option value="Hybrid">Hybrid</option>
+              <option value="All">{t('courses.allModes', lang)}</option>
+              <option value="Online">{t('courses.mode.online', lang)}</option>
+              <option value="Offline">{t('courses.mode.offline', lang)}</option>
+              <option value="Hybrid">{t('courses.mode.hybrid', lang)}</option>
             </select>
           </div>
 
           <div>
             <label htmlFor="filter-city" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              City
+              {t('courses.cityLabel', lang)}
             </label>
             <select
               id="filter-city"
@@ -303,8 +295,8 @@ export default function CoursesPage() {
               onChange={(e) => setCity(e.target.value)}
               className="input py-2 text-sm"
             >
-              <option value="All">All Cities</option>
-              <option value="Online">Online</option>
+              <option value="All">{t('courses.allCities', lang)}</option>
+              <option value="Online">{t('courses.mode.online', lang)}</option>
               {COURSE_CITIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -315,7 +307,7 @@ export default function CoursesPage() {
 
           <div>
             <label htmlFor="filter-level" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Level
+              {t('courses.levelLabel', lang)}
             </label>
             <select
               id="filter-level"
@@ -323,16 +315,16 @@ export default function CoursesPage() {
               onChange={(e) => setLevel(e.target.value as typeof level)}
               className="input py-2 text-sm"
             >
-              <option value="All">All Levels</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
-              <option value="Advanced">Advanced</option>
+              <option value="All">{t('courses.allLevels', lang)}</option>
+              <option value="Beginner">{t('mentor.level.beginner', lang)}</option>
+              <option value="Intermediate">{t('mentor.level.intermediate', lang)}</option>
+              <option value="Advanced">{t('mentor.level.advanced', lang)}</option>
             </select>
           </div>
 
           <div>
             <label htmlFor="filter-price" className="block text-xs font-medium text-[var(--color-ink-mute)] mb-1">
-              Fee Info
+              {t('courses.feeLabel', lang)}
             </label>
             <select
               id="filter-price"
@@ -340,21 +332,20 @@ export default function CoursesPage() {
               onChange={(e) => setPriceFilter(e.target.value as typeof priceFilter)}
               className="input py-2 text-sm"
             >
-              <option value="All">Free & Paid Info</option>
-              <option value="Free">Free Courses</option>
-              <option value="Paid">Institute Fee Listed</option>
+              <option value="All">{t('courses.feeAll', lang)}</option>
+              <option value="Free">{t('courses.feeFree', lang)}</option>
+              <option value="Paid">{t('courses.feePaid', lang)}</option>
             </select>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[var(--color-ink-mute)]">
           <span>
-            Showing <strong className="text-[var(--color-ink)]">{filtered.length}</strong> of{' '}
-            {COURSES.length} courses
+            {t('courses.showingCount', lang, { count: filtered.length, total: COURSES.length })}
           </span>
           {hasActiveFilters && (
             <button type="button" onClick={resetFilters} className="btn-text text-xs">
-              <X className="w-3.5 h-3.5" /> Reset all filters
+              <X className="w-3.5 h-3.5" /> {t('courses.resetFilters', lang)}
             </button>
           )}
         </div>
@@ -369,7 +360,7 @@ export default function CoursesPage() {
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <GitCompare className="w-4 h-4 text-[var(--color-saffron-500)]" />
-              <span>Compare Courses ({compareSlugs.length}/3 selected)</span>
+              <span>{t('courses.compareHeading', lang, { count: compareSlugs.length })}</span>
             </div>
             {compareNotice && <p className="text-xs text-[var(--color-saffron-600)]">{compareNotice}</p>}
             <div className="flex flex-wrap gap-1.5">
@@ -382,7 +373,7 @@ export default function CoursesPage() {
                     <button
                       type="button"
                       onClick={() => toggleCompare(slug)}
-                      aria-label={`Remove ${c.title} from compare`}
+                      aria-label={t('courses.removeCompareAria', lang, { title: c.title })}
                       className="ml-1 hover:opacity-75"
                     >
                       <X className="w-3 h-3" />
@@ -402,14 +393,14 @@ export default function CoursesPage() {
               }}
               className="btn-ghost py-2 px-3 text-xs"
             >
-              Clear
+              {t('common.clear', lang)}
             </button>
             <Link
               to={`/courses/compare?ids=${encodeURIComponent(compareSlugs.join(','))}`}
               className="btn-primary py-2 px-4 text-xs"
             >
               <GitCompare className="w-3.5 h-3.5" />
-              Compare Now
+              {t('courses.compareNow', lang)}
             </Link>
           </div>
         </section>
@@ -419,12 +410,12 @@ export default function CoursesPage() {
       {filtered.length === 0 ? (
         <div className="panel p-10 text-center space-y-3">
           <Sparkles className="w-8 h-8 mx-auto text-[var(--color-saffron-500)]" />
-          <h2 className="type-md">No courses match these filters</h2>
+          <h2 className="type-md">{t('courses.emptyTitle', lang)}</h2>
           <p className="text-sm text-[var(--color-ink-mute)]">
-            Try clearing a city or category filter to explore all 40 courses.
+            {t('courses.emptyDesc', lang)}
           </p>
           <button type="button" onClick={resetFilters} className="btn-primary">
-            Show All Courses
+            {t('courses.showAllCourses', lang)}
           </button>
         </div>
       ) : (
@@ -452,22 +443,26 @@ export default function CoursesPage() {
                         loading="lazy"
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                      <div className="absolute top-2.5 start-2.5 flex flex-wrap gap-1.5">
                         <span className="sticker">
-                          {course.isFree ? 'Free' : course.priceLabel}
+                          {course.isFree ? t('common.free', lang) : course.priceLabel}
                         </span>
                         {hasVideo && (
                           <span className="badge-soft">
                             <PlayCircle className="w-3.5 h-3.5 text-[var(--color-saffron-500)]" />
-                            YouTube Lessons
+                            {t('courses.youtubeLessons', lang)}
                           </span>
                         )}
                       </div>
                       <button
                         type="button"
                         onClick={() => handleBookmark(course.slug)}
-                        aria-label={isBookmarked ? `Remove bookmark for ${course.title}` : `Bookmark ${course.title}`}
-                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full grid place-items-center bg-[var(--color-paper-light)]/90 border border-[var(--color-ink-line)] text-[var(--color-ink)] hover:scale-105 transition"
+                        aria-label={
+                          isBookmarked
+                            ? t('courses.removeBookmarkAria', lang, { title: course.title })
+                            : t('courses.bookmarkAria', lang, { title: course.title })
+                        }
+                        className="absolute top-2.5 end-2.5 w-8 h-8 rounded-full grid place-items-center bg-[var(--color-paper-light)]/90 border border-[var(--color-ink-line)] text-[var(--color-ink)] hover:scale-105 transition"
                       >
                         {isBookmarked ? (
                           <BookmarkCheck className="w-4 h-4 text-[var(--color-saffron-500)]" />
@@ -479,10 +474,15 @@ export default function CoursesPage() {
 
                     <div className="p-4 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="course-ticket-group">{meta?.group ?? course.category}</span>
+                          <span className="chip !py-0 !px-1.5 !text-[10px]">
+                            {t('courses.sampleBadge', lang)}
+                          </span>
+                        </div>
                         {isEnrolled && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-emeraldx-500)]">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Started
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('courses.savedBadge', lang)}
                           </span>
                         )}
                       </div>
@@ -505,7 +505,11 @@ export default function CoursesPage() {
                           <MapPin className="w-3 h-3" /> {course.mode} · {course.city}
                         </span>
                         <span className="chip">
-                          <Clock className="w-3 h-3" /> {course.modules.length} modules · {lessonCount} lessons
+                          <Clock className="w-3 h-3" />{' '}
+                          {t('courses.modulesLessons', lang, {
+                            modules: course.modules.length,
+                            lessons: lessonCount,
+                          })}
                         </span>
                       </div>
                     </div>
@@ -519,11 +523,11 @@ export default function CoursesPage() {
                       className="filter-pill min-h-8 px-3 py-1 text-xs"
                     >
                       <GitCompare className="w-3.5 h-3.5" />
-                      {isCompared ? 'Compared' : 'Compare'}
+                      {isCompared ? t('courses.compared', lang) : t('courses.compare', lang)}
                     </button>
 
                     <Link to={`/courses/${course.slug}`} className="btn-primary py-1.5 px-3.5 text-xs">
-                      {isEnrolled ? 'Continue' : 'View Course'}
+                      {isEnrolled ? t('mentor.continueBtn', lang) : t('courses.viewCourse', lang)}
                     </Link>
                   </div>
                 </article>
@@ -538,7 +542,9 @@ export default function CoursesPage() {
                 onClick={() => setShowAll((v) => !v)}
                 className="btn-ghost"
               >
-                {showAll ? 'Show first 12 courses' : `Show all ${filtered.length} matching courses`}
+                {showAll
+                  ? t('courses.showFirst12', lang)
+                  : t('courses.showAllMatching', lang, { count: filtered.length })}
               </button>
             </div>
           )}
