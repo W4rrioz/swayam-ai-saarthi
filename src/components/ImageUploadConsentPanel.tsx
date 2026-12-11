@@ -29,7 +29,7 @@ export default function ImageUploadConsentPanel({
           <p className="text-sm font-semibold">
             {t(isPhotoDoubt ? 'tutor.photoConsentHeading' : 'coach.ocrConsentHeading', language)}
           </p>
-          <ul className="list-disc pl-4 space-y-1 text-[var(--color-ink-soft)]">
+          <ul className="list-disc ps-4 space-y-1 text-[var(--color-ink-soft)]">
             <li>
               <strong>{t('coach.ocrWhatLabel', language)}</strong>{' '}
               {t(isPhotoDoubt ? 'tutor.photoWhatText' : 'coach.ocrWhatText', language)}

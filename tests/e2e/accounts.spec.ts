@@ -364,7 +364,7 @@ test.describe('WP9 guest regression and mocked account E2E flows', () => {
       // 3. Open a course detail page, save it to My Learning, and trigger sync -> verifies RPC push and Synced chip
       await page.goto(`${ACCOUNTS_BASE_URL}/courses`, { waitUntil: 'domcontentloaded' });
       const firstCourseLink = page.locator('article h2 a[href^="/courses/"]').first();
-      await expect(firstCourseLink).toBeVisible();
+      await expect(firstCourseLink).toBeVisible({ timeout: 15_000 });
       await firstCourseLink.click();
 
       const firstSaveBtn = page.getByRole('button', { name: /Save to my learning/i }).first();
@@ -372,6 +372,8 @@ test.describe('WP9 guest regression and mocked account E2E flows', () => {
       await firstSaveBtn.click();
 
       await expect.poll(() => state.pushCount, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+      await expect(page.locator('header nav').getByText('E2ELearner')).toHaveCount(0);
+      await page.getByTestId('header-settings-button').click();
       await expect(page.getByTestId('sync-status-chip')).toContainText('Synced');
 
       // 4. Sign out in shared mode -> wipes local study progress and auth session

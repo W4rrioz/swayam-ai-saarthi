@@ -1,7 +1,9 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
+import { t } from './lib/i18n';
+import { useAppLanguage } from './lib/useLanguage';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
 
@@ -31,9 +33,12 @@ const AccountPage = lazy(() => import('./pages/AccountPage'));
 const GuardianConfirmPage = lazy(() => import('./pages/GuardianConfirmPage'));
 
 function RouteLoader() {
+  const language = useAppLanguage();
   return (
     <div className="container-x py-12">
-      <div className="panel p-6 text-sm text-[var(--color-ink-soft)]">Loading…</div>
+      <div className="panel p-6 text-sm text-[var(--color-ink-soft)]">
+        {t('common.loading', language)}
+      </div>
     </div>
   );
 }
@@ -77,6 +82,14 @@ function RoutedViews() {
 }
 
 export default function App() {
+  const [, setI18nRevision] = useState(0);
+
+  useEffect(() => {
+    const onLoaded = () => setI18nRevision((rev) => rev + 1);
+    window.addEventListener('swayam:i18n-loaded', onLoaded);
+    return () => window.removeEventListener('swayam:i18n-loaded', onLoaded);
+  }, []);
+
   return (
     <BrowserRouter>
       <Layout>

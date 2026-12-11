@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HeartHandshake, PhoneCall, Users } from 'lucide-react';
 import { HELPLINES } from '../../shared/safety';
-import { t } from '../lib/i18n';
+import { t, type UiStringKey } from '../lib/i18n';
 import { loadPreferences } from '../lib/storage';
 import type { LanguageCode } from '../types/app';
 
@@ -18,8 +18,6 @@ export default function HelpPage() {
       window.removeEventListener('swayam:session-reset', sync);
     };
   }, []);
-
-  const isHi = language === 'hi';
 
   return (
     <div className="container-x py-8 max-w-4xl space-y-6">
@@ -51,10 +49,10 @@ export default function HelpPage() {
             <article key={line.id} className="card p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <h3 className="text-base font-bold text-[var(--color-ink)]">
-                  {isHi ? line.nameHi : line.name}
+                  {t(`helpline.${line.id}.name` as UiStringKey, language)}
                 </h3>
                 <p className="text-xs text-[var(--color-ink-soft)] leading-relaxed">
-                  {isHi ? line.descriptionHi : line.description}
+                  {t(`helpline.${line.id}.desc` as UiStringKey, language)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

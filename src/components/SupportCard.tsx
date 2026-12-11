@@ -1,7 +1,7 @@
 import { PhoneCall, ShieldAlert, HeartHandshake } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { HELPLINES, buildSupportMessage } from '../../shared/safety';
-import { t } from '../lib/i18n';
+import { t, type UiStringKey } from '../lib/i18n';
 import type { LanguageCode } from '../types/app';
 
 export interface SupportCardProps {
@@ -21,8 +21,6 @@ export default function SupportCard({
   className = '',
   onNavigate,
 }: SupportCardProps) {
-  const isHi = language === 'hi';
-
   if (variant === 'hint') {
     return (
       <div
@@ -95,7 +93,7 @@ export default function SupportCard({
             className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] p-2.5 space-y-1"
           >
             <p className="text-xs font-semibold text-[var(--color-ink)]">
-              {isHi ? line.nameHi : line.name}
+              {t(`helpline.${line.id}.name` as UiStringKey, language)}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <a

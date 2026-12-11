@@ -91,33 +91,37 @@ function renderFormattedText(text: string) {
 
 function MiniBoardCard({
   board,
+  language,
   onOpenFullTutor,
 }: {
   board: BlackboardSolution;
+  language: LanguageCode;
   onOpenFullTutor: () => void;
 }) {
   return (
     <div className="sarthi-board mt-2.5 text-xs">
       <div className="sarthi-board-head">
-        <span>Chalkboard Solution</span>
+        <span>{t('fab.boardHeading', language)}</span>
         <button
           type="button"
           onClick={onOpenFullTutor}
           className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-medium text-[#ffe7a8] hover:bg-white/20 cursor-pointer"
         >
-          Full Board <ArrowUpRight className="h-3 w-3" />
+          {t('fab.fullBoard', language)} <ArrowUpRight className="h-3 w-3" />
         </button>
       </div>
       <div className="p-3 space-y-2 font-mono">
         {board.given.length > 0 && (
           <div className="sarthi-chalk-given text-xs">
-            Given: {board.given.join(' · ')}
+            {t('fab.givenLabel', language, { items: board.given.join(' · ') })}
           </div>
         )}
         {board.formula && (
-          <div className="sarthi-chalk-formula text-xs">Formula: {board.formula}</div>
+          <div className="sarthi-chalk-formula text-xs">
+            {t('fab.formulaLabel', language, { formula: board.formula })}
+          </div>
         )}
-        <ol className="space-y-1 pl-4 list-decimal text-[12px]">
+        <ol className="space-y-1 ps-4 list-decimal text-[12px]">
           {board.steps.map((s, idx) => (
             <li key={idx} className="text-[#f4f1e8]">
               {s.board}
@@ -332,7 +336,7 @@ export default function AskSarthiFab() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label={t('cta.askSarthi', language)}
-          className="fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2.5 rounded-full bg-[var(--color-saffron-500)] px-4 py-3 text-sm font-semibold text-[var(--color-on-accent)] shadow-[var(--shadow-float)] hover:bg-[var(--color-saffron-600)] hover:-translate-y-0.5 transition-all cursor-pointer"
+          className="fixed bottom-20 end-4 lg:bottom-6 lg:end-6 z-40 inline-flex items-center gap-2.5 rounded-full bg-[var(--color-saffron-500)] px-4 py-3 text-sm font-semibold text-[var(--color-on-accent)] shadow-[var(--shadow-float)] hover:bg-[var(--color-saffron-600)] hover:-translate-y-0.5 transition-all cursor-pointer"
         >
           <Sparkles className="h-4 w-4" />
           <span>{t('nav.sarthi', language)}</span>
@@ -344,10 +348,10 @@ export default function AskSarthiFab() {
           className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
-          aria-label="Ask Sarthi AI Companion"
+          aria-label={t('fab.dialogAria', language)}
         >
           <div
-            className="flex h-full w-full max-w-md flex-col bg-[var(--color-paper)] border-l border-[var(--color-ink-line)] shadow-2xl"
+            className="flex h-full w-full max-w-md flex-col bg-[var(--color-paper)] border-s border-[var(--color-ink-line)] shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-4 py-3">
@@ -357,17 +361,17 @@ export default function AskSarthiFab() {
                 </span>
                 <div className="min-w-0">
                   <h2 className="text-base font-bold text-[var(--color-ink)] leading-tight">
-                    Sarthi AI
+                    {t('fab.title', language)}
                   </h2>
                   <p className="text-[11px] text-[var(--color-ink-mute)] truncate">
-                    Class 8–12 doubts · Skills · Voice
+                    {t('fab.subtitle', language)}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5">
                 <select
-                  aria-label="Chat language"
+                  aria-label={t('fab.langAria', language)}
                   value={language}
                   onChange={(e) => handleLanguageChange(e.target.value as LanguageCode)}
                   className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] cursor-pointer"
@@ -393,7 +397,7 @@ export default function AskSarthiFab() {
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  aria-label="Close Ask Sarthi"
+                  aria-label={t('fab.closeAria', language)}
                   className="nav-icon h-8 w-8 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -409,7 +413,7 @@ export default function AskSarthiFab() {
                 className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
               >
                 <Sparkles className="h-3 w-3 text-[var(--color-saffron-500)]" />
-                Full Tutor
+                {t('fab.fullTutor', language)}
               </button>
               <button
                 type="button"
@@ -417,7 +421,7 @@ export default function AskSarthiFab() {
                 className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
               >
                 <GraduationCap className="h-3 w-3" />
-                Class 8–12
+                {t('nav.myClass', language)}
               </button>
               <button
                 type="button"
@@ -425,7 +429,7 @@ export default function AskSarthiFab() {
                 className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
               >
                 <BookOpen className="h-3 w-3" />
-                Courses
+                {t('common.courses', language)}
               </button>
               <button
                 type="button"
@@ -433,7 +437,7 @@ export default function AskSarthiFab() {
                 className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
               >
                 <Compass className="h-3 w-3" />
-                AI Coach
+                {t('nav.coach', language)}
               </button>
               <button
                 type="button"
@@ -441,7 +445,7 @@ export default function AskSarthiFab() {
                 className="chip shrink-0 hover:border-[var(--color-saffron-400)] cursor-pointer"
               >
                 <Calendar className="h-3 w-3" />
-                Planner
+                {t('nav.planner', language)}
               </button>
             </div>
 
@@ -451,22 +455,22 @@ export default function AskSarthiFab() {
                 <div className="space-y-4">
                   <div className="panel p-4">
                     <p className="text-sm font-semibold text-[var(--color-ink)]">
-                      Namaste! Ask me any Class 8–12 doubt, numerical, or skill question.
+                      {t('fab.welcomeTitle', language)}
                     </p>
                     <p className="mt-1 text-xs text-[var(--color-ink-soft)]">
-                      Numerical questions open a step-by-step chalk blackboard automatically.
+                      {t('fab.welcomeDesc', language)}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <p className="datum">Try a starter question</p>
+                    <p className="datum">{t('fab.starterHeading', language)}</p>
                     <div className="flex flex-wrap gap-2">
                       {STARTER_PROMPTS.map((chip) => (
                         <button
                           key={chip}
                           type="button"
                           onClick={() => sendQuestion(chip)}
-                          className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-2 text-left text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-saffron-400)] hover:bg-[var(--color-saffron-50)] transition-colors cursor-pointer"
+                          className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-3 py-2 text-start text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-saffron-400)] hover:bg-[var(--color-saffron-50)] transition-colors cursor-pointer"
                         >
                           {chip}
                         </button>
@@ -497,6 +501,7 @@ export default function AskSarthiFab() {
                           {msg.board && (
                             <MiniBoardCard
                               board={msg.board}
+                              language={language}
                               onOpenFullTutor={() => goToRoute('/sarthi')}
                             />
                           )}
@@ -507,7 +512,7 @@ export default function AskSarthiFab() {
                                 onClick={() => goToRoute('/my-class')}
                                 className="btn-text !py-0 !text-xs"
                               >
-                                Browse Class 8–12 Notes in My Class →
+                                {t('myClass.browseNotesLink', language)}
                               </button>
                             </div>
                           )}
@@ -558,14 +563,14 @@ export default function AskSarthiFab() {
                       <span />
                       <span />
                     </span>
-                    Sarthi is thinking…
+                    {t('fab.thinking', language)}
                   </div>
                   <button
                     type="button"
                     onClick={handleCancelRequest}
                     className="btn-ghost !py-1 !px-2.5 !text-[11px]"
                   >
-                    Cancel
+                    {t('common.cancel', language)}
                   </button>
                 </div>
               )}
@@ -625,7 +630,11 @@ export default function AskSarthiFab() {
                   <button
                     type="button"
                     onClick={toggleMic}
-                    aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                    aria-label={
+                      listening
+                        ? t('common.micStopAria', language)
+                        : t('common.micStartAria', language)
+                    }
                     title={t('common.micTap', language)}
                     className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border cursor-pointer transition-colors ${
                       listening
@@ -646,7 +655,7 @@ export default function AskSarthiFab() {
                 <button
                   type="submit"
                   disabled={!input.trim() || loading}
-                  aria-label="Send question"
+                  aria-label={t('fab.sendAria', language)}
                   className="btn-primary h-10 w-10 shrink-0 p-0 rounded-full"
                 >
                   <Send className="h-4 w-4" />

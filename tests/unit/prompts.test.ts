@@ -397,4 +397,26 @@ describe('shared/prompts validators and buildPrompt', () => {
     expect(validateAiJsonOutput('photo-doubt', '{"question": 123}').ok).toBe(false);
     expect(validateAiJsonOutput('chapter-pack', 'not json at all').ok).toBe(false);
   });
+
+  it('includes both language name and target script for all 13 languages', () => {
+    const expectedScripts: Record<string, string> = {
+      en: 'Latin script',
+      hi: 'Devanagari script',
+      bn: 'Bengali script',
+      mr: 'Devanagari script',
+      te: 'Telugu script',
+      ta: 'Tamil script',
+      gu: 'Gujarati script',
+      kn: 'Kannada script',
+      ml: 'Malayalam script',
+      pa: 'Gurmukhi script',
+      or: 'Odia script',
+      as: 'Assamese script',
+      ur: 'Urdu (Perso-Arabic) script',
+    };
+    for (const [code, scriptPhrase] of Object.entries(expectedScripts)) {
+      const built = buildPrompt('chat', { question: 'Explain friction', language: code });
+      expect(built.systemPrompt).toContain(scriptPhrase);
+    }
+  });
 });

@@ -705,7 +705,7 @@ export default function MyClassPage() {
 
       {/* Daily Question of the Day */}
       {dailyQuestion && (
-        <section className="panel p-5 space-y-3 border-l-4 border-l-[var(--color-saffron-500)]">
+        <section className="panel p-5 space-y-3 border-s-4 border-s-[var(--color-saffron-500)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[var(--color-saffron-500)]" />
@@ -738,7 +738,7 @@ export default function MyClassPage() {
                   type="button"
                   disabled={answered}
                   onClick={() => handleDailyAnswer(idx)}
-                  className={`text-left p-3 rounded-xl border text-sm transition ${cls}`}
+                  className={`text-start p-3 rounded-xl border text-sm transition ${cls}`}
                 >
                   {opt}
                 </button>
@@ -817,11 +817,11 @@ export default function MyClassPage() {
               <Printer className="w-4 h-4" /> {t('myClass.printTestSheet', language)}
             </button>
           </div>
-          <ol className="space-y-4 text-sm list-decimal pl-5">
+          <ol className="space-y-4 text-sm list-decimal ps-5">
             {printableQuestions.map((item, i) => (
               <li key={`${item.chapterTitle}-${i}`} className="space-y-1">
                 <p className="font-medium">
-                  <span className="text-xs text-[var(--color-ink-mute)] mr-2">
+                  <span className="text-xs text-[var(--color-ink-mute)] me-2">
                     [{item.subject} · {item.chapterTitle}]
                   </span>
                   {item.question}
@@ -876,14 +876,14 @@ export default function MyClassPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedChapterId(ch.id)}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-start justify-between gap-2 transition ${
+                      className={`w-full text-start px-3 py-2.5 rounded-xl text-sm flex items-start justify-between gap-2 transition ${
                         isCurrent
                           ? 'bg-[var(--color-ink)] text-[var(--color-paper)] font-semibold'
                           : 'hover:bg-[var(--color-paper-dim)]'
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="text-xs opacity-75 mr-1.5">
+                        <span className="text-xs opacity-75 me-1.5">
                           {t('common.chapterShort', language)} {ch.number}.
                         </span>
                         {ch.title}
@@ -1116,7 +1116,7 @@ export default function MyClassPage() {
                   </div>
 
                   {/* Conversation Thread */}
-                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pe-1">
                     {aiTurns.length === 0 && !aiLoading ? (
                       <div className="tonal p-3.5 text-xs sm:text-sm text-[var(--color-ink-soft)]">
                         {t('myClass.emptyAiPart1', language)}{' '}
@@ -1131,8 +1131,8 @@ export default function MyClassPage() {
                           key={turn.id}
                           className={`rounded-xl p-3.5 space-y-2 ${
                             turn.role === 'user'
-                              ? 'bg-[var(--color-ink)] text-[var(--color-paper)] ml-6 sm:ml-12'
-                              : 'bg-[var(--color-paper-light)] border border-[var(--color-ink-line)] mr-2 sm:mr-6'
+                              ? 'bg-[var(--color-ink)] text-[var(--color-paper)] ms-6 sm:ms-12'
+                              : 'bg-[var(--color-paper-light)] border border-[var(--color-ink-line)] me-2 sm:me-6'
                           }`}
                         >
                           {turn.role === 'assistant' && (
@@ -1504,7 +1504,7 @@ export default function MyClassPage() {
                                       type="button"
                                       disabled={quizSubmitted}
                                       onClick={() => setQuizAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
-                                      className={`text-left p-3 rounded-xl border text-xs sm:text-sm transition ${cls}`}
+                                      className={`text-start p-3 rounded-xl border text-xs sm:text-sm transition ${cls}`}
                                     >
                                       {opt}
                                     </button>

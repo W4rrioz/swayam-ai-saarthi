@@ -226,7 +226,7 @@ export default function CourseComparePage() {
       {/* Comparison Table */}
       {selectedCourses.length >= 2 && (
         <div className="panel overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[680px]">
+          <table className="w-full text-start border-collapse min-w-[680px]">
             <thead>
               <tr className="border-b border-[var(--color-ink-line)] bg-[var(--color-paper-dim)]/60">
                 <th className="p-4 text-xs uppercase tracking-wider text-[var(--color-ink-mute)] w-48 align-top">

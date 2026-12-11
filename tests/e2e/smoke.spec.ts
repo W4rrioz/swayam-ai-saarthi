@@ -100,3 +100,34 @@ test('supports skip link, heading focus on route change, visible focus, chalkboa
   const settingsAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(settingsAxe.violations).toEqual([]);
 });
+
+test('switching to Urdu sets lang="ur" and dir="rtl" with no horizontal overflow on main pages', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const consoleErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+  const urduBtn = page.locator('button', { hasText: 'اُردُو' }).first();
+  await expect(urduBtn).toBeVisible({ timeout: 15_000 });
+  await urduBtn.click();
+
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ur');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+
+  for (const route of ['/', '/my-class', '/courses', '/sarthi', '/coach', '/settings']) {
+    await page.goto(route, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#main-content h1')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ur');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow, `Horizontal overflow on ${route} in Urdu RTL`).toBeLessThanOrEqual(1);
+  }
+
+  expect(consoleErrors).toEqual([]);
+});

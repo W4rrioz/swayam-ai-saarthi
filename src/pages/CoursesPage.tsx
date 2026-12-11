@@ -200,13 +200,13 @@ export default function CoursesPage() {
       <section className="panel p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)]" />
+            <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('courses.searchPlaceholder', lang)}
-              className="input pl-10"
+              className="input ps-10"
               aria-label={t('courses.searchAria', lang)}
             />
           </div>
@@ -231,7 +231,7 @@ export default function CoursesPage() {
 
         {/* Group pills */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink-mute)] mr-1">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ink-mute)] me-1">
             <Filter className="w-3.5 h-3.5" /> {t('courses.groupLabel', lang)}
           </span>
           {['All', ...COURSE_GROUPS].map((g) => (
@@ -443,7 +443,7 @@ export default function CoursesPage() {
                         loading="lazy"
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                      <div className="absolute top-2.5 start-2.5 flex flex-wrap gap-1.5">
                         <span className="sticker">
                           {course.isFree ? t('common.free', lang) : course.priceLabel}
                         </span>
@@ -462,7 +462,7 @@ export default function CoursesPage() {
                             ? t('courses.removeBookmarkAria', lang, { title: course.title })
                             : t('courses.bookmarkAria', lang, { title: course.title })
                         }
-                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full grid place-items-center bg-[var(--color-paper-light)]/90 border border-[var(--color-ink-line)] text-[var(--color-ink)] hover:scale-105 transition"
+                        className="absolute top-2.5 end-2.5 w-8 h-8 rounded-full grid place-items-center bg-[var(--color-paper-light)]/90 border border-[var(--color-ink-line)] text-[var(--color-ink)] hover:scale-105 transition"
                       >
                         {isBookmarked ? (
                           <BookmarkCheck className="w-4 h-4 text-[var(--color-saffron-500)]" />

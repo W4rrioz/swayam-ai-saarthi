@@ -23,7 +23,7 @@ export default function AiErrorBanner({
   const lang = language ?? loadPreferences().language;
   const isInfo =
     error.code === 'NO_KEY' || error.code === 'AI_DISABLED' || error.code === 'CONSENT_REQUIRED';
-  const message = getFriendlyAiErrorMessage(error);
+  const message = getFriendlyAiErrorMessage(error, undefined, lang);
 
   return (
     <div
@@ -57,7 +57,7 @@ export default function AiErrorBanner({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Dismiss error message"
+          aria-label={t('error.dismissAria', lang)}
           className="text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] p-0.5 cursor-pointer shrink-0"
         >
           <X className="h-3.5 w-3.5" />

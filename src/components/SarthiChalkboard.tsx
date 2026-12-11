@@ -338,7 +338,7 @@ export function SarthiChalkboard({
       {activeLine?.say && (
         <div className="sarthi-board-caption flex items-center justify-between gap-3">
           <p className="m-0">
-            <span className="mr-1.5 font-semibold text-[#f2c46b]">
+            <span className="me-1.5 font-semibold text-[#f2c46b]">
               {t('chalkboard.sarthiSays', activeLang)}
             </span>
             {activeLine.say}

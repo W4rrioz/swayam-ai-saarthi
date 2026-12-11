@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Newsreader", "Instrument Sans", Georgia, serif;
-  --font-editorial: "Newsreader", "Instrument Sans", Georgia, serif;
-  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Kohinoor Bengali", "Noto Sans Tamil", "Tamil MN", "Noto Sans Telugu", "Kohinoor Telugu", "Noto Sans Gujarati", "Kohinoor Gujarati", "Noto Sans Kannada", "Kannada MN", "Noto Sans Malayalam", "Malayalam MN", "Noto Sans Gurmukhi", "Gurmukhi MN", "Noto Sans Oriya", "Oriya MN", "Noto Nastaliq Urdu", "Geeza Pro", "Tahoma", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Newsreader", "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Nastaliq Urdu", "Geeza Pro", Georgia, serif;
+  --font-editorial: "Newsreader", "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Nastaliq Urdu", "Geeza Pro", Georgia, serif;
+  --font-body: "Instrument Sans", "Noto Sans Devanagari", "Nirmala UI", "Noto Sans Bengali", "Kohinoor Bengali", "Noto Sans Tamil", "Tamil MN", "Noto Sans Telugu", "Kohinoor Telugu", "Noto Sans Gujarati", "Kohinoor Gujarati", "Noto Sans Kannada", "Kannada MN", "Noto Sans Malayalam", "Malayalam MN", "Noto Sans Gurmukhi", "Gurmukhi MN", "Noto Sans Oriya", "Oriya MN", "Noto Nastaliq Urdu", "Geeza Pro", "Tahoma", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-devanagari: "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -202,6 +202,11 @@ html[data-dyslexia="on"] li {
 
 html[data-dyslexia="on"] .uppercase {
   text-transform: none;
+}
+
+/* RTL / Urdu Script Readability */
+html[dir="rtl"] body {
+  line-height: 1.75;
 }
 
 /* Reduced Motion */

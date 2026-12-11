@@ -76,7 +76,7 @@ export default function LoginPage() {
   return (
     <div className="container-x py-8 max-w-xl space-y-6">
       <header className="space-y-2">
-        <p className="datum">स्वYAM Account</p>
+        <p className="datum">{t('auth.eyebrow', language)}</p>
         <h1 className="section-title flex items-center gap-3">
           <LogIn className="h-7 w-7 text-[var(--color-peacock)] shrink-0" aria-hidden="true" />
           {t('login.title', language)}
@@ -129,7 +129,7 @@ export default function LoginPage() {
                 {t('auth.sharedDeviceQuestion', language)}
               </span>
             </label>
-            <p className="text-xs text-[var(--color-ink-soft)] pl-6">
+            <p className="text-xs text-[var(--color-ink-soft)] ps-6">
               {t('auth.sharedDeviceHint', language)}
             </p>
           </div>

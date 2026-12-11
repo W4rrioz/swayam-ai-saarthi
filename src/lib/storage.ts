@@ -24,6 +24,7 @@ import {
   scheduleMistakeReview,
   type RecallOutcome,
 } from './spacedRepetition';
+import { ensureLanguageLoaded } from './i18nTranslations';
 
 export const STORAGE_KEYS = {
   SCHEMA_VERSION: 'swayam-schema-version',
@@ -1215,6 +1216,7 @@ export function savePreferences(patch: Partial<AppPreferences>): AppPreferences 
   const next = { ...loadPreferences(), ...patch };
   writeJson(STORAGE_KEYS.PREFERENCES, next);
   applyPreferencesToDom(next);
+  void ensureLanguageLoaded(next.language);
   return next;
 }
 

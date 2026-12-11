@@ -998,7 +998,7 @@ export function MentorDetailPage() {
 
           {topic?.starterGoals && topic.starterGoals.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="datum mr-1">{t('mentorDetail.starterGoals', language)}</span>
+              <span className="datum me-1">{t('mentorDetail.starterGoals', language)}</span>
               {topic.starterGoals.map((sg) => (
                 <button
                   key={sg}
@@ -1258,10 +1258,10 @@ export function MentorDetailPage() {
 
             {modules.length > 1 && (
               <div className="relative">
-                <Search className="h-3.5 w-3.5 text-[var(--color-ink-mute)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="h-3.5 w-3.5 text-[var(--color-ink-mute)] absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
-                  className="input !py-2 !pl-9 !pr-8 !text-xs"
+                  className="input !py-2 !ps-9 !pe-8 !text-xs"
                   placeholder={t('mentorDetail.filterPlaceholder', language)}
                   value={topicFilter}
                   onChange={(e) => setTopicFilter(e.target.value)}
@@ -1272,7 +1272,7 @@ export function MentorDetailPage() {
                     type="button"
                     onClick={() => setTopicFilter('')}
                     aria-label={t('mentorDetail.clearFilterAria', language)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
+                    className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1330,7 +1330,7 @@ export function MentorDetailPage() {
                         <button
                           type="button"
                           onClick={() => handleJumpToModule(idx)}
-                          className="flex-1 min-w-0 text-left space-y-2 cursor-pointer"
+                          className="flex-1 min-w-0 text-start space-y-2 cursor-pointer"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="datum">
@@ -1667,7 +1667,7 @@ export function MentorDetailPage() {
                       key={qp}
                       type="button"
                       onClick={() => sendToSocraticMentor(qp)}
-                      className="filter-pill !h-auto !min-h-0 !py-1.5 !text-xs text-left"
+                      className="filter-pill !h-auto !min-h-0 !py-1.5 !text-xs text-start"
                     >
                       {qp}
                     </button>
@@ -1675,7 +1675,7 @@ export function MentorDetailPage() {
                 </div>
               )}
 
-              <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-[380px] overflow-y-auto pe-1">
                 {activeMessages.length === 0 ? (
                   <div className="tonal p-4 text-xs sm:text-sm text-[var(--color-ink-soft)]">
                     {t('mentorDetail.emptyChat', language)}

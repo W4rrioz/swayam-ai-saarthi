@@ -1,4 +1,9 @@
 import type { LanguageCode } from '../types/app';
+import {
+  EXTRA_TRANSLATIONS,
+  ensureLanguageLoaded,
+  hasLanguageLoaded,
+} from './i18nTranslations.ts';
 
 export interface LanguageOption {
   code: LanguageCode;
@@ -424,12 +429,12 @@ export const UI_STRINGS = {
     hi: 'पसंद और सुगम्यता',
   },
   'settings.title': {
-    en: 'Settings',
-    hi: 'सेटिंग्स',
+    en: 'Accessibility',
+    hi: 'सुगम्यता',
   },
   'settings.subtitle': {
-    en: 'Customize theme, language, voice guidance, accessibility, and optional Gemini AI key — everything is saved locally on this device.',
-    hi: 'थीम, भाषा, वॉइस गाइडेंस, सुगम्यता और वैकल्पिक Gemini AI कुंजी चुनें — सब कुछ केवल आपके डिवाइस पर सहेजा जाता है।',
+    en: 'Customize theme, language, voice guidance, contrast, and device storage — everything is saved locally on this device.',
+    hi: 'थीम, भाषा, वॉइस गाइडेंस, कॉन्ट्रास्ट और डिवाइस स्टोरेज चुनें — सब कुछ आपके डिवाइस पर सहेजा जाता है।',
   },
   'settings.appearance': { en: 'Appearance', hi: 'दिखावट' },
   'settings.themeMode': { en: 'Theme Mode', hi: 'थीम मोड' },
@@ -2650,6 +2655,7 @@ export const UI_STRINGS = {
   'about.linksHeading': { en: 'Transparency & Support Links', hi: 'पारदर्शिता और सहायता लिंक' },
   // Account & Auth UI (WP3 / WP4 / WP5 / WP8)
   'nav.account': { en: 'Account', hi: 'अकाउंट' },
+  'nav.accessibility': { en: 'Accessibility', hi: 'सुगम्यता' },
   'nav.signIn': { en: 'Sign in', hi: 'साइन इन' },
   'nav.signUp': { en: 'Sign up', hi: 'साइन अप' },
   'auth.accountsDisabledTitle': {
@@ -2959,6 +2965,255 @@ export const UI_STRINGS = {
     hi: 'मेरे अकाउंट की प्रगति उपयोग करें',
   },
   'sync.choiceMerge': { en: 'Merge both', hi: 'दोनों को मिलाएँ' },
+  'settingsMenu.accountHeading': { en: 'Account', hi: 'अकाउंट' },
+  'settingsMenu.syncNow': { en: 'Sync now', hi: 'अभी सिंक करें' },
+  'settingsMenu.manageAccount': { en: 'Manage account', hi: 'अकाउंट प्रबंधन' },
+  'settingsMenu.logIn': { en: 'Log in', hi: 'लॉग इन' },
+  'settingsMenu.themePaper': { en: 'Paper', hi: 'पेपर' },
+  'settingsMenu.themeGenz': { en: 'GenZ Dark', hi: 'जेन ज़ी डार्क' },
+  'settingsMenu.voiceGuidance': { en: 'Voice guidance', hi: 'वॉयस गाइडेंस' },
+  'settingsMenu.on': { en: 'On', hi: 'चालू' },
+  'settingsMenu.off': { en: 'Off', hi: 'बंद' },
+  'settingsMenu.allSettings': { en: 'All settings', hi: 'सभी सेटिंग्स' },
+  'voice.controlsAria': { en: 'Voice Guidance Controls', hi: 'वॉयस गाइडेंस नियंत्रण' },
+  'voice.onStatus': { en: 'Voice Guidance On', hi: 'वॉयस गाइडेंस चालू है' },
+  'voice.noDeviceVoice': {
+    en: 'No {language} voice available on this device',
+    hi: 'इस डिवाइस पर {language} की आवाज़ उपलब्ध नहीं है',
+  },
+  'voice.readAloud': { en: 'Read Page Aloud', hi: 'पेज जोर से पढ़ें' },
+  'voice.unavailable': { en: 'Speech playback unavailable', hi: 'स्पीच प्लेबैक उपलब्ध नहीं है' },
+  'voice.muteTitle': { en: 'Turn off Voice Guidance', hi: 'वॉयस गाइडेंस बंद करें' },
+  'voice.muteBtn': { en: 'Mute Guide', hi: 'गाइड म्यूट करें' },
+  'voice.speaking': { en: 'Speaking…', hi: 'बोल रहे हैं…' },
+  'common.loading': { en: 'Loading…', hi: 'लोड हो रहा है…' },
+  'error.dismissAria': { en: 'Dismiss error message', hi: 'त्रुटि संदेश बंद करें' },
+  'nav.primaryAria': { en: 'Primary Navigation', hi: 'मुख्य नेविगेशन' },
+  'nav.toggleMenuAria': { en: 'Toggle navigation menu', hi: 'नेविगेशन मेनू खोलें या बंद करें' },
+  'nav.selectLanguageAria': { en: 'Select Language', hi: 'भाषा चुनें' },
+  'nav.mobileAria': { en: 'Mobile Quick Navigation', hi: 'मोबाइल त्वरित नेविगेशन' },
+  'nav.myClassShort': { en: 'My Class', hi: 'मेरी कक्षा' },
+  'nav.sarthiShort': { en: 'Sarthi Tutor', hi: 'सारथी ट्यूटर' },
+  'nav.helperShort': { en: 'Helper', hi: 'हेल्पर' },
+  'nav.searchShort': { en: 'Search', hi: 'खोजें' },
+  'footer.tagline': {
+    en: 'Free AI study companion for Class 8–12 students and practical skill learners across India.',
+    hi: 'भारत के कक्षा 8–12 के विद्यार्थियों और कौशल सीखने वालों के लिए मुफ़्त AI अध्ययन साथी।',
+  },
+  'footer.classHub': { en: 'Class 8–12 Hub', hi: 'कक्षा 8–12 हब' },
+  'footer.sarthiTutor': { en: 'Sarthi AI Tutor', hi: 'सारथी AI ट्यूटर' },
+  'footer.skillCourses': { en: 'Skill Courses', hi: 'कौशल कोर्स' },
+  'footer.coach': { en: 'AI Study Coach', hi: 'AI स्टडी कोच' },
+  'footer.examPlanner': { en: 'Exam Planner', hi: 'परीक्षा प्लानर' },
+  'footer.search': { en: 'Unified Search', hi: 'एकीकृत खोज' },
+  'footer.helper': { en: 'Cyber-Café Helper Mode', hi: 'साइबर-कैफे हेल्पर मोड' },
+  'fab.title': { en: 'Sarthi AI', hi: 'सारथी AI' },
+  'fab.subtitle': { en: 'Class 8–12 doubts · Skills · Voice', hi: 'कक्षा 8–12 शंकाएँ · कौशल · वॉइस' },
+  'fab.dialogAria': { en: 'Ask Sarthi AI Companion', hi: 'सारथी AI साथी से पूछें' },
+  'fab.langAria': { en: 'Chat language', hi: 'चैट भाषा' },
+  'fab.closeAria': { en: 'Close Ask Sarthi', hi: 'सारथी से पूछें बंद करें' },
+  'fab.fullTutor': { en: 'Full Tutor', hi: 'पूरा ट्यूटर' },
+  'fab.welcomeTitle': {
+    en: 'Namaste! Ask me any Class 8–12 doubt, numerical, or skill question.',
+    hi: 'नमस्ते! कक्षा 8–12 की कोई भी शंका, संख्यात्मक प्रश्न या कौशल सवाल पूछें।',
+  },
+  'fab.welcomeDesc': {
+    en: 'Numerical questions open a step-by-step chalk blackboard automatically.',
+    hi: 'संख्यात्मक प्रश्नों के लिए चरण-दर-चरण चॉक ब्लैकबोर्ड अपने आप खुलता है।',
+  },
+  'fab.starterHeading': { en: 'Try a starter question', hi: 'एक शुरुआती प्रश्न आज़माएँ' },
+  'fab.boardHeading': { en: 'Chalkboard Solution', hi: 'ब्लैकबोर्ड समाधान' },
+  'fab.fullBoard': { en: 'Full Board', hi: 'पूरा बोर्ड' },
+  'fab.givenLabel': { en: 'Given: {items}', hi: 'दिया है: {items}' },
+  'fab.formulaLabel': { en: 'Formula: {formula}', hi: 'सूत्र: {formula}' },
+  'fab.thinking': { en: 'Sarthi is thinking…', hi: 'सारथी सोच रहा है…' },
+  'fab.sendAria': { en: 'Send question', hi: 'प्रश्न भेजें' },
+  'common.micStartAria': { en: 'Start voice input', hi: 'वॉइस इनपुट शुरू करें' },
+  'common.micStopAria': { en: 'Stop voice input', hi: 'वॉइस इनपुट रोकें' },
+  'auth.eyebrow': { en: 'स्वYAM Account', hi: 'स्वYAM अकाउंट' },
+  'guardian.eyebrow': { en: 'स्वYAM Guardian Consent', hi: 'स्वYAM अभिभावक सहमति' },
+  'guardian.missingToken': {
+    en: 'Missing confirmation link token.',
+    hi: 'पुष्टि लिंक टोकन मौजूद नहीं है।',
+  },
+  'home.deviceProgressEyebrow': { en: 'Your Device Progress', hi: 'आपके डिवाइस की प्रगति' },
+  'home.continueLearning': { en: 'Continue Learning', hi: 'अध्ययन जारी रखें' },
+  'home.streakDays': { en: '{count}d streak', hi: '{count} दिन स्ट्रीक' },
+  'home.chaptersPassed': { en: 'Chapters Passed', hi: 'उत्तीर्ण अध्याय' },
+  'home.badges': { en: 'Badges', hi: 'बैज' },
+  'home.emptyProgress': {
+    en: 'Start any Class 8–12 chapter quiz or free skill course. Your notes, badges, and streak save automatically on this device.',
+    hi: 'कोई भी कक्षा 8–12 अध्याय क्विज़ या मुफ़्त कौशल कोर्स शुरू करें। आपके नोट्स, बैज और स्ट्रीक इस डिवाइस पर अपने आप सहेजे जाते हैं।',
+  },
+  'home.openMyLearning': { en: 'Open My Learning', hi: 'मेरा अध्ययन खोलें' },
+  'home.sharedHelperLink': { en: 'Shared desk? Helper Mode', hi: 'साझा कंप्यूटर? हेल्पर मोड' },
+  'home.chatbotTitle': { en: 'Sarthi AI Study Chatbot', hi: 'सारथी AI अध्ययन चैटबॉट' },
+  'home.chatbotSubtitle': {
+    en: 'Ask any Class 8–12 doubt, numerical, or skill concept right here — synced with Ask Sarthi.',
+    hi: 'यहीं कक्षा 8–12 की कोई भी शंका, संख्यात्मक प्रश्न या कौशल अवधारणा पूछें।',
+  },
+  'home.chatbotLangAria': { en: 'Sarthi chatbot language', hi: 'सारथी चैटबॉट भाषा' },
+  'home.offlineSettingsLink': { en: 'Offline Mode · Open Settings', hi: 'ऑफ़लाइन मोड · सेटिंग्स खोलें' },
+  'home.fullChalkboard': { en: 'Full Chalkboard', hi: 'पूरा ब्लैकबोर्ड' },
+  'home.askToExplain': { en: 'Ask to explain:', hi: 'समझाने के लिए पूछें:' },
+  'home.explainSimpler': { en: 'Explain simpler', hi: 'और सरल समझाएँ' },
+  'home.explainSimplerPrompt': {
+    en: 'Explain that even more simply with an everyday example',
+    hi: 'इसे एक रोज़मर्रा के उदाहरण के साथ और भी सरल तरीके से समझाएँ',
+  },
+  'home.preparing': { en: 'Sarthi is preparing your explanation…', hi: 'सारथी आपका उत्तर तैयार कर रहा है…' },
+  'home.chatInputPlaceholder': {
+    en: 'Ask any Class 8–12 question, formula, numerical, or skill doubt...',
+    hi: 'कक्षा 8–12 का कोई भी प्रश्न, सूत्र, संख्यात्मक सवाल या कौशल शंका पूछें...',
+  },
+  'home.askExplainBtn': { en: 'Ask / Explain', hi: 'पूछें / समझाएँ' },
+  'home.sixDoorsEyebrow': { en: 'Six Study Doors', hi: 'छह अध्ययन द्वार' },
+  'home.sixDoorsTitle': { en: 'Where do you want to start?', hi: 'आप कहाँ से शुरू करना चाहते हैं?' },
+  'home.searchEverything': { en: 'Search Everything', hi: 'सब कुछ खोजें' },
+  'home.doorOpen': { en: 'Open', hi: 'खोलें' },
+  'home.doorSarthiDesc': {
+    en: 'Step-by-step animated chalk blackboard, NCERT doubts & voice support.',
+    hi: 'चरण-दर-चरण एनिमेटेड चॉक ब्लैकबोर्ड, शंकाएँ और वॉइस सहायता।',
+  },
+  'home.doorSarthiBadge': { en: 'Voice + Chalkboard', hi: 'वॉइस + ब्लैकबोर्ड' },
+  'home.doorClassDesc': {
+    en: 'Curated chapter videos, crisp revision notes, and topic quizzes.',
+    hi: 'चुने हुए अध्याय वीडियो, संक्षिप्त दोहराव नोट्स और विषय क्विज़।',
+  },
+  'home.doorClassBadge': { en: 'Class 8 Highlighted', hi: 'कक्षा 8 प्रमुख' },
+  'home.doorCoursesDesc': {
+    en: '40 curated courses across Tech, Trades, Healthcare, and Competitive Prep.',
+    hi: 'टेक्नोलॉजी, ट्रेड, हेल्थकेयर और प्रतियोगी तैयारी के 40 चुने हुए कोर्स।',
+  },
+  'home.doorCoursesBadge': { en: '40 Courses', hi: '40 कोर्स' },
+  'home.doorCoachDesc': {
+    en: 'Upload a marksheet or enter marks to build a tailored 6-tab weekly plan.',
+    hi: 'अंकपत्र अपलोड करें या अंक दर्ज करें और 6-टैब साप्ताहिक योजना बनाएँ।',
+  },
+  'home.doorCoachBadge': { en: 'Marksheet OCR', hi: 'अंकपत्र OCR' },
+  'home.doorMentorDesc': {
+    en: '22 practical skills with module checklists and a Socratic mentor guide.',
+    hi: 'मॉड्यूल चेकलिस्ट और सुकराती मेंटर गाइड के साथ 22 व्यावहारिक कौशल।',
+  },
+  'home.doorMentorBadge': { en: '22 Skills', hi: '22 कौशल' },
+  'home.doorPlannerDesc': {
+    en: 'Auto-build a timetable from weak chapters and track daily study goals.',
+    hi: 'कमज़ोर अध्यायों से समय-सारणी बनाएँ और दैनिक अध्ययन लक्ष्य ट्रैक करें।',
+  },
+  'home.doorPlannerBadge': { en: 'Timetable', hi: 'समय-सारणी' },
+  'home.ncertEyebrow': { en: 'NCERT Curriculum · Classes 8–12', hi: 'NCERT पाठ्यक्रम · कक्षा 8–12' },
+  'home.launcherTitle': {
+    en: 'Class 8–12 Quick Subject Launcher',
+    hi: 'कक्षा 8–12 त्वरित विषय लॉन्चर',
+  },
+  'home.class8Focus': { en: 'Class 8 Focus', hi: 'कक्षा 8 फोकस' },
+  'home.selectClassAria': { en: 'Select Class Level', hi: 'कक्षा चुनें' },
+  'home.chaptersMeta': {
+    en: '{count} chapters · Notes, Video & Quiz',
+    hi: '{count} अध्याय · नोट्स, वीडियो और क्विज़',
+  },
+  'home.dailyEyebrow': { en: 'Daily Practice · Build Streak', hi: 'दैनिक अभ्यास · स्ट्रीक बनाएँ' },
+  'home.dailyTitle': { en: 'Question of the Day', hi: 'आज का प्रश्न' },
+  'home.dailyClassAria': { en: 'Daily question class level', hi: 'दैनिक प्रश्न कक्षा स्तर' },
+  'home.dailyCorrectMsg': {
+    en: 'Correct! Daily streak updated.',
+    hi: 'सही उत्तर! दैनिक स्ट्रीक अपडेट हो गई।',
+  },
+  'home.dailySavedMistake': {
+    en: 'Saved to your Mistakes Notebook for review.',
+    hi: 'दोहराने के लिए आपकी गलतियों की नोटबुक में सहेजा गया।',
+  },
+  'home.dailyAskSarthi': { en: 'Ask Sarthi to explain', hi: 'सारथी से समझाने को कहें' },
+  'home.dailyOpenTutor': { en: 'Open in Full Tutor', hi: 'पूरे ट्यूटर में खोलें' },
+  'home.dailyNoQuestion': {
+    en: 'No daily question available for Class {level}.',
+    hi: 'कक्षा {level} के लिए कोई दैनिक प्रश्न उपलब्ध नहीं है।',
+  },
+  'home.videosEyebrow': { en: 'YouTube One-Shot & Chapter Lessons', hi: 'YouTube वन-शॉट और अध्याय पाठ' },
+  'home.videosTitle': { en: 'Featured Video Lessons', hi: 'प्रमुख वीडियो पाठ' },
+  'home.videosBrowseAll': {
+    en: 'Browse all Class 8–12 videos',
+    hi: 'कक्षा 8–12 के सभी वीडियो देखें',
+  },
+  'home.coursesEyebrow': { en: 'Curated Skill Catalog', hi: 'चुना हुआ कौशल कैटलॉग' },
+  'home.coursesTitle': { en: 'Featured Free Courses', hi: 'प्रमुख मुफ़्त कोर्स' },
+  'home.coursesViewAll': { en: 'View all 40 courses', hi: 'सभी 40 कोर्स देखें' },
+  'home.startLearning': { en: 'Start Learning', hi: 'सीखना शुरू करें' },
+  'home.details': { en: 'Details', hi: 'विवरण' },
+  'helpline.tele-manas.name': {
+    en: 'Tele-MANAS (Mental Health Support)',
+    hi: 'टेली-मानस (मानसिक स्वास्थ्य सहायता)',
+  },
+  'helpline.tele-manas.desc': {
+    en: '24x7 toll-free mental health support in multiple Indian languages.',
+    hi: 'विभिन्न भारतीय भाषाओं में 24x7 निःशुल्क मानसिक स्वास्थ्य सहायता।',
+  },
+  'helpline.childline.name': {
+    en: 'Childline India (Under 18 Support)',
+    hi: 'चाइल्डलाइन इंडिया (18 वर्ष से कम आयु के लिए)',
+  },
+  'helpline.childline.desc': {
+    en: '24x7 toll-free helpline for children and teenagers in distress.',
+    hi: 'कठिनाई में बच्चों और किशोरों के लिए 24x7 निःशुल्क हेल्पलाइन।',
+  },
+  'helpline.emergency-112.name': {
+    en: 'Emergency Response Support System',
+    hi: 'आपातकालीन सहायता सेवा',
+  },
+  'helpline.emergency-112.desc': {
+    en: 'Immediate emergency response number across India.',
+    hi: 'संपूर्ण भारत में त्वरित आपातकालीन सहायता नंबर।',
+  },
+  'ai.error.disabled': {
+    en: 'Live AI is switched off right now.',
+    hi: 'लाइव AI अभी बंद है।',
+  },
+  'ai.error.consent': {
+    en: 'Please review and turn on Live AI permissions before sending a question, or continue in offline mode.',
+    hi: 'प्रश्न भेजने से पहले कृपया लाइव AI अनुमतियों की समीक्षा करें और उन्हें चालू करें, या ऑफ़लाइन मोड में जारी रखें।',
+  },
+  'ai.error.rateLimited': {
+    en: 'Too many AI requests in a short time. Please wait a moment and try again.',
+    hi: 'कम समय में बहुत अधिक AI अनुरोध भेजे गए हैं। कृपया थोड़ा रुकें और फिर प्रयास करें।',
+  },
+  'ai.error.rateLimitedWait': {
+    en: 'Too many AI requests in a short time. Please wait about {seconds} seconds and try again.',
+    hi: 'कम समय में बहुत अधिक AI अनुरोध भेजे गए हैं। कृपया लगभग {seconds} सेकंड प्रतीक्षा करें और फिर प्रयास करें।',
+  },
+  'ai.error.network': {
+    en: 'Could not reach the AI service. Please check your internet connection and try again.',
+    hi: 'AI सेवा तक पहुँच नहीं हो सकी। कृपया अपना इंटरनेट कनेक्शन जाँचें और फिर प्रयास करें।',
+  },
+  'ai.error.timeout': {
+    en: 'The AI request timed out after 30 seconds. Please try again.',
+    hi: '30 सेकंड के बाद AI अनुरोध का समय समाप्त हो गया। कृपया फिर प्रयास करें।',
+  },
+  'ai.error.upstream': {
+    en: 'The AI service is temporarily unavailable right now. Please try again shortly.',
+    hi: 'AI सेवा अभी अस्थायी रूप से उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर प्रयास करें।',
+  },
+  'ai.error.blocked': {
+    en: "Sarthi couldn't reply to that right now — try wording your study question another way. If you're going through a tough time, free support helplines are always here for you.",
+    hi: 'सारथी अभी इसका उत्तर नहीं दे सका — अपना अध्ययन प्रश्न किसी अन्य तरीके से लिखने का प्रयास करें। यदि आप कठिन समय से गुज़र रहे हैं, तो निःशुल्क सहायता हेल्पलाइन हमेशा आपके साथ हैं।',
+  },
+  'ai.error.badResponse': {
+    en: 'Received an unexpected response from the AI service. Please try again.',
+    hi: 'AI सेवा से अप्रत्याशित उत्तर प्राप्त हुआ। कृपया फिर प्रयास करें।',
+  },
+  'ai.unavailableMessage': {
+    en: "Sarthi's AI is unavailable right now. Browse your Class 8–12 chapter notes and worked examples in My Class (/my-class) while offline.",
+    hi: 'सारथी का AI अभी उपलब्ध नहीं है। ऑफ़लाइन रहते हुए आप My Class (/my-class) में कक्षा 8–12 के अध्याय नोट्स और उदाहरण देख सकते हैं।',
+  },
+  'ai.unavailableWithContext': {
+    en: "Sarthi's AI is unavailable right now ({context}). Browse your Class 8–12 chapter notes and worked examples in My Class (/my-class) while offline.",
+    hi: 'सारथी का AI अभी उपलब्ध नहीं है ({context})। ऑफ़लाइन रहते हुए आप My Class (/my-class) में कक्षा 8–12 के अध्याय नोट्स और उदाहरण देख सकते हैं।',
+  },
+  'ai.chalkboardIntro': {
+    en: 'Here is the step-by-step solution on the chalkboard:',
+    hi: 'चॉकबोर्ड पर चरणबद्ध हल देखें:',
+  },
+  'myClass.defaultChapter': { en: 'this chapter', hi: 'यह अध्याय' },
+  'myClass.defaultSubject': { en: 'this subject', hi: 'यह विषय' },
 } as const satisfies Record<string, { en: string; hi: string } & Partial<Record<LanguageCode, string>>>;
 
 export type UiStringKey = keyof typeof UI_STRINGS;
@@ -2973,8 +3228,24 @@ export function t(
     Partial<Record<LanguageCode, string>> & { en: string }
   >;
   const entry = table[key];
-  if (!entry) return key;
-  const raw = entry[lang];
+  if (!entry) {
+    if (import.meta.env?.DEV) {
+      console.warn(`[i18n] Unknown translation key "${String(key)}"`);
+    }
+    return key;
+  }
+  if (!hasLanguageLoaded(lang)) {
+    void ensureLanguageLoaded(lang);
+  }
+  const raw = EXTRA_TRANSLATIONS[lang]?.[key] ?? entry[lang];
+  if (
+    import.meta.env?.DEV &&
+    lang !== 'en' &&
+    hasLanguageLoaded(lang) &&
+    (typeof raw !== 'string' || raw.trim().length === 0)
+  ) {
+    console.warn(`[i18n] Missing translation for key "${String(key)}" in language "${lang}"`);
+  }
   let text = typeof raw === 'string' && raw.trim().length > 0 ? raw : entry.en;
   if (vars) {
     for (const [varKey, val] of Object.entries(vars)) {

@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "legal:check": "node scripts/check-placeholders.mjs",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "security:check": "node scripts/check-security-build.mjs --require-dist"
   },
   "dependencies": {

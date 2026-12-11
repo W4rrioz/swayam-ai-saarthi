@@ -83,7 +83,7 @@ export default function AboutPage({ owner = OWNER_CONFIG }: AboutPageProps) {
             {t('help.navLabel', language)}
           </Link>
           <Link to="/settings" className="btn-ghost !py-1.5 !px-3 !text-xs">
-            {t('nav.settings', language)}
+            {t('nav.accessibility', language)}
           </Link>
         </div>
       </section>

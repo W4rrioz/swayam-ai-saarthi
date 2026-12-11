@@ -183,7 +183,7 @@ export default function CourseDetailPage() {
           </div>
 
           {/* Thumbnail / Video Preview */}
-          <div className="bg-[var(--color-paper-dim)] border-t lg:border-t-0 lg:border-l border-[var(--color-ink-line)] flex flex-col justify-between">
+          <div className="bg-[var(--color-paper-dim)] border-t lg:border-t-0 lg:border-s border-[var(--color-ink-line)] flex flex-col justify-between">
             {previewYoutubeId ? (
               <div className="space-y-2">
                 <div className="aspect-video w-full bg-black">

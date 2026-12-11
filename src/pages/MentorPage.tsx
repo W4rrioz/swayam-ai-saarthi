@@ -254,10 +254,10 @@ export function MentorPage() {
       <section className="space-y-4" aria-label={t('mentor.catalogAria', lang)}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
-            <Search className="h-4 w-4 text-[var(--color-ink-mute)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-[var(--color-ink-mute)] absolute start-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
-              className="input !pl-10"
+              className="input !ps-10"
               placeholder={t('mentor.searchPlaceholder', lang)}
               value={query}
               onChange={(e) => setQuery(e.target.value)}

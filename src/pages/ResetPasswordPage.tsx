@@ -88,7 +88,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="container-x py-8 max-w-xl space-y-6">
       <header className="space-y-2">
-        <p className="datum">स्वYAM Account</p>
+        <p className="datum">{t('auth.eyebrow', language)}</p>
         <h1 className="section-title flex items-center gap-3">
           <KeyRound className="h-7 w-7 text-[var(--color-saffron-500)] shrink-0" aria-hidden="true" />
           {isUpdateMode ? t('reset.newPasswordTitle', language) : t('reset.title', language)}

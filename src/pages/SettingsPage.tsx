@@ -16,7 +16,7 @@ import {
   withdrawAiConsent,
   type AiConsentStatus,
 } from '../lib/consent';
-import { SUPPORTED_LANGUAGES, t } from '../lib/i18n';
+import { getLanguageMeta, SUPPORTED_LANGUAGES, t } from '../lib/i18n';
 import {
   MAX_BACKUP_FILE_BYTES,
   applyLearnerBackup,
@@ -31,10 +31,15 @@ import {
   setSharedComputerMode,
   type LearnerBackupData,
 } from '../lib/storage';
-import { isSttSupported, isTtsSupported, speakText, stopSpeaking } from '../lib/voice';
+import { hasVoiceForLanguage, isSttSupported, isTtsSupported, onVoicesChanged, speakText, stopSpeaking } from '../lib/voice';
 
 export default function SettingsPage() {
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
+  const [, setVoicesTick] = useState(0);
+
+  useEffect(() => {
+    return onVoicesChanged(() => setVoicesTick((n) => n + 1));
+  }, []);
   const [progress, setProgress] = useState(() => loadProgress());
   const [sharedDevice, setSharedDevice] = useState<boolean>(() => isSharedComputerMode());
   const [consentStatus, setConsentStatus] = useState<AiConsentStatus>(() => consentGate.getStatus());
@@ -206,7 +211,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => updatePref({ themeMode: mode.id })}
                 aria-pressed={active}
-                className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                className={`rounded-2xl border p-4 text-start transition-all cursor-pointer ${
                   active
                     ? 'border-[var(--color-saffron-500)] bg-[var(--color-saffron-50)]/70 ring-2 ring-[var(--color-saffron-500)]/25'
                     : 'border-[var(--color-ink-line)] bg-[var(--color-paper)] hover:border-[var(--color-saffron-300)]'
@@ -245,7 +250,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => updatePref({ language: l.code as LanguageCode })}
                 aria-pressed={active}
-                className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                className={`rounded-xl border px-3 py-2.5 text-start transition-colors cursor-pointer ${
                   active
                     ? 'border-[var(--color-saffron-500)] bg-[var(--color-saffron-50)] font-semibold'
                     : 'border-[var(--color-ink-line)] bg-[var(--color-paper)] hover:border-[var(--color-saffron-300)]'
@@ -281,15 +286,21 @@ export default function SettingsPage() {
                 })}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {isTtsSupported() && (
-                <button
-                  type="button"
-                  onClick={() => speakText(t('settings.testVoicePhrase', lang), lang)}
-                  className="btn-ghost py-1.5 px-3 text-xs"
-                >
-                  {t('settings.testVoice', lang)}
-                </button>
+                hasVoiceForLanguage(lang) ? (
+                  <button
+                    type="button"
+                    onClick={() => speakText(t('settings.testVoicePhrase', lang), lang)}
+                    className="btn-ghost py-1.5 px-3 text-xs"
+                  >
+                    {t('settings.testVoice', lang)}
+                  </button>
+                ) : (
+                  <span className="text-xs text-[var(--color-ink-mute)]">
+                    {t('voice.noDeviceVoice', lang, { language: getLanguageMeta(lang).native })}
+                  </span>
+                )
               )}
               <button
                 type="button"

@@ -758,7 +758,7 @@ export function CoachPage() {
                   <span className="col-span-6">{t('coach.colSubject', language)}</span>
                   <span className="col-span-2">{t('coach.colScored', language)}</span>
                   <span className="col-span-2">{t('coach.colMax', language)}</span>
-                  <span className="col-span-2 text-right">{t('common.remove', language)}</span>
+                  <span className="col-span-2 text-end">{t('common.remove', language)}</span>
                 </div>
 
                 {marks.map((m, idx) => (
@@ -1064,7 +1064,7 @@ export function CoachPage() {
               >
                 {t(tab.labelKey, language)}
                 {tab.id === 'study-plan' && (
-                  <span className="ml-1 text-[11px] opacity-75">
+                  <span className="ms-1 text-[11px] opacity-75">
                     ({weeklyCompletedCount}/{plan.weeklySchedule.length})
                   </span>
                 )}
@@ -1105,7 +1105,7 @@ export function CoachPage() {
                     {plan.snapshot.summary}
                   </p>
 
-                  <div className="tonal p-4 border-l-4 border-[var(--color-saffron-500)]">
+                  <div className="tonal p-4 border-s-4 border-[var(--color-saffron-500)]">
                     <p className="text-sm italic text-[var(--color-ink)]">
                       “{plan.encouragement}”
                     </p>
@@ -1161,7 +1161,7 @@ export function CoachPage() {
                     <CalendarCheck className="h-4 w-4 text-[var(--color-peacock)]" />
                     <h3 className="text-base font-semibold">{t('coach.timeManagement', language)}</h3>
                   </div>
-                  <ul className="space-y-2 text-sm text-[var(--color-ink-soft)] list-disc pl-5">
+                  <ul className="space-y-2 text-sm text-[var(--color-ink-soft)] list-disc ps-5">
                     {plan.timeManagement.map((tip, i) => (
                       <li key={i}>{tip}</li>
                     ))}
@@ -1290,7 +1290,7 @@ export function CoachPage() {
                       key={slot.day}
                       type="button"
                       onClick={() => handleToggleDayDone(slot.day)}
-                      className={`card-flat p-4 text-left space-y-2 cursor-pointer ${
+                      className={`card-flat p-4 text-start space-y-2 cursor-pointer ${
                         checked ? 'opacity-75 bg-[var(--color-paper-dim)]' : ''
                       }`}
                     >
@@ -1406,7 +1406,7 @@ export function CoachPage() {
                                 onClick={() =>
                                   setQuizAnswers((prev) => ({ ...prev, [qIdx]: optIdx }))
                                 }
-                                className={`w-full text-left rounded-lg border px-3 py-2 text-xs cursor-pointer ${cls}`}
+                                className={`w-full text-start rounded-lg border px-3 py-2 text-xs cursor-pointer ${cls}`}
                               >
                                 {opt}
                               </button>

@@ -93,7 +93,7 @@ export default function PrivacyPage({ owner = OWNER_CONFIG }: PrivacyPageProps) 
         </p>
         <div className="flex flex-wrap gap-2">
           <Link to="/settings" className="btn-ghost !py-1.5 !px-3 !text-xs">
-            {t('nav.settings', language)}
+            {t('nav.accessibility', language)}
           </Link>
           <Link to="/helper" className="btn-ghost !py-1.5 !px-3 !text-xs">
             {t('nav.helper', language)}

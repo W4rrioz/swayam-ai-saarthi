@@ -540,7 +540,7 @@ export default function MyLearningPage() {
                     className="tonal p-3 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <span className="sticker mr-2">{t('myLearning.courseTag', lang)}</span>
+                      <span className="sticker me-2">{t('myLearning.courseTag', lang)}</span>
                       <Link to={`/courses/${c.slug}`} className="text-sm font-semibold hover:underline">
                         {c.title}
                       </Link>
@@ -773,7 +773,7 @@ export default function MyLearningPage() {
                               onClick={() =>
                                 setAssessmentAnswers((prev) => ({ ...prev, [q.id]: oIdx }))
                               }
-                              className={`text-left p-3 rounded-xl border text-xs sm:text-sm transition ${cls}`}
+                              className={`text-start p-3 rounded-xl border text-xs sm:text-sm transition ${cls}`}
                             >
                               {opt}
                             </button>
@@ -858,7 +858,7 @@ export default function MyLearningPage() {
           ) : (
             <div className="space-y-5">
               {/* Timed Class 8-12 Subject Mock Tests */}
-              <div className="panel p-5 space-y-4 border-l-4 border-l-[var(--color-saffron-500)]">
+              <div className="panel p-5 space-y-4 border-s-4 border-s-[var(--color-saffron-500)]">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="type-md flex items-center gap-2">

@@ -21,6 +21,7 @@ import {
   type AiAction,
   type AllowedImageMimeType,
   buildPrompt,
+  isValidLanguageCode,
 } from '../../shared/prompts';
 import {
   HELPLINES,
@@ -31,6 +32,7 @@ import {
 } from '../../shared/safety';
 import { getAccessTokenForApi } from './auth';
 import { hasValidAiConsent } from './consent';
+import { t } from './i18n';
 import { loadCachedChapterPack } from './storage';
 
 const SUPERSCRIPTS: Record<string, string> = {
@@ -237,7 +239,8 @@ export function isAbortError(err: unknown): boolean {
 
 export function getFriendlyAiErrorMessage(
   errorOrCode: AiError | AiErrorCode,
-  retryAfterOverride?: number
+  retryAfterOverride?: number,
+  language: LanguageCode = 'en'
 ): string {
   const code = typeof errorOrCode === 'string' ? errorOrCode : errorOrCode.code;
   const retryAfter =
@@ -247,25 +250,25 @@ export function getFriendlyAiErrorMessage(
   switch (code) {
     case 'NO_KEY':
     case 'AI_DISABLED':
-      return 'Live AI is switched off right now.';
+      return t('ai.error.disabled', language);
     case 'CONSENT_REQUIRED':
-      return 'Please review and turn on Live AI permissions before sending a question, or continue in offline mode.';
+      return t('ai.error.consent', language);
     case 'RATE_LIMITED':
       return retryAfter
-        ? `Too many AI requests in a short time. Please wait about ${retryAfter} seconds and try again.`
-        : 'Too many AI requests in a short time. Please wait a moment and try again.';
+        ? t('ai.error.rateLimitedWait', language, { seconds: retryAfter })
+        : t('ai.error.rateLimited', language);
     case 'NETWORK':
-      return 'Could not reach the AI service. Please check your internet connection and try again.';
+      return t('ai.error.network', language);
     case 'TIMEOUT':
-      return 'The AI request timed out after 30 seconds. Please try again.';
+      return t('ai.error.timeout', language);
     case 'UPSTREAM':
-      return 'The AI service is temporarily unavailable right now. Please try again shortly.';
+      return t('ai.error.upstream', language);
     case 'BLOCKED':
-      return "Sarthi couldn't reply to that right now — try wording your study question another way. If you're going through a tough time, free support helplines are always here for you.";
+      return t('ai.error.blocked', language);
     case 'BAD_RESPONSE':
       return typeof errorOrCode !== 'string' && errorOrCode.status === 400
         ? errorOrCode.message
-        : 'Received an unexpected response from the AI service. Please try again.';
+        : t('ai.error.badResponse', language);
   }
 }
 
@@ -332,7 +335,7 @@ interface GeminiEndpointResult {
 function resolvePayloadLanguage(payload: unknown): LanguageCode {
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
     const lang = (payload as { language?: unknown }).language;
-    if (lang === 'hi') return 'hi';
+    if (isValidLanguageCode(lang)) return lang;
   }
   return 'en';
 }
@@ -598,10 +601,9 @@ export interface ChatResponse {
 }
 
 function buildAiUnavailableMessage(lang: LanguageCode, context?: string): string {
-  if (lang === 'hi') {
-    return `सारथी का AI अभी उपलब्ध नहीं है${context ? ` (${context})` : ''}। ऑफ़लाइन रहते हुए आप My Class (/my-class) में कक्षा 8–12 के अध्याय नोट्स और उदाहरण देख सकते हैं।`;
-  }
-  return `Sarthi's AI is unavailable right now${context ? ` (${context})` : ''}. Browse your Class 8–12 chapter notes and worked examples in My Class (/my-class) while offline.`;
+  return context
+    ? t('ai.unavailableWithContext', lang, { context })
+    : t('ai.unavailableMessage', lang);
 }
 
 function buildFallbackChat(lang: LanguageCode): ChatResponse {
@@ -666,10 +668,7 @@ export async function askSarthiChat(params: {
       const parsed = cleanBoard(extractJsonObject(boardRes.text));
       if (parsed) {
         return {
-          text:
-            params.language === 'hi'
-              ? 'चॉकबोर्ड पर चरणबद्ध हल देखें:'
-              : 'Here is the step-by-step solution on the chalkboard:',
+          text: t('ai.chalkboardIntro', params.language),
           board: parsed,
           usedFallback: false,
           ...(hasModerate || boardRes.supportHint ? { supportHint: true } : {}),
@@ -1334,7 +1333,7 @@ export async function buildCoachPlan(
       plan: buildFallbackCoachPlan(profile),
       usedFallback: true,
       support: true,
-      supportText: buildSupportMessage(profile.language === 'hi' ? 'hi' : 'en'),
+      supportText: buildSupportMessage(profile.language),
       helplines: HELPLINES,
     };
   }

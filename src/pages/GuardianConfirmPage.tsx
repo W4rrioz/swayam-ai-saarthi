@@ -92,7 +92,7 @@ export default function GuardianConfirmPage() {
   return (
     <div className="container-x py-8 max-w-2xl space-y-6">
       <header className="space-y-2">
-        <p className="datum">स्वYAM Guardian Consent</p>
+        <p className="datum">{t('guardian.eyebrow', language)}</p>
         <h1 className="section-title flex items-center gap-3">
           <ShieldCheck className="h-7 w-7 text-[var(--color-peacock)] shrink-0" aria-hidden="true" />
           {mode === 'revoke'
@@ -149,7 +149,7 @@ export default function GuardianConfirmPage() {
           {!token && (
             <div role="alert" className="panel p-3.5 text-xs text-[var(--color-danger)] flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 shrink-0" />
-              <span>Missing confirmation link token.</span>
+              <span>{t('guardian.missingToken', language)}</span>
             </div>
           )}
 

@@ -122,13 +122,13 @@ export default function SearchPage() {
       {/* Search Bar */}
       <div className="panel p-4 space-y-3">
         <div className="relative flex items-center">
-          <Search className="h-4.5 w-4.5 text-[var(--color-ink-mute)] absolute left-3.5 pointer-events-none" />
+          <Search className="h-4.5 w-4.5 text-[var(--color-ink-mute)] absolute start-3.5 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => updateQuery(e.target.value)}
             placeholder={t('search.placeholder', lang)}
-            className="input pl-10 pr-10"
+            className="input ps-10 pe-10"
             aria-label={t('search.inputAria', lang)}
           />
           {query && (
@@ -136,7 +136,7 @@ export default function SearchPage() {
               type="button"
               onClick={() => updateQuery('')}
               aria-label={t('search.clearAria', lang)}
-              className="absolute right-3 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
+              className="absolute end-3 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>

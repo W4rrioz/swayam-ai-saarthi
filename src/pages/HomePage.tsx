@@ -117,49 +117,49 @@ function renderFormattedReply(text: string) {
 const QUICK_DOORS = [
   {
     to: '/sarthi',
-    title: 'Sarthi AI Tutor',
-    subtitle: 'Step-by-step animated chalk blackboard, NCERT doubts & voice support.',
-    badge: 'Voice + Chalkboard',
+    titleKey: 'nav.sarthiShort' as const,
+    subtitleKey: 'home.doorSarthiDesc' as const,
+    badgeKey: 'home.doorSarthiBadge' as const,
     icon: Sparkles,
     accent: 'text-[var(--color-saffron-600)] bg-[var(--color-saffron-50)]',
   },
   {
     to: '/my-class',
-    title: 'Class 8–12 Study Hub',
-    subtitle: 'Curated chapter videos, crisp revision notes, and topic quizzes.',
-    badge: 'Class 8 Highlighted',
+    titleKey: 'footer.classHub' as const,
+    subtitleKey: 'home.doorClassDesc' as const,
+    badgeKey: 'home.doorClassBadge' as const,
     icon: GraduationCap,
     accent: 'text-[var(--color-peacock)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/courses',
-    title: 'Free Skill Courses',
-    subtitle: '40 curated courses across Tech, Trades, Healthcare, and Competitive Prep.',
-    badge: '40 Courses',
+    titleKey: 'footer.skillCourses' as const,
+    subtitleKey: 'home.doorCoursesDesc' as const,
+    badgeKey: 'home.doorCoursesBadge' as const,
     icon: BookOpen,
     accent: 'text-[var(--color-indigo)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/coach',
-    title: 'AI Study & Career Coach',
-    subtitle: 'Upload a marksheet or enter marks to build a tailored 6-tab weekly plan.',
-    badge: 'Marksheet OCR',
+    titleKey: 'footer.coach' as const,
+    subtitleKey: 'home.doorCoachDesc' as const,
+    badgeKey: 'home.doorCoachBadge' as const,
     icon: Compass,
     accent: 'text-[var(--color-rani)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/mentor',
-    title: 'Self-Paced Skill Mentor',
-    subtitle: '22 practical skills with module checklists and a Socratic mentor guide.',
-    badge: '22 Skills',
+    titleKey: 'nav.mentor' as const,
+    subtitleKey: 'home.doorMentorDesc' as const,
+    badgeKey: 'home.doorMentorBadge' as const,
     icon: UserCheck,
     accent: 'text-[var(--color-emeraldx-500)] bg-[var(--color-paper-dim)]',
   },
   {
     to: '/planner',
-    title: 'Exam Study Planner',
-    subtitle: 'Auto-build a timetable from weak chapters and track daily study goals.',
-    badge: 'Timetable',
+    titleKey: 'nav.planner' as const,
+    subtitleKey: 'home.doorPlannerDesc' as const,
+    badgeKey: 'home.doorPlannerBadge' as const,
     icon: Calendar,
     accent: 'text-[var(--color-marigold)] bg-[var(--color-paper-dim)]',
   },
@@ -471,27 +471,27 @@ export default function HomePage() {
             <div className="card p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="datum">Your Device Progress</p>
-                  <h2 className="type-md mt-0.5">Continue Learning</h2>
+                  <p className="datum">{t('home.deviceProgressEyebrow', lang)}</p>
+                  <h2 className="type-md mt-0.5">{t('home.continueLearning', lang)}</h2>
                 </div>
                 <span className="chip-accent">
                   <Flame className="h-3.5 w-3.5" />
-                  {progress.dailyStreak.count}d streak
+                  {t('home.streakDays', lang, { count: progress.dailyStreak.count })}
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{startedCourses.length}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Courses</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('common.courses', lang)}</p>
                 </div>
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{passedQuizCount}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Chapters Passed</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('home.chaptersPassed', lang)}</p>
                 </div>
                 <div className="tonal p-3 text-center">
                   <p className="stat-figure text-2xl">{progress.badges.length}</p>
-                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">Badges</p>
+                  <p className="text-[11px] text-[var(--color-ink-soft)] mt-1">{t('home.badges', lang)}</p>
                 </div>
               </div>
 
@@ -528,8 +528,7 @@ export default function HomePage() {
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[var(--color-ink-line)] bg-[var(--color-paper)] p-3.5 text-xs text-[var(--color-ink-soft)]">
-                  Start any Class 8–12 chapter quiz or free skill course. Your notes, badges, and
-                  streak save automatically on this device.
+                  {t('home.emptyProgress', lang)}
                 </div>
               )}
 
@@ -546,10 +545,10 @@ export default function HomePage() {
 
               <div className="flex items-center justify-between pt-1 text-xs">
                 <Link to="/my-learning" className="btn-text py-1">
-                  Open My Learning <ArrowRight className="h-3.5 w-3.5" />
+                  {t('home.openMyLearning', lang)} <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 <Link to="/helper" className="text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]">
-                  Shared desk? Helper Mode
+                  {t('home.sharedHelperLink', lang)}
                 </Link>
               </div>
             </div>
@@ -562,7 +561,7 @@ export default function HomePage() {
         id="home-sarthi-chat"
         ref={chatSectionRef}
         className="container-x"
-        aria-label="Sarthi AI Study Chatbot"
+        aria-label={t('home.chatbotTitle', lang)}
       >
         <div className="card overflow-hidden">
           {/* Chatbot Header */}
@@ -573,30 +572,30 @@ export default function HomePage() {
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="type-md text-[var(--color-ink)]">Sarthi AI Study Chatbot</h2>
+                  <h2 className="type-md text-[var(--color-ink)]">{t('home.chatbotTitle', lang)}</h2>
                   {aiReady ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-emeraldx-500)]/30 bg-[var(--color-emeraldx-500)]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-emeraldx-500)]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-emeraldx-500)] animate-pulse" />
-                      Gemini AI Ready
+                      {t('myClass.geminiReady', lang)}
                     </span>
                   ) : (
                     <Link
                       to="/settings"
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-ink-soft)] hover:border-[var(--color-saffron-400)]"
                     >
-                      Offline Mode · Open Settings
+                      {t('home.offlineSettingsLink', lang)}
                     </Link>
                   )}
                 </div>
                 <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                  Ask any Class 8–12 doubt, numerical, or skill concept right here — synced with Ask Sarthi.
+                  {t('home.chatbotSubtitle', lang)}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Sarthi chatbot language"
+                aria-label={t('home.chatbotLangAria', lang)}
                 value={lang}
                 onChange={(e) => handleChatLanguageChange(e.target.value as LanguageCode)}
                 className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] cursor-pointer"
@@ -621,14 +620,14 @@ export default function HomePage() {
               )}
 
               <Link to="/sarthi" className="btn-text text-xs px-2 py-1">
-                Full Chalkboard <ArrowRight className="h-3.5 w-3.5" />
+                {t('home.fullChalkboard', lang)} <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </div>
 
           {/* Quick "Ask to Explain" Prompt Chips */}
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-5 py-3">
-            <span className="datum mr-1">Ask to explain:</span>
+            <span className="datum me-1">{t('home.askToExplain', lang)}</span>
             {QUICK_EXPLAIN_PROMPTS.map((chip) => (
               <button
                 key={chip}
@@ -681,14 +680,14 @@ export default function HomePage() {
                             <SarthiChalkboard
                               solution={msg.board}
                               language={lang}
-                              title="Sarthi Chalkboard"
+                              title={t('myClass.chalkboardTitle', lang)}
                             />
                           </div>
                         )}
                         {msg.usedFallback && (
                           <div className="mt-2.5 pt-2 border-t border-[var(--color-ink-line)]">
                             <Link to="/my-class" className="btn-text !py-0 !text-xs">
-                              Browse Class 8–12 Notes in My Class →
+                              {t('myClass.browseNotesLink', lang)}
                             </Link>
                           </div>
                         )}
@@ -702,14 +701,12 @@ export default function HomePage() {
                         type="button"
                         disabled={chatLoading}
                         onClick={() =>
-                          void sendChatQuestion(
-                            'Explain that even more simply with an everyday example'
-                          )
+                          void sendChatQuestion(t('home.explainSimplerPrompt', lang))
                         }
                         className="inline-flex items-center gap-1 rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper-light)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-ink)] hover:border-[var(--color-saffron-400)] hover:text-[var(--color-saffron-600)] transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Wand2 className="h-3 w-3 text-[var(--color-saffron-500)]" />
-                        Explain simpler
+                        {t('home.explainSimpler', lang)}
                       </button>
 
                       {isTtsSupported() && (
@@ -752,13 +749,13 @@ export default function HomePage() {
                   <span />
                   <span />
                 </span>
-                <span>Sarthi is preparing your explanation…</span>
+                <span>{t('home.preparing', lang)}</span>
                 <button
                   type="button"
                   onClick={handleCancelChat}
                   className="btn-ghost !py-1 !px-2.5 !text-[11px]"
                 >
-                  Cancel
+                  {t('common.cancel', lang)}
                 </button>
               </div>
             )}
@@ -804,7 +801,11 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={handleToggleMic}
-                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                  aria-label={
+                    listening
+                      ? t('common.micStopAria', lang)
+                      : t('common.micStartAria', lang)
+                  }
                   title={t('common.micTap', lang)}
                   className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border cursor-pointer transition-colors ${
                     listening
@@ -819,7 +820,7 @@ export default function HomePage() {
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask any Class 8–12 question, formula, numerical, or skill doubt..."
+                placeholder={t('home.chatInputPlaceholder', lang)}
                 className="input flex-1 min-w-[200px] py-2 text-sm"
               />
               <button
@@ -828,7 +829,7 @@ export default function HomePage() {
                 className="btn-primary h-10 px-4 shrink-0 text-sm"
               >
                 <Send className="h-4 w-4" />
-                Ask / Explain
+                {t('home.askExplainBtn', lang)}
               </button>
             </div>
             <AiDisclaimer language={lang} />
@@ -840,11 +841,11 @@ export default function HomePage() {
       <section className="container-x space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="datum">Six Study Doors</p>
-            <h2 className="section-title mt-1">Where do you want to start?</h2>
+            <p className="datum">{t('home.sixDoorsEyebrow', lang)}</p>
+            <h2 className="section-title mt-1">{t('home.sixDoorsTitle', lang)}</h2>
           </div>
           <Link to="/search" className="btn-ghost py-2 text-xs">
-            Search Everything <ArrowRight className="h-3.5 w-3.5" />
+            {t('home.searchEverything', lang)} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -860,17 +861,17 @@ export default function HomePage() {
                     >
                       <Icon className="h-5 w-5" />
                     </span>
-                    <span className="chip text-[11px]">{door.badge}</span>
+                    <span className="chip text-[11px]">{t(door.badgeKey, lang)}</span>
                   </div>
                   <div>
                     <h3 className="text-lg font-bold text-[var(--color-ink)] group-hover:text-[var(--color-saffron-600)] transition-colors">
-                      {door.title}
+                      {t(door.titleKey, lang)}
                     </h3>
-                    <p className="mt-1 text-sm text-[var(--color-ink-soft)]">{door.subtitle}</p>
+                    <p className="mt-1 text-sm text-[var(--color-ink-soft)]">{t(door.subtitleKey, lang)}</p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-saffron-600)]">
-                  Open <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  {t('home.doorOpen', lang)} <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </span>
               </Link>
             );
@@ -884,13 +885,13 @@ export default function HomePage() {
         <div className="lg:col-span-7 card p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="datum">NCERT Curriculum · Classes 8–12</p>
-              <h2 className="type-lg mt-1">Class 8–12 Quick Subject Launcher</h2>
+              <p className="datum">{t('home.ncertEyebrow', lang)}</p>
+              <h2 className="type-lg mt-1">{t('home.launcherTitle', lang)}</h2>
             </div>
-            <span className="sticker">Class 8 Focus</span>
+            <span className="sticker">{t('home.class8Focus', lang)}</span>
           </div>
 
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select Class Level">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('home.selectClassAria', lang)}>
             {HOME_CLASS_LEVELS.map((lvl) => {
               const active = selectedLevel === lvl;
               return (
@@ -907,10 +908,10 @@ export default function HomePage() {
                     lvl === 8 && !active ? 'border-[var(--color-saffron-400)]' : ''
                   }`}
                 >
-                  Class {lvl}
+                  {t('common.classLabel', lang, { level: lvl })}
                   {lvl === 8 && (
-                    <span className="ml-1 rounded-full bg-[var(--color-saffron-500)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-on-accent)]">
-                      Popular
+                    <span className="ms-1 rounded-full bg-[var(--color-saffron-500)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-on-accent)]">
+                      {t('myClass.popular', lang)}
                     </span>
                   )}
                 </button>
@@ -924,15 +925,15 @@ export default function HomePage() {
                 key={subject.id}
                 type="button"
                 onClick={() => handleLaunchSubject(selectedLevel, subject.id)}
-                className="card-flat p-4 text-left flex items-center justify-between gap-3 cursor-pointer"
+                className="card-flat p-4 text-start flex items-center justify-between gap-3 cursor-pointer"
               >
                 <div>
-                  <p className="datum">Class {selectedLevel}</p>
+                  <p className="datum">{t('common.classLabel', lang, { level: selectedLevel })}</p>
                   <p className="text-base font-bold text-[var(--color-ink)] mt-0.5">
                     {subject.name}
                   </p>
                   <p className="text-xs text-[var(--color-ink-soft)] mt-0.5">
-                    {subject.chapterCount} chapters · Notes, Video &amp; Quiz
+                    {t('home.chaptersMeta', lang, { count: subject.chapterCount })}
                   </p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-saffron-600)]" />
@@ -945,18 +946,18 @@ export default function HomePage() {
         <div className="lg:col-span-5 card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="datum">Daily Practice · Build Streak</p>
-              <h2 className="type-md mt-0.5">Question of the Day</h2>
+              <p className="datum">{t('home.dailyEyebrow', lang)}</p>
+              <h2 className="type-md mt-0.5">{t('home.dailyTitle', lang)}</h2>
             </div>
             <select
-              aria-label="Daily question class level"
+              aria-label={t('home.dailyClassAria', lang)}
               value={dqLevel}
               onChange={(e) => handleSwitchDqLevel(Number(e.target.value) as ClassLevel)}
               className="rounded-full border border-[var(--color-ink-line)] bg-[var(--color-paper)] px-3 py-1 text-xs font-semibold cursor-pointer"
             >
               {HOME_CLASS_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>
-                  Class {lvl}
+                  {t('common.classLabel', lang, { level: lvl })}
                 </option>
               ))}
             </select>
@@ -999,7 +1000,7 @@ export default function HomePage() {
                       type="button"
                       disabled={revealed}
                       onClick={() => handleSelectDailyOption(idx)}
-                      className={`w-full rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default ${styleClass}`}
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-start text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:cursor-default ${styleClass}`}
                     >
                       <span>{opt}</span>
                       {revealed && isCorrect && (
@@ -1017,8 +1018,8 @@ export default function HomePage() {
                 <div className="rounded-xl border border-[var(--color-ink-line)] bg-[var(--color-paper-dim)] p-3.5 space-y-2 text-xs">
                   <p className="font-semibold text-[var(--color-ink)]">
                     {selectedOption === dailyQuestion.correctIndex
-                      ? 'Correct! Daily streak updated.'
-                      : 'Saved to your Mistakes Notebook for review.'}
+                      ? t('home.dailyCorrectMsg', lang)
+                      : t('home.dailySavedMistake', lang)}
                   </p>
                   <p className="text-[var(--color-ink-soft)]">{dailyQuestion.explanation}</p>
                   <div className="flex flex-wrap items-center gap-3 pt-0.5">
@@ -1028,13 +1029,13 @@ export default function HomePage() {
                       className="btn-primary py-1.5 px-3 text-xs"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      Ask Sarthi to explain
+                      {t('home.dailyAskSarthi', lang)}
                     </button>
                     <Link
                       to={`/sarthi?q=${encodeURIComponent(dailyQuestion.question)}`}
                       className="btn-text py-0.5 text-xs"
                     >
-                      Open in Full Tutor <ArrowRight className="h-3 w-3" />
+                      {t('home.dailyOpenTutor', lang)} <ArrowRight className="h-3 w-3" />
                     </Link>
                   </div>
                 </div>
@@ -1042,7 +1043,7 @@ export default function HomePage() {
             </div>
           ) : (
             <p className="text-sm text-[var(--color-ink-soft)]">
-              No daily question available for Class {dqLevel}.
+              {t('home.dailyNoQuestion', lang, { level: dqLevel })}
             </p>
           )}
         </div>
@@ -1054,11 +1055,11 @@ export default function HomePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="datum">YouTube One-Shot &amp; Chapter Lessons</p>
-              <h2 className="section-title mt-1">Featured Video Lessons</h2>
+              <p className="datum">{t('home.videosEyebrow', lang)}</p>
+              <h2 className="section-title mt-1">{t('home.videosTitle', lang)}</h2>
             </div>
             <Link to="/my-class" className="btn-text">
-              Browse all Class 8–12 videos <ArrowRight className="h-4 w-4" />
+              {t('home.videosBrowseAll', lang)} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
@@ -1078,9 +1079,9 @@ export default function HomePage() {
                       className="h-full w-full object-cover"
                     />
                   )}
-                  <span className="badge-soft absolute bottom-2 left-2">
+                  <span className="badge-soft absolute bottom-2 start-2">
                     <PlayCircle className="h-3.5 w-3.5 text-[var(--color-saffron-500)]" />
-                    Class {chapter.level}
+                    {t('common.classLabel', lang, { level: chapter.level })}
                   </span>
                 </div>
                 <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
@@ -1101,14 +1102,14 @@ export default function HomePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="datum">Curated Skill Catalog</p>
-              <h2 className="section-title mt-1">Featured Free Courses</h2>
+              <p className="datum">{t('home.coursesEyebrow', lang)}</p>
+              <h2 className="section-title mt-1">{t('home.coursesTitle', lang)}</h2>
               <p className="text-xs text-[var(--color-ink-mute)] mt-1">
                 {t('courses.illustrativeFigures', lang)}
               </p>
             </div>
             <Link to="/courses" className="btn-text">
-              View all 40 courses <ArrowRight className="h-4 w-4" />
+              {t('home.coursesViewAll', lang)} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
@@ -1151,13 +1152,13 @@ export default function HomePage() {
                       to={`/learn/${course.slug}`}
                       className="btn-primary py-1.5 px-3 text-xs"
                     >
-                      Start Learning
+                      {t('home.startLearning', lang)}
                     </Link>
                     <Link
                       to={`/courses/${course.slug}`}
                       className="text-xs font-semibold text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
                     >
-                      Details
+                      {t('home.details', lang)}
                     </Link>
                   </div>
                 </div>

@@ -324,7 +324,7 @@ export default function PlannerPage() {
       </section>
 
       {/* Auto-build from Weak/Unpassed Chapters */}
-      <section className="panel p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-l-4 border-l-[var(--color-peacock)]">
+      <section className="panel p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-s-4 border-s-[var(--color-peacock)]">
         <div className="space-y-1.5">
           <h2 className="font-display text-xl font-semibold flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--color-peacock)]" />

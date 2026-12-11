@@ -544,7 +544,7 @@ export default function LearnPage() {
                       <button
                         type="button"
                         onClick={() => selectLesson(lesson.id)}
-                        className="flex-1 text-left min-w-0"
+                        className="flex-1 text-start min-w-0"
                       >
                         <span className="block truncate">{lesson.title}</span>
                         <span className="text-[11px] text-[var(--color-ink-mute)] flex items-center gap-1.5 mt-0.5">
@@ -780,7 +780,7 @@ export default function LearnPage() {
                 </div>
 
                 {/* Conversation Thread */}
-                <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-[380px] overflow-y-auto pe-1">
                   {aiTurns.length === 0 && !aiLoading ? (
                     <div className="tonal p-3.5 text-xs sm:text-sm text-[var(--color-ink-soft)]">
                       {t('learn.emptyAiPart1', language)}{' '}
@@ -794,8 +794,8 @@ export default function LearnPage() {
                         key={turn.id}
                         className={`rounded-xl p-3.5 space-y-2 ${
                           turn.role === 'user'
-                            ? 'bg-[var(--color-ink)] text-[var(--color-paper)] ml-6 sm:ml-12'
-                            : 'bg-[var(--color-paper-light)] border border-[var(--color-ink-line)] mr-2 sm:mr-6'
+                            ? 'bg-[var(--color-ink)] text-[var(--color-paper)] ms-6 sm:ms-12'
+                            : 'bg-[var(--color-paper-light)] border border-[var(--color-ink-line)] me-2 sm:me-6'
                         }`}
                       >
                         {turn.role === 'assistant' && (
@@ -1031,7 +1031,7 @@ export default function LearnPage() {
                           key={opt}
                           type="button"
                           onClick={() => setSelectedCheckOption(idx)}
-                          className={`w-full text-left p-3 rounded-xl border text-sm transition ${borderCls}`}
+                          className={`w-full text-start p-3 rounded-xl border text-sm transition ${borderCls}`}
                         >
                           {opt}
                         </button>

@@ -102,7 +102,7 @@ export default function SignupPage() {
   return (
     <div className="container-x py-8 max-w-2xl space-y-6">
       <header className="space-y-2">
-        <p className="datum">स्वYAM Account</p>
+        <p className="datum">{t('auth.eyebrow', language)}</p>
         <h1 className="section-title flex items-center gap-3">
           <UserPlus className="h-7 w-7 text-[var(--color-saffron-500)] shrink-0" aria-hidden="true" />
           {t('signup.title', language)}

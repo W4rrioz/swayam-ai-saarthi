@@ -278,8 +278,8 @@ export function SarthiTutorPage() {
   };
 
   const starterPrompts = useMemo(() => {
-    const title = currentChapter?.title ?? (language === 'hi' ? 'यह अध्याय' : 'this chapter');
-    const subj = currentChapter?.subject ?? (language === 'hi' ? 'यह विषय' : 'this subject');
+    const title = currentChapter?.title ?? t('myClass.defaultChapter', language);
+    const subj = currentChapter?.subject ?? t('myClass.defaultSubject', language);
     return [
       t('tutor.starterExplain', language, { title }),
       t('tutor.starterNumerical', language, { title }),
@@ -648,7 +648,7 @@ export function SarthiTutorPage() {
       {/* Class -> Subject -> Chapter Selector */}
       <section className="panel p-4 sm:p-5 space-y-4" aria-label={t('tutor.selectorAria', language)}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="datum mr-2">{t('tutor.classPrefix', language)}</span>
+          <span className="datum me-2">{t('tutor.classPrefix', language)}</span>
           {CLASS_LEVELS.map((lvl) => (
             <button
               key={lvl}
@@ -776,7 +776,7 @@ export function SarthiTutorPage() {
                   key={sample.id}
                   type="button"
                   onClick={() => handleLoadSampleBoard(sample)}
-                  className={`card-flat p-3 text-left cursor-pointer ${
+                  className={`card-flat p-3 text-start cursor-pointer ${
                     sample.level === level ? 'ring-1 ring-[var(--color-saffron-300)]' : ''
                   }`}
                 >
@@ -805,7 +805,7 @@ export function SarthiTutorPage() {
                   key={prompt}
                   type="button"
                   onClick={() => submitQuestion(prompt)}
-                  className="filter-pill !text-xs text-left !h-auto !py-2"
+                  className="filter-pill !text-xs text-start !h-auto !py-2"
                 >
                   {prompt}
                 </button>
@@ -1244,7 +1244,7 @@ export function SarthiTutorPage() {
                           <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-saffron-600)]">
                             {sec.heading}
                           </h3>
-                          <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--color-ink-soft)]">
+                          <ul className="list-disc ps-4 space-y-1 text-xs text-[var(--color-ink-soft)]">
                             {sec.points.map((pt, i) => (
                               <li key={i}>{pt}</li>
                             ))}
@@ -1294,9 +1294,9 @@ export function SarthiTutorPage() {
                                 onClick={() =>
                                   setSelectedOptions((prev) => ({ ...prev, [qIdx]: optIdx }))
                                 }
-                                className={`w-full text-left rounded-lg border px-3 py-2 text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${stateStyle}`}
+                                className={`w-full text-start rounded-lg border px-3 py-2 text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${stateStyle}`}
                               >
-                                <span className="font-mono mr-2 opacity-70">
+                                <span className="font-mono me-2 opacity-70">
                                   {String.fromCharCode(65 + optIdx)}.
                                 </span>
                                 {opt}

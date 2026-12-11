@@ -89,7 +89,7 @@ export default function AccountPage() {
       <div className="container-x py-8 max-w-3xl">
         <div className="card p-6 space-y-2">
           <h1 className="section-title">{t('account.title', language)}</h1>
-          <p className="text-sm text-[var(--color-ink-soft)]">Loading…</p>
+          <p className="text-sm text-[var(--color-ink-soft)]">{t('common.loading', language)}</p>
         </div>
       </div>
     );
@@ -99,7 +99,7 @@ export default function AccountPage() {
     return (
       <div className="container-x py-8 max-w-2xl space-y-6">
         <header className="space-y-2">
-          <p className="datum">स्वYAM Account</p>
+          <p className="datum">{t('auth.eyebrow', language)}</p>
           <h1 className="section-title">{t('account.title', language)}</h1>
           <p className="type-lede">{t('account.signedOutPrompt', language)}</p>
         </header>
@@ -258,7 +258,7 @@ export default function AccountPage() {
   return (
     <div className="container-x py-8 max-w-3xl space-y-6">
       <header className="space-y-2">
-        <p className="datum">स्वYAM Account</p>
+        <p className="datum">{t('auth.eyebrow', language)}</p>
         <h1 className="section-title flex items-center gap-3">
           <User className="h-7 w-7 text-[var(--color-saffron-500)] shrink-0" aria-hidden="true" />
           {t('account.title', language)}
